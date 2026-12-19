@@ -1,0 +1,59 @@
+# AGENTS.md — mandatory Crewbit contributor contract
+
+Applies to Orca, Codex, OpenCode, Hermes and all humans/automation writing code. This is versioned PROJECT governance, not private agent runtime state.
+
+## Read first
+Read START_HERE.md, current issue, relevant design-reference sections, architecture, API, security and task acceptance. Preserve owner-approved frozen UI and technical v1.3 local-first/optional-integration and co-author attribution invariants; no feature scope expansion. Never treat demo data, HTML, QA numbers or example commands as production truth. When blocked, stop safely and state the blocker; never fake a successful action. Before backend work require recorded owner approval of design.
+
+## GitHub issue/branch policy (hard gate)
+- Integration branch is exactly `development`; `develop`, `main`, `master`, default branch aliases and any other PR base are forbidden for task merges. Only owner may establish initial branches/repository and perform a separate production promotion. Do not create a release PR to main on behalf of an agent.
+- For EVERY task (features, bugfixes, docs, refactors, migration, tests, security, chore) create or claim exactly one actual GitHub issue BEFORE code changes. Include task ID, user goal, scope/non-goals, relevant docs, dependency links, acceptance, tests, risk and rollback. Check duplicates; never create duplicate issues for retry.
+- Fetch and confirm clean state; create exactly one dedicated `issue/<number>-<short-slug>` from current remote development using a separate worktree if parallel. Record issue number and branch. Confirm branch before edit/commit/push. If development missing, repo inaccessible, uncommitted unrelated work, or issue unavailable: block; no silent local substitute or resetting others' changes.
+- Work only in scoped files. One issue per branch and one active PR per repository-changing issue. A non-code task still needs a real issue and branch; if no change is needed, record owner-verified evidence and close explicitly rather than fabricate an empty PR. Never combine issues; dependency changes need separate issue or explicit CR. Revisions before merge use same issue/branch/PR and invalidate approval; after merge create linked issue, new branch/PR.
+- Commit meaningful chunks with `type: summary (#issue)`, no unrelated files. Inspect `git status --short`, `git diff --check`, staged diff/file list, run secret scan before push. Do not use blanket git add -f, force push, destructive reset/clean, commit credentials, change branch protection or edit tests merely to make checks green. Scope fixtures to fake data.
+- Open draft PR from issue branch with explicit base `development`, link issue (`Refs #N`), include scope, changes, tests with actual output, risks/rollback, screenshots when relevant, acceptance checklist, head SHA. GitHub's default-branch closing semantics may not close an issue on merge into development; use explicit verified close after confirmed merge; do not rely on closing keywords.
+- Mark ready only when required checks on current head SHA pass. Human review/approval must bind current head SHA; any new commit/change request invalidates it. Check fresh base, conflicts, CI, security, acceptance, and owner approval before merge. Agent may request merge only; owner or separately authorized gated merger performs merge to development. Never bypass required checks; no self-approval, no direct pushes to protected branches, no agent merging to main. Delete only merged clean issue worktrees/branches after verifying no unpushed changes and retention policy. Close issue exactly once after confirmed merge and update Kanban.
+- If protection unavailable on the repo plan or insufficient permissions, fail closed for unattended merges. Owner may establish enforced protection via supported plan; no fallback that grants broad write/bypass.
+- Owner-controlled release process is separate, not a task merge; no AI write token for main. Agent can prepare changelog/checks/approval request in development only.
+
+## Commands (examples; verify repository and actual issue first)
+The owner establishes development and remote before these commands. Replace N/slug with real values. Orca may invoke an equivalent GitHub integration if available.
+```sh
+git fetch origin
+git status --short
+gh issue view N
+git worktree add -b issue/N-short-slug ../crewbit-issue-N origin/development
+cd ../crewbit-issue-N
+git branch --show-current
+# after implementation and verification, stage explicitly
+git add -- path/to/changed-file
+git diff --cached --check
+git diff --cached
+git commit -m "feat: scoped change (#N)"
+git push -u origin issue/N-short-slug
+gh pr create --draft --base development --head issue/N-short-slug --title "..." --body-file /path/to/local/pr-body.md
+gh pr checks
+```
+Do not run example placeholders literally. Avoid credentials in arguments/output. Never call gh pr merge without explicit owner-authorized execution and fresh gate verification.
+
+## Execution loop
+PLAN → issue/branch → bounded implementation → test → inspect diff → push/PR → CI/review → request merge → verify merged → close. Update issue with truthful checkpoint and exact next action. Save local session checkpoints outside repo or in ignored `.crewbit-local/`. Persist evidence without secrets to issue/CI artifacts. At context/time limit stop gracefully; include issue, branch, commit SHA, changed files, verified tests, pending tests, blockers and next action. Resume checkpoint, not full conversation; read files incrementally. No raw transcripts.
+- Use no real provider credentials in tests; default offline fixtures. Never turn sandbox off to fix a test.
+- Code review: separate author/reviewer; AI review is supplemental, not human approval.
+- Every PR includes tests commensurate with risk. Versioned reproducible tests are REQUIRED, local scratch tests and results are ignored. If owner demands no tests in main repo, stop for decision on a separate private CI test repository and equivalent gates, never skip tests silently.
+- Keep code small and modular; avoid premature microservices, heavyweight UI canvas libs or full conversation context.
+- Respect database migration immutability, safe rollback, scoped API access, logging redaction, explicit error handling. No changes to frozen tokens/layout without CR.
+- Required checks (see TESTING): Rust fmt/clippy/test, frontend lint/check/unit/build, contracts/migrations, applicable E2E/axe, secret/dependency scans, branch policy, relevant benchmark. Failures block; unsupported tests explicitly untested, not passed.
+- Never commit .env, keys, vaults, DBs, session traces, local AI configs/caches, generated builds, QA scratch, or user data; keep .env.example placeholder-only, lockfiles, migrations, source tests, CI workflows, licensed assets and this AGENTS.md tracked.
+
+## Mandatory v1.1 implementation invariants
+- Crewbit is local-first self-hosted: server-side persistent SQLite and isolated file storage, not browser-only or hosted cloud. Create local project before repo network provisioning; manual drafts work offline from external services. GitHub remains mandatory for actual coding tasks: no dispatch before verified issue/branch and protection; never fabricate remote status or bypass development-only PR. Preserve backups, unpushed changes and audit.
+- ZERO configured agents and ZERO optional external integrations must be valid startup/manual mode. Do not hardcode Hermes/9Router/Orca as startup dependency. Implement AgentAdapter port, validated Hermes, OpenCode and Codex as initial P0 targets, alternate adapter E2E proof without Hermes before release; future adapters capability-based. Gate AI actions by actual capability and credentials, not by runtime name. Reassignment must fence prior work and verify portable checkpoint; never transfer private session tokens.
+- Native SQLite/FTS5/Markdown knowledge always works. Ask owner/use UI preference whether to use Obsidian (default No). If Yes, validate owner-approved server-visible vault path + read/write mode; check status periodically only while enabled; invalid/unavailable → pause external sync, show reason/staleness, keep native knowledge working. Never infer opt-in from installed app, install Obsidian, scan home, write read-only vault, auto-delete or silently overwrite conflicts. Preserve existing Settings/Integrations/Knowledge pages (27 modules unchanged).
+- Add regression tests proving clean startup and local project/knowledge CRUD with no Hermes/Obsidian/agent/model gateway; verify optional adapter and vault failure paths; no mock success in production. Read START_HERE.md / PRD §6 / ARCHITECTURE §9–11 before modifying those areas.
+
+## Mandatory v1.3 final GitHub integration and co-author rules
+- Read GITHUB_ATTRIBUTION.md before SCM work. Preserve v1.1 local-first/no mandatory Hermes or Obsidian. Git co-author attribution is independent of auth; no official App, token broker or central service. Implement supervised Git/gh, support scoped separately authorized automation token where provider allows, optionally owner-owned App for unattended. Never grant owner release credential or raw GitHub write token to worker. The earlier shell examples apply only to authorized build-time coding workflow, not a managed worker or bypass.
+- Official Crewbit identity from maintainer-verified public manifest (real GitHub login/id and linked public email). Identity pending until verified; no placeholder commit, guessed IDs or credentials. Owner explicitly opts in per repo, default off; substantive Crewbit-assisted commits get one canonical Co-authored-by trailer through trusted SCM or supervised commit. Preserve real primary author/committer/actor and genuine other coauthors; no empty commit, spoof, unconditional branding, fake human credit, global git config mutation or historical rewrite. User approval alone not human authorship; no official identity is needed to use local core.
+- Verify actual issue/branch/repo/actor, head, consent revision, required CI and human approval; parse final message and verify linked account coauthors (not REST primary author only), protect main at GitHub for human-only release and development PR-only. Fail closed on missing policy/scope; do not use owner/broad PAT fallback or permit worker raw remote operations. Agent only requests merge into development; independent human release development→main with own credential outside runtime. Preserve actual contributors and verify resulting default-branch SHA ancestry after release.
+- Record trailer/linked association, default reachability, Contributors API and owner-observed sidebar separately. No guaranteed avatar listing, false evidence or dummy commits to alter counts. Real App-free attribution acceptance required for official claim; separate scoped automation and optional App tests, official account unavailable if unverified. Live test repos/credentials only with explicit owner authorization.

@@ -1,0 +1,81 @@
+# Crewbit — API, SSE & MCP Contract
+Contract revision 1.3 (API major version 1 unchanged); define machine-readable OpenAPI schemas during T01 and check TS contract in CI. All endpoints under /api/v1 unless specified. REST JSON UTF-8, opaque ids, ISO-8601 UTC response timestamps, stable enum codes. Server chooses authorization; frontend cannot confer privileges.
+
+## Common conventions
+Unauthenticated 401; forbidden 403; missing 404 (no scope leaks); invalid 422; conflict 409; If-Match stale 412; rate-limit 429 Retry-After; too-large 413; dependency unavailable 503; async 202 with operation ID/status URL. Problem JSON {code,message,request_id,field_errors?,retryable,retry_after_ms?}; UI localizes code and shows safe message. No stack traces/tokens. GET list cursor opaque, limit default 25 max 100, query/filter/sort allowlisted, {items,next_cursor,total?}; no arbitrary SQL/sort. Mutations flow through services, auth + CSRF for browser, scoped bearer identity for agents. Idempotency-Key for creates, dispatch, retries, external mutating actions; same key+same body returns prior result, different body 409. If-Match with version for updates/approval; response ETag. 202 for GitHub/LLM/workflow long jobs, GET /operations/:id; SSE progress. Authenticated downloads scoped, Content-Disposition attachment. DTO input rejects unknown dangerous fields, limits all strings/collections, validated schemas.
+
+## Route catalog (minimum)
+Notation GET/POST/PATCH/DELETE; actions explicit POST. Project paths P=/projects/:pid; all nested IDs scoped. API versioned resource, not one generic command endpoint.
+
+| Module | Endpoints / semantics |
+|---|---|
+| Auth | GET /auth/status; POST /auth/login, /auth/logout, /auth/change-password; bootstrap on private local admin endpoint/CLI only; GET /auth/csrf for valid session |
+| Overview | GET /overview?project_id=&range=; derived counts/activity/attention incl stale flags |
+| Projects | GET/POST /projects; GET/PATCH P; POST P/archive, /restore, /duplicate, /retry-provision, /delete-confirm; persist local project and operation first; verify repo policy before coding dispatch |
+| PRD | GET/POST P/documents; GET/PATCH P/documents/:id/draft; POST /generate, /revise-section, /approve, /restore under doc; GET /versions, /versions/:vid, /compare, /export; generation async |
+| Prototype | GET/POST P/prototypes; GET/PATCH /:id/draft with ETag; POST /:id/validate-code, /ai-proposals, /apply-proposal, /approve, /restore; GET /:id/versions, /compare, /export; POST /:id/assets; DELETE /:id/assets/:aid; GET/POST /:id/comments; PATCH /:id/comments/:cid; POST /:id/comments/:cid/create-revision-task |
+| Kanban/tasks | GET/POST P/tasks; GET/PATCH P/tasks/:id; POST /assign,/dispatch,/pause,/resume,/cancel,/retry,/revisions,/reassign,/retry-provision; GET /acceptance,/runs; lane/status server-owned |
+| Roadmap | GET/PATCH P/roadmap; POST /generate,/publish; CRUD /milestones, /dependencies with cycle validation |
+| Wiki | GET/POST P/wiki; PATCH /:id/draft; POST /verify,/approve,/restore; GET /:id/versions,/export; search q |
+| Repository | GET P/repository, /tree?ref=&path=, /blob?ref=&path=; POST /connect,/sync,/verify-policy; GET /attribution,/contributors,/attribution/preferences; PATCH /attribution/preferences; POST /attribution/revalidate,/contributors/observe |
+| Issues | GET P/issues, /:id; POST /:id/sync; issue creation flows through task provisioning after GitHub configured (no orphan issue creation) |
+| Branches | GET P/branches, /:id; POST /:id/reconcile; creation automatic within task provision |
+| Pull requests | GET P/pull-requests, /:id,/diff,/checks; POST /:id/comments,/request-revision,/approve,/request-merge; owner-authorized merge action separate if supported; no target override |
+| CI/CD | GET P/ci/runs, /:id, /:id/logs; POST /:id/retry (scoped workflow/head; separate explicit owner-authorized capability, otherwise manual) |
+| Releases | GET/POST P/releases; GET /:id; POST /:id/prepare,/approve,/record-external-release; no automation/agent main PR creation, merge or publish; GET /:id/attribution |
+| Templates | GET/POST /templates; GET/PATCH/DELETE /:id (deprecate if referenced); GET /versions; POST /:id/validate,/apply,/create-project,/pin,/deprecate |
+| Knowledge | GET/POST /knowledge/notes; GET/PATCH /:id/draft; POST /:id/validate,/sync,/resolve-conflict,/restore; GET /:id/versions; GET /knowledge/search?q=&project_id=; GET/PATCH /knowledge/preferences; POST /knowledge/vault/validate, /preview-sync, /sync, /disconnect; GET /knowledge/vault/status |
+| Project history | GET /history, /history/:project_id; POST /:project_id/extract,/reuse,/restore |
+| Agents | GET/POST /agents; GET/PATCH/DELETE /:id; POST /:id/clone,/enable,/disable,/start,/pause,/resume,/stop,/restart,/reassign; GET /:id/runs,/health; GET/POST /agent-adapters; GET/PATCH /agent-adapters/:id; POST /agent-adapters/:id/probe, /enable, /disable |
+| Skills | GET/POST /skills; GET/PATCH/DELETE /:id; POST /import, /:id/validate,/enable,/disable,/rollback,/clone; GET /:id/versions,/export |
+| Workflows | GET/POST /workflows; GET/PATCH/DELETE /:id; POST /:id/validate,/dry-run,/run,/enable,/disable,/rollback; GET /:id/runs,/versions; POST /runs/:rid/pause,/resume,/cancel,/approve |
+| Health | GET /health/agents, /health/providers, /health/incidents; GET public minimal /healthz (no info); /readyz internal |
+| Recovery | GET /recovery/incidents, /:id; POST /:id/retry,/resume,/restore-checkpoint,/reassign,/escalate,/resolve |
+| Logs | GET /logs, /logs/:id, /logs/export (bounded redacted) |
+| Usage | GET /usage/summary,/series,/events,/export; GET/PATCH /usage/budgets/:id |
+| Resources | GET /resources/current,/history,/guard; POST /resources/cleanup-plan then owner-confirm |
+| Integrations | GET/POST /integrations; GET/PATCH/DELETE /:id; POST /:id/test,/connect,/reconnect,/disable,/rotate-secret; credential input write-only |
+| Notifications | GET /notifications,/unread; POST /:id/read,/unread,/archive,/dismiss; GET/PATCH /notifications/preferences |
+| Settings | GET/PATCH /settings; POST /settings/backup,/restore-plan,/restore-confirm,/export-config,/import-plan,/import-confirm; auth change endpoint above |
+| Webhook | POST /webhooks/github (raw bounded body HMAC before parse, dedup delivery + repo scope) |
+| Operations | GET /operations/:id; POST /operations/:id/cancel only safe cancellable jobs |
+
+Paths with leading /:id in rows are relative to named resource unless explicitly absolute. Final OpenAPI enumerates each literal path with request/response schemas, auth scopes and statuses. No harmful arbitrary git/shell/SQL endpoint.
+
+## Example contract
+POST /api/v1/projects/p_123/tasks with Idempotency-Key: task-create-unique
+```json
+{
+  "title":"Add provider health panel",
+  "description":"Implement approved requirement",
+  "acceptance":[{"id":"A1","text":"Displays measured latency and unavailable state"}],
+  "requirement_refs":["REQ-UI-001"],
+  "prd_version_id":"pv_17",
+  "prototype_version_id":"uv_08",
+  "priority":"normal"
+}
+```
+202 returns task {id,lane:"planned",substatus:"provisioning",issue:null,branch:null,revision:1} plus operation id. When verified, task fields issue {number,url}, branch {name,base_sha}, substatus ready. POST dispatch requires approved versions, acceptance, exact branch policy, dependencies, scoped agent, healthy capacity and budget. Event for change includes actual task status. Never accept lane=completed from client. PR approve {head_sha,base_sha,acceptance_evidence_ids}; merge request revalidates and records approval, never blindly mutates. Revision before merge invalidates approval; after merge creates task with parent.
+
+Prototype PATCH draft body {base_revision,commands:[{op:"set_style",node_id:"node_1",device:"desktop",property:"padding",value:"16px"}]} with If-Match; scope nodes + revisions, server sanitizes. AI proposal returns allowed patches with base revision, selected IDs, expiry, before/after; no auto apply. Approval snapshots canonical digest. Export generated from sanitized data only.
+
+## SSE
+GET /events?project_id=&topics=, auth + same-origin; content-type text/event-stream, id = persisted sequence, event = topic (task.updated, operation.updated, run.progress, run.state, incident.updated, pr.updated, notification.created, usage.updated, resource.sample, integration.state, auth.revoked), data {v,seq,ts,entity_id,project_id,payload}. Last-Event-ID replay ordered and scoped, dedup client by sequence; retention gap -> resync event then snapshot re-fetch; heartbeat ~15s, reconnect backoff jitter, bounded per-client buffer, close on revocation/overflow, no secrets. Polling fallback with explicit degraded state. Do not stream model raw prompts/tool secrets.
+
+## MCP
+Agent-facing interface, not owner UI. Prefer stdio local or private network authenticated transport compliant with pinned MCP spec/SDK verified in spike. Capability registry, tool schemas, scope checks/limit/timeouts and correlation ID for every call; no token passthrough or universal shell. MVP tools:
+- project.get/list (allowed projects), prd.get_approved, prototype.get_approved, wiki.search/read, roadmap.list, task.list/get, task.claim, task.report_progress, task.checkpoint, task.request_review, task.request_revision, task.report_failure, artifact.attach (validated references), knowledge.search/propose, skill.get_validated, git.get_context, git.request_pr (task-linked development only), workflow.get_state.
+- Tool task transitions via shared services, cannot mark Completed, approve PR, change secrets, provision arbitrary repo or merge to main. Worker tokens scoped to run/task/project and expiration/lease fence; read-only by default. Owner approval tools never exported to agents.
+- Tool result {ok,data?,error:{code,message,retryable},correlation_id}. Enforce max return sizes and pagination/context budget; reject unsupported version; test real configured adapter interoperability in T05; require non-Hermes acceptance before release, expose only supported capabilities. Model content and skill files are untrusted, not permission instructions.
+
+## Local-first project, agent and knowledge contracts (1.1)
+- POST /projects returns 202 {project_id,operation_id,local_storage_state,scm_state}; local project record committed before remote call; local folder operation reconciles across restarts. GET P returns local_storage_state (preparing/ready/blocked), scm_state (not_configured/pending/connected/degraded/blocked), last_verified_at nullable. Local-ready manual edits allowed regardless of SCM. POST P/retry-provision requires idempotency key + authorized repo scope. No fabricated remote identifiers; task provision pending until actual issue/branch verified. Dispatch blocked 409 SCM_NOT_VERIFIED or LOCAL_STORAGE_NOT_READY.
+- GET /agent-adapters lists configured adapters and available supported kinds, not assumed installed. POST accepts kind, transport, bounded config and credential input write-only; probe owner-only and safe, returns actual capability/version/health or safe error. Agent actions require enabled compatible capability; no selected agent → 409 AGENT_NOT_CONFIGURED, incompatible → 422 AGENT_CAPABILITY_MISMATCH, not healthy → 503 AGENT_UNAVAILABLE. AI-assisted operation without verified model/source returns MODEL_NOT_CONFIGURED; manual action remains available. Config change invalidates cached probe; no automatic install/login. GET /healthz and private readiness do not fail because optional adapters absent.
+- GET /knowledge/preferences returns {mode:"native"|"native_plus_obsidian",obsidian_opt_in:boolean,access_mode:"read_only"|"read_write"|null,vault_status:"disabled"|"not_configured"|"validating"|"connected"|"degraded"|"invalid",last_validated_at,last_sync_at,safe_error_code,config_revision}. Mode is effective: native_plus_obsidian only with healthy connected binding; native on disabled/unavailable/invalid, while obsidian_opt_in preserves owner intent. First-run default native/false, no vault checks. PATCH accepts explicit owner opt-in and authorized binding ref (server-visible relative path + approved root configured via local admin) with If-Match. POST /knowledge/vault/validate validates scope/existence/read and requested write capability before sync; read-only makes no writes; owner-consented write probe cleans temporary file. Return validation state and safe error codes VAULT_NOT_CONFIGURED/VAULT_NOT_FOUND/VAULT_ACCESS_DENIED/VAULT_WRITE_DENIED/VAULT_OUTSIDE_ROOT/VAULT_UNAVAILABLE. No arbitrary path enumeration or sensitive absolute paths. POST /preview-sync describes bounded changes, conflicts and scope; POST /sync confirms preview/revision and idempotency; reject stale/reconfigured/nonconnected sync, preserve local state. POST /disconnect sets opt-in false, fences sync, preserves local notes and external files. Native note routes always work even when external validation fails. SSE integration/knowledge status changes include freshness, safe error and selected mode; no secrets/path leakage.
+
+## GitHub connection and co-author contract (1.3)
+- /integrations GitHub DTO: mode(disconnected/supervised/scoped_token/own_app), verified actor id/login/type, optional App/installation metadata when actually used, selected immutable repo IDs, scoped capability summary, health, expiry/last_verified, policy state. Connect/reconnect owner-only after local project exists; accept authorized refs/write-only protected credential input only; never return raw token/key or accept arbitrary author override. Supervised owner CLI credentials remain outside service. Test/disable/rotate owner-only CSRF-protected. No broker or GitHub OAuth required for Crewbit password login.
+- P/repository/connect binds verified repository and actor + current revision; 202 operation. Wrong actor/repo/permission/policy fails safe 403/409/422; retryable dependency unavailable 503; no broader credential fallback. Existing disconnected local drafts remain usable. POST P/repository/attribution/revalidate owner-only bounded verification, never creates commits.
+- GET/PATCH P/repository/attribution/preferences returns/updates explicit opt-in boolean and consent revision (If-Match; owner-only PATCH CSRF). Official public manifest display identity ID/email/name/revision and verification state read-only; disabled/identity pending valid, arbitrary email/login input forbidden. No opt-in unless verified official identity. GET P/repository/attribution returns primary/committer/actor/expected and observed coauthors, exact SHA/message verification, reachability, safe refs/timestamps and consent/omission state. GET P/repository/contributors returns observations paginated with explicit pending/unknown; POST P/repository/contributors/observe stores owner observation with evidence (not automatic sidebar claim).
+- PR response includes provenance and actual expected/observed trailer + account association; current base/head required for approval/merge gate. Verify raw commit message and linked authors via Commit.authors GraphQL or approved owner evidence; REST author only is insufficient. Explicit opt-out/waiver records reason on verification failure, no forged credit. Agent cannot choose arbitrary author/coauthor or change consent.
+- Main release endpoint prepare read-only plan/record external human release only; no automated main write route. GET P/releases/:id/attribution returns mapped original/resulting SHA, default branch/linked authors/reachability and separate display observations. MCP scoped operations may request merge/revision only; cannot obtain credential, change author, co-author policy, rule or main. No issuer/broker API. See GITHUB_ATTRIBUTION.md.

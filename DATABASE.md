@@ -1,0 +1,112 @@
+# Crewbit — Database & Persistence Specification
+Logical schema v1.3; implement additive SQLx migrations and relational constraints with tests. No production data included.
+
+## Conventions
+SQLite local disk, WAL, foreign_keys=ON each connection, busy_timeout e.g. 5000ms, pool default 4, short writer transactions, monotonic migrations, backup before destructive changes. UTC timestamps integer milliseconds, UUIDv7/ULID opaque TEXT IDs, SHA-256 canonical content hashes, bool integer CHECK 0/1, status CHECK enum strings, JSON for bounded structured payload only with json_valid and schema version checked by services. Money integer microunits + ISO currency, unknown NULL, token counts nonnegative int64. No floating currency. All mutable entities carry created_at, updated_at, row_version (CAS). Every project-scoped reference validates project ownership using composite unique/project foreign keys or equivalent transaction checks; foreign key ON DELETE RESTRICT for history, CASCADE only disposable join rows. Archive rather than hard-delete records referenced by history. All list queries paginated indexed by updated_at/id or specific sort.
+
+## Entity catalog
+Notation PK=id unless stated; FK references indicated; UQ unique; columns listed are minimum. Separate immutable snapshot payload from mutable draft. Add lifecycle timestamps, audit actor and row_version as appropriate.
+
+| Table | Minimum columns / constraints |
+|---|---|
+| owner_auth | singleton id=1, password_phc, initialized_at, auth_epoch, last_changed; no bootstrap plaintext |
+| sessions | token_hash PK, owner_id, auth_epoch, csrf_hash, issued_at, last_seen_at, expires_at, revoked_at; expiry index |
+| login_limits | bucket_hash PK, failure_count, reset_at, blocked_until; TTL |
+| service_identities | id, name, token_hash UQ, capability_scope_json, expires_at, revoked_at; project/agent bound |
+| settings | key PK, json_value, revision; secret values reference secret_refs only |
+| secret_refs | id, kind, ciphertext, nonce, key_version, last_rotated_at; key external |
+| integrations | id, kind, config_json(nonsecret), secret_ref FK nullable, enabled, config_revision, last_probe/error_code/status, capabilities_json |
+| projects | id, slug UQ, name, description, status, output_locale, template_origin, archived_at, local_storage_state CHECK preparing/ready/blocked, storage_relpath UQ, scm_state CHECK not_configured/pending/connected/degraded/blocked, scm_last_verified_at nullable |
+| repositories | id, project_id UQ, integration_id, github_repo_id UQ, owner,name, visibility, release_branch, integration_branch CHECK='development', confirmed_base_sha, protection_state, last_sync, github_connection_id FK nullable, observed_default_branch, policy_revision |
+| provision_steps | id, project_id, kind(local_storage/repo/branch/issue etc.), operation_key UQ, state, external_id, attempt_count, next_attempt_at, last_error |
+| documents | id, project_id, kind(prd/wiki), title, current_draft_id, approved_version_id; UQ(project_id,kind,title) as applicable |
+| document_drafts | id, document_id, base_version_id nullable, content_json (sections with stable requirement IDs), row_version |
+| document_versions | id, document_id, version_no, canonical_content_json, digest, parent_id, approved_by, approved_at; UQ(document_id,version_no); immutable |
+| roadmaps | id, project_id, revision, state, published_at |
+| milestones | id, roadmap_id, title, description, due_at, ordering |
+| milestone_tasks | milestone_id, task_id, PK pair |
+| milestone_dependencies | milestone_id, depends_on_id, PK pair, CHECK distinct; DAG validated transactionally |
+| prototypes | id, project_id, name, current_draft_id, approved_version_id |
+| prototype_drafts | id, prototype_id, base_version_id, draft_json(schema_version/pages/canonical tree/component/asset refs/token/CSS), revision, saved_at |
+| prototype_versions | id, prototype_id, version_no, snapshot_json, digest, approved_by, approved_at, parent_version_id; immutable; UQ(prototype_id,version_no) |
+| blobs | digest PK, storage_relpath UQ, MIME, byte_size, created_at, quarantined_at |
+| prototype_assets | id, prototype_id, digest FK blobs, name, metadata_json |
+| prototype_comments | id, prototype_id, page_id, node_id nullable, draft_revision or version_id, device, x,y normalized, category, body, acceptance, state, task_id nullable; attachment via comment_assets |
+| comment_assets | comment_id, blob_digest, PK pair |
+| tasks | id, project_id, title, description, acceptance_json, requirement_refs_json, pinned_prd_version_id, pinned_prototype_version_id, lane, substatus, priority, assigned_agent_id, revision, parent_task_id nullable, completion_sha, completed_at |
+| task_dependencies | task_id, depends_on_id, PK pair; same project, DAG |
+| task_revisions | id, task_id, source_comment_id, reason, acceptance_json, requested_by, head_sha_before, state |
+| scm_issues | id, repo_id, github_issue_id, number, task_id UQ, state, url, last_sync; UQ(repo_id,number) |
+| scm_branches | id, repo_id, task_id UQ, branch_name, base_sha, head_sha, worktree_relpath, state; UQ(repo_id,branch_name); CHECK name issue/... (service stricter) |
+| scm_prs | id, repo_id, task_id UQ, github_pr_id, number, base_branch CHECK='development', head_branch_id, head_sha, base_sha, state, merged_sha, merged_at; UQ(repo_id,number) |
+| ci_checks | id, pr_id, provider_run_id, name, head_sha, conclusion nullable, evidence_ref, completed_at; UQ(pr_id,provider_run_id,name,head_sha) |
+| approvals | id, target_type, target_id, version_digest/head_sha, base_sha nullable, actor_id, state, approved_at, revoked_at; append-only approval/revocation history |
+| releases | id, repo_id, tag, development_sha, release_sha nullable, state, notes, approval_id, external_release_id; UQ(repo_id,tag) |
+| template_items | id, scope_project_id nullable, category, title, tags_json, status, pinned |
+| template_versions | id, template_id, version_no, payload_json, digest, provenance_json, validated_at; UQ(template_id,version_no), immutable |
+| knowledge_preferences | singleton owner scope or per-project override (scope_key UQ), obsidian_opt_in DEFAULT 0, desired_mode(native/read_only/read_write), vault_binding_id nullable, config_revision |
+| vault_bindings | id, approved_root_ref, relative_path, access_mode, health(disabled/not_configured/validating/connected/degraded/invalid), last_validated_at, last_sync_at, safe_error_code, enabled, config_revision; no absolute private path exposed to agent |
+| vault_sync_items | id, vault_binding_id, note_id, external_relpath, last_synced_digest nullable, last_remote_digest nullable, last_synced_version_id, state, last_attempt_at, conflict_ref nullable; UQ(binding,external_relpath) |
+| knowledge_notes | id, project_id nullable, scope, source_kind(native/imported/obsidian), relative_path nullable, title, status, current_version_id, last_synced_hash, conflict_state |
+| knowledge_versions | id, note_id, version_no, markdown, digest, provenance_json, created_at, validated_at; UQ(note_id,version_no), immutable |
+| history_entries | id, project_id, kind, ref_type, ref_id, source_sha, snapshot_digest, summary, occurred_at |
+| agent_adapters | id, kind, transport, config_json (nonsecret), secret_ref nullable, enabled, config_revision, observed_version, capability_json, health, last_probe_at, safe_error_code |
+| agents | id, name, role, adapter_type, adapter_id FK agent_adapters (nullable if unconfigured), model_config_json, instruction, enabled, max_concurrency, capability_json, identity_id, last_heartbeat, last_progress |
+| agent_projects | agent_id, project_id, PK pair |
+| skills | id, name, scope, status, current_version_id |
+| skill_versions | id, skill_id, version_no, markdown, digest, permission_json, dependency_json, validated_at; UQ(skill_id,version_no), immutable |
+| agent_skills | agent_id, skill_id, version_id, PK pair |
+| workflows | id, name, scope_project_id, current_version_id, enabled, trigger_config_json |
+| workflow_versions | id, workflow_id, version_no, graph_json, digest; UQ(workflow_id,version_no), immutable |
+| workflow_runs | id, workflow_version_id, project_id, task_id nullable, state, correlation_id, started_at, ended_at |
+| workflow_node_runs | id, workflow_run_id, node_key, attempt, state, checkpoint_id, result_json; UQ(run_id,node_key,attempt) |
+| execution_runs | id, task_id, agent_id, workflow_run_id, attempt_no, state, adapter_id, adapter_config_revision, provider/model nullable, pinned_context_json, started_at, heartbeat_at, progress_at, ended_at, failure_code, correlation_id; UQ(task_id,attempt_no) |
+| jobs | id, execution_run_id nullable, kind, payload_json, state, lease_owner, fence, lease_expires_at, next_attempt_at, deadline_at, attempts, max_attempts, dedupe_key UQ |
+| checkpoints | id, execution_run_id, seq, fence, stage, redacted_state_json, digest, created_at; UQ(run_id,seq) |
+| incidents | id, run_id, project_id, severity, classification, status, dedupe_key, opened_at, last_seen_at, closed_at |
+| recovery_actions | id, incident_id, action, actor, checkpoint_id, result, created_at |
+| provider_health | integration_id, model, state, consecutive_failures, open_until, updated_at; composite PK |
+| usage_events | id, run_id, project_id, provider, model, request_id, input_tokens/output_tokens/cache_read/cache_write/reasoning nullable, cost_micros nullable, currency nullable, pricing_source, occurred_at; UQ(provider,request_id) or adapter deterministic key |
+| budgets | id, scope_type, scope_id, period, limit_micros nullable, token_limit nullable, reserved_micros/tokens, policy, currency; prevent over-allocation |
+| budget_reservations | id, budget_id, run_id, operation_key UQ, reserved_amount, reserved_tokens, expires_at, state |
+| resource_samples | id, timestamp, subject, cpu_pct, rss_bytes, swap_bytes, disk_free_bytes, metrics_json; retention and aggregation |
+| logs | id integer PK monotonic, correlation_id, project_id/run_id nullable, level, source, message_redacted, details_redacted_json, ts |
+| events | sequence INTEGER PK, topic, project_id nullable, entity_id, redacted_payload_json, ts; durable SSE replay |
+| audit_events | id, actor_type/id, scope, action, target, result, safe_diff_json, request_id, ts; append-only access-restricted |
+| notifications | id, owner_id, project_id nullable, dedupe_key, severity, category, target_type/id, payload_json, read_at, archived_at, created_at |
+| notification_deliveries | id, notification_id, channel, operation_key UQ, state, attempt_count, last_error |
+| outbox | id, operation_key UQ, kind, payload_json, state, attempts, next_attempt_at, lease/fence, external_id; never raw secrets |
+| webhook_inbox | provider, delivery_id, body_digest, received_at, state, attempt, safe_payload_json; composite PK |
+| idempotency_keys | actor_id, scope, key, request_digest, response_ref/status, expires_at; composite PK |
+| schema_migrations | SQLx-managed, do not hand-edit applied migrations |
+
+FTS5 index scoped titles/body for validated notes, wiki, templates; synchronously update in transaction or explicit durable rebuild. Index FK columns, tasks(project_id,lane,priority,updated_at), jobs(state,next_attempt_at,lease_expires_at), execution_runs(agent_id,state), events(sequence), logs(project_id,ts,id), usage_events(project_id,occurred_at), sessions(expires_at), scm_prs(repo_id,head_sha). Use EXPLAIN QUERY PLAN before optimizing; no unbounded joins or giant blobs in rows.
+
+## Critical transactions / conflicts
+- Create project + local storage operation + audit/event atomically; idempotent manifest and directory create reconciled before marking local_ready; remote repository provisioning asynchronous, separate SCM state. Create task draft + provision op + audit/event atomically; durable issue creation external, then branch creation; no queue until both verified. Task idempotency key; external markers include task ID; reconcile before retry.
+- Claim job UPDATE guarded by lease/fence; renew/complete only matching generation. Persist checkpoint with applied side-effect keys. Never hold transaction during network/model call.
+- Approve draft: verify CAS + validation + digest, insert immutable version, update pointers and audit/event; deny UPDATE/DELETE approved rows at DB layer as feasible; restore copies to draft. Versions reference assets so GC cannot remove them.
+- Approve PR: verify exactly current head/base, persist authorization; new commit/review request revokes in same operation. Merge handler checks refreshed provider status and expected SHA; ambiguous response reconciles. On confirmed merge: commit task completed with merge SHA, enqueue issue close and knowledge extraction, record evidence; retry closure separately. Duplicate webhook no duplicate effects.
+- Password change/reset: update hash/auth_epoch + revoke sessions atomic; live streams close. Credentials encrypted with external key and explicit rotation.
+- Blob upload temp→validate→atomic rename by digest→DB row; cleanup orphan after grace and reference scan; reject path traversal; no overwrite.
+- State transitions/CAS invalid => 409 or 412; client refresh/compare, no last-write-wins for drafts.
+
+## Migrations and recovery
+Migration groups: 001 owner/config/audit/event; 002 project/repo/tasks/SCM/outbox; 003 docs/prototypes/blobs; 004 agent/workflow/jobs; 005 logs/usage/recovery/resource; 006 knowledge/template/notification/release and FTS; exact ordering adjusted to FK dependencies in Txx. Test fresh DB and upgrade from prior release; applied migration immutable; reversible via restore or forward corrective migration, never destructive down on live DB. Backup online via SQLite backup mechanism or quiesced checkpointed copy; include DB + referenced blobs + key material secured separately + schema/version/checksum manifest. Restore validates manifest and integrity in temp, owner approval, stop service, atomic swap, health check, rollback. Retention defaults proposed: logs 30d, events 7d, resource raw 7d/daily 90d, audit 365d, historical snapshots until owner-controlled deletion; keep active job/checkpoint refs. Store no vault, DB, live exports in Git. Include native knowledge and all project metadata/assets in consistent backups; vault binding metadata is not a backup of the external vault. Restore does not auto-connect or overwrite vault; revalidate owner scope. Additive migrations for adapter/knowledge binding can leave existing values native/disabled.
+Reference: https://sqlite.org/wal.html
+
+## Local / external state invariants (1.1)
+Project local storage and SCM state independent and durable; local_ready permits manual planning but not coding dispatch. No repository record required for local draft; remote ID created only after confirmed external effect. Unique operation keys prevent duplicate directory/repo/issue provision. Native note content/version/index canonical regardless of vault status. Opt-in default false and absence of binding is valid. Vault health updates must not mutate/delete native notes; disable/reconfigure increments config_revision and cancels/fences old sync jobs. Outbound sync requires read_write, connected and matching current revision/base digest; reconcile before retry. Mark stale import provenance safely. No external identity or runtime required for schema migration, auth bootstrap or core readiness. Agent adapter optional, not a seeded mandatory Hermes foreign key; dispatch pins actual compatible adapter config and lease.
+
+## GitHub connection and co-author attribution (1.3, additive migration)
+| Table | Minimum columns / constraints |
+|---|---|
+| github_connections | id, integration_id FK, mode CHECK(supervised/scoped_token/own_app), github_repo_id, authenticated_actor_id/login/type, app_id/install_id nullable for own_app only, granted_scopes_json, secret_ref nullable (protected separate read or automation credential; owner CLI session never stored), expiry nullable, config_revision, health, verified_at, revoked_at; UQ(integration_id,github_repo_id); disconnected = no active connection |
+| attribution_identities | id, display_name, github_login, github_user_id, public_email, profile_url, identity_revision UQ, manifest_digest, release_provenance, verification_state, verified_at; immutable trusted revision, no fake default or secret |
+| attribution_preferences | repo_id PK FK, enabled DEFAULT 0, identity_id FK nullable, consent_actor_id nullable, consent_at, consent_revision, updated_at; opt-in iff verified official identity and owner consent; no automatic enables after backup/rebind |
+| scm_commit_attributions | id, repo_id FK, task_id FK nullable, run_id FK nullable, connection_id FK nullable, connection_revision, consent_revision, identity_id FK nullable, commit_sha, message_digest, actual_author/committer fields, observed_primary_author_id/login nullable, authenticated_actor_type/id, author_state, crewbit_trailer_state, linked_author_state, omission_reason nullable, source_ref, checked_at; UQ(repo_id,commit_sha); immutable commit/consent provenance, append observation via audit |
+| scm_commit_coauthors | commit_attribution_id FK, ordinal, display_name, public_email_or_redacted_ref, expected_github_user_id nullable, observed_github_user_id/login nullable, association_state, evidence_ref; UQ(commit_attribution_id,ordinal); dedup verified identities; no private email exposed outside approved Git history |
+| scm_release_attribution | id, release_id FK, original_commit_sha, resulting_commit_sha nullable, default_ref/default_head_sha, reachability_state, trailer_state, linked_author_state, checked_at, evidence_ref; UQ(release_id,original_commit_sha) |
+| scm_contributor_observations | id, repo_id FK, github_user_id, default_head_sha, api_status, sidebar_status, observed_by nullable, evidence_ref nullable, observed_at; index(repo_id,github_user_id,observed_at); separate API and owner observation |
+
+No raw token, JWT, private key, official contributor credential or owner release credential in rows, events, exports/outbox. Mode changes/revoke increment revision and fence queued effects; opt-out/identity change increments consent revision, rebuild only uncommitted candidates, never rewrite pushed history. Store expected vs observed coauthor association separately; exact remote SHA/message and linked account verification distinct from Contributors count. Rebind requires fresh owner scope/consent; restore does not silently enable. Existing earlier spec repositories migrate unverified/disconnected, identity pending and consent OFF; if actual v1.2 schema already exists, do not edit applied migrations or touch history; add forward migration, preserve old actor/author evidence, retire unsupported official connection mode and require owner reconnect. No broker config/token acquisition or fake old attribution backfill. Native data backups independent of GitHub/identity secrets.
