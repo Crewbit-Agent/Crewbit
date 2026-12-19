@@ -1,7 +1,7 @@
 # Crewbit
 
 <p align="center">
-  <img src="assets/logo.png" alt="Crewbit" width="320">
+  <img src="assets/logo-full-white.png" alt="Crewbit" width="320">
 </p>
 
 <h3 align="center">
