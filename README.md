@@ -215,7 +215,7 @@ Crewbit is released under the [MIT License](LICENSE).
 
 ## Maintainer
 
-Created and maintained by [Muhammad Abid](https://github.com/Muhammad-Abid24).
+Created and maintained by [Muhammad Abid](https://github.com/abidmuhammad24).
 
 ---
 
