@@ -16,7 +16,7 @@ Editor functional coverage: select deepest/parent/multi, canvas↔layers; drag m
 Accessibility: axe 108 basic + 60 editor/auth states at least, review incomplete manually, screen readers VoiceOver/NVDA, keyboard-only, reduced motion, color contrast, 200% zoom; Safari/WebKit/Firefox and physical mobile smoke before release. Record unmet tests as untested, never claim WCAG certification on axe alone.
 
 ## GitHub Actions required checks
-Use pinned toolchain/actions, deterministic lockfiles (Cargo.lock, package manager lock). Default GITHUB_TOKEN contents:read; actions only minimal explicit permissions. CI triggers pull_request base development (also separate policy workflow rejects wrong base if opened), push development post-merge, nightly matrix/manual; verify issue linked, actual issue branch from development, scope, no secret files, no bypass. Required check names fixed and unique in branch protection after bootstrap:
+Use pinned toolchain/actions, deterministic lockfiles (Cargo.lock, package manager lock). Default GITHUB_TOKEN contents:read; actions only minimal explicit permissions. CI triggers pull_request base development (also separate policy workflow rejects wrong base if opened), push development post-merge, nightly matrix/manual; verify issue linked, actual issue branch from development, scope, no secret files, no bypass. Required check names fixed and unique in branch protection after the T01 bootstrap and owner authorization:
 1. policy (branch/issue/no secrets/tracked file checks, docs decision if relevant)
 2. rust (cargo fmt --all -- --check; cargo clippy --workspace --all-targets --locked -- -D warnings; cargo test --workspace --locked)
 3. web (npm ci or chosen locked pnpm equivalent; lint, typecheck, unit, build via package scripts defined T01)
@@ -24,6 +24,9 @@ Use pinned toolchain/actions, deterministic lockfiles (Cargo.lock, package manag
 5. e2e (critical smoke every PR, affected module tests; full 756 and editor matrix required final release and relevant UI changes)
 6. security (secret scanning, dependency audit, advisory review, sandbox/policy tests, SBOM)
 7. benchmark (size budget every PR, selected targeted performance tests; full BENCHMARK at release)
+
+**T00 bootstrap procedure (deferred checks):** At the T00 baseline there are no GitHub Actions workflows and neither ruleset has required status checks. T01 creates the first real workflows with the check names above and runs them on the current PR head. Required checks are added only after actual runs on the current head are verified and the owner separately authorizes the ruleset change; no placeholder or fabricated checks are configured. Until then, PR-only, no-bypass, and explicit current-head human-authorization gates remain in force. After bootstrap, required check names must be unique and match the actual check contexts.
+
 If relevant test matrix large, shard per theme/viewport with unique jobs/aggregation; no arbitrary sleep, fake "success" or unconditional continue-on-error on required tests. Cancel obsolete workflow runs per PR but report pending until current SHA checks pass. Release-specific tests may be separate manual owner gate; no release unless verified. Test check context bound to exact commit + verified integrated base; after stale approval or branch update require fresh checks/approval. Retain sanitized CI artifacts with limited TTL (e.g. 14d), summarize actual commands, passed/failed/skipped, scope, SHA, environment. Explicitly disclose external smoke blocked; no silently green mock substitutes.
 
 ## Defect management / DoD
