@@ -9,6 +9,7 @@ Thumbs.db
 # Internal Documentation
 # ========================================
 /internal/
+/.internal-state/
 /docs/design-reference/
 /design-reference-local/
 /design-reference/
