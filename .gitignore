@@ -1,29 +1,113 @@
-/.DS_Store
 
-# Internal documentation
+# ========================================
+# Operating System
+# ========================================
+.DS_Store
+Thumbs.db
+
+# ========================================
+# Internal Documentation
+# ========================================
 /internal/
+/docs/design-reference/
 /design-reference-local/
 /design-reference/
 /technical-handoff/
-
-# Local AI agent instructions
-/ORCA_START.md
-/START_HERE.md
-
-# Internal development planning
 /PRD.md
 /TASKS.md
+/ORCA_START.md
+/START_HERE.md
+/TECHNICAL_CHANGELOG.md
 
-# Local agent state
+# ========================================
+# AI Agent Local State
+# ========================================
 /.orca/
 /.claude/
 /.codex/
 /.opencode/
 /.hermes/
+/.gemini/
+/.aider/
+/.cursor/
 
-# Credentials
+# ========================================
+# Credentials & Secrets
+# ========================================
 .env
 .env.*
 !.env.example
+!.env.*.example
 *.pem
 *.key
+*.p12
+*.pfx
+/secrets/
+/credentials/
+
+# ========================================
+# Rust
+# ========================================
+target/
+**/*.rs.bk
+
+# ========================================
+# Svelte / Node.js
+# ========================================
+node_modules/
+dist/
+build/
+.svelte-kit/
+.vite/
+.turbo/
+.cache/
+*.tsbuildinfo
+
+# ========================================
+# Local Database & Runtime
+# ========================================
+*.sqlite
+*.sqlite3
+*.db
+*.db-wal
+*.db-shm
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3-wal
+*.sqlite3-shm
+/data/
+/storage/
+/checkpoints/
+/backups/
+/worktrees/
+
+# ========================================
+# Logs & Temporary Files
+# ========================================
+*.log
+/logs/
+/tmp/
+/temp/
+
+# ========================================
+# Testing & QA Artifacts
+# ========================================
+coverage/
+test-results/
+playwright-report/
+playwright/.cache/
+/qa-artifacts/
+/benchmark-results/
+
+# ========================================
+# Local Knowledge
+# ========================================
+/vault/
+/.obsidian/
+
+# ========================================
+# Editor
+# ========================================
+.idea/
+*.swp
+*.swo
