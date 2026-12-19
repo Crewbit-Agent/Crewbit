@@ -1,0 +1,29 @@
+/.DS_Store
+
+# Internal documentation
+/internal/
+/design-reference-local/
+/design-reference/
+/technical-handoff/
+
+# Local AI agent instructions
+/ORCA_START.md
+/START_HERE.md
+
+# Internal development planning
+/PRD.md
+/TASKS.md
+
+# Local agent state
+/.orca/
+/.claude/
+/.codex/
+/.opencode/
+/.hermes/
+
+# Credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
