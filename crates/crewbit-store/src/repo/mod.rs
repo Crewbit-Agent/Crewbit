@@ -1,0 +1,17 @@
+//! Typed repositories owned by the store crate.
+//!
+//! Repository methods accept `&mut sqlx::sqlite::SqliteConnection` so the same
+//! query path works both against a connection acquired from the pool and
+//! against a connection inside an active transaction (via `&mut *tx`).
+
+pub mod events;
+pub mod knowledge;
+pub mod outbox;
+pub mod project;
+pub mod settings;
+
+pub use events::{Event, EventsRepository};
+pub use knowledge::{KnowledgeNote, KnowledgeNoteRow, KnowledgeRepository, KnowledgeVersionRow};
+pub use outbox::{OutboxEntry, OutboxGuard, OutboxRepository, OutboxState};
+pub use project::{LocalStorageState, Project, ProjectRepository, ProjectStatus, ScmState};
+pub use settings::{Setting, SettingsRepository};
