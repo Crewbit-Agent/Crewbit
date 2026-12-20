@@ -116,3 +116,5 @@ playwright/.cache/
 __pycache__/
 *.pyc
 *.cdx.json
+
+/.crewbit-local/

@@ -258,3 +258,12 @@ Created and maintained by [Muhammad Abid](https://github.com/abidmuhammad24).
 **Build with agents. Stay in control.**
 
 Made for developers who believe AI-powered software development should be open, lightweight, and independent.
+
+
+## Local development runner
+
+Prerequisites: Rust/Cargo, Node.js 24+ and npm 11+, curl, and (for status/port diagnostics) lsof. From the repository root, run `make setup` once, then `make dev`. The runner uses loopback services at `http://127.0.0.1:5173` (Svelte/Vite HMR) and `http://127.0.0.1:8080` (Rust), with health at `/healthz`. API calls are proxied by Vite to the backend.
+
+Local runtime data, logs, and PID files are isolated under ignored `.crewbit-local/`; existing databases elsewhere are never modified. `make stop` only terminates PIDs created by Crewbit. Use `make status` for readiness and URLs, `make build` for production artifacts, `make test` and `make lint` for checks.
+
+On first startup, the local runner enables the existing secure owner setup flow; no password or credential is supplied by the runner. Complete setup through the application UI. Override development configuration by exporting the existing `CREWBIT_*` variables, especially `CREWBIT_BIND`, `CREWBIT_DATA_DIR`, `CREWBIT_DATABASE_PATH`, and `CREWBIT_BOOTSTRAP_ENABLED`. If a port is occupied, stop that service or choose another bind/port and update the Vite proxy.
