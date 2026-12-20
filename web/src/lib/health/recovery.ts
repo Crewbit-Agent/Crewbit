@@ -1,0 +1,6 @@
+export type RunHealth='waiting'|'healthy'|'stalled'|'failed'|'recoverable';export type Incident={id:string;runId:string;kind:string;message:string;createdAt:number};export type Checkpoint={runId:string;token:string;revision:number;compatible:boolean};
+export function classify(lastHeartbeat:number,now:number,status:'waiting'|'running'|'failed',timeout=30_000):RunHealth{if(status==='failed')return'recoverable';if(status==='waiting')return'waiting';return now-lastHeartbeat>timeout?'stalled':'healthy';}
+export function recordIncident(list:Incident[],runId:string,kind:string,message:string,now=Date.now()):Incident[]{return [...list,{id:`${runId}:${now}:${list.length}`,runId,kind,message,createdAt:now}]}
+export function canRecover(checkpoint:Checkpoint,expectedRevision:number):boolean{return checkpoint.compatible&&checkpoint.revision===expectedRevision&&checkpoint.token.length>0;}
+export function recover(checkpoint:Checkpoint,expectedRevision:number):{runId:string;resumedFrom:string}{if(!canRecover(checkpoint,expectedRevision))throw new Error('incompatible checkpoint');return{runId:checkpoint.runId,resumedFrom:checkpoint.token};}
+export function dedupeOperation(keys:Set<string>,key:string):boolean{if(keys.has(key))return false;keys.add(key);return true;}

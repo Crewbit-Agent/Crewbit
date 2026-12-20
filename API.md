@@ -153,3 +153,5 @@ T15 native knowledge remains canonical and versioned locally. Template instances
 T16 agent/skill management remains capability-gated: adapter discovery is read-only, unavailable runtimes cannot execute skills, and assignment rejects capability mismatches. Manual mode remains valid with zero configured adapters.
 
 T17 workflows use validated DAG versions, side-effect-free dry runs, explicit approval before execution, rollback as a run-state transition, and deterministic workflow/event idempotency keys.
+
+T18 health classification distinguishes waiting, healthy and stalled runs. Recovery requires an authorized compatible checkpoint/revision, incident records are append-only, and operation keys prevent duplicate restart effects.
