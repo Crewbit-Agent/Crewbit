@@ -1,10 +1,26 @@
-:root {
-  font-family: sans-serif;
-  color: #f0f5f1;
-  background: #101813;
-  line-height: 1.5;
-}
-
-body { margin: 0; }
-main { max-width: 48rem; margin-inline: auto; padding: 2rem 1rem; }
-h1 { font-size: 2rem; }
+:root { font-family: Inter, ui-sans-serif, system-ui, sans-serif; color: #e7f0ea; background: #101813; line-height: 1.5; }
+body { margin: 0; min-width: 320px; background: radial-gradient(circle at 50% -10%, #254634, #101813 55%); }
+.shell { box-sizing: border-box; min-height: 100vh; max-width: 34rem; margin: auto; padding: 3rem 1.25rem; }
+.brand { display: flex; align-items: center; gap: .65rem; font-weight: 700; letter-spacing: .03em; margin-bottom: 3rem; }
+.mark { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: .65rem; background: #9ae6b4; color: #102316; }
+.card { background: #17251c; border: 1px solid #2d4937; border-radius: 1rem; padding: 2rem; box-shadow: 0 1.5rem 4rem #07100880; }
+h1 { font-size: clamp(1.65rem, 5vw, 2.25rem); line-height: 1.15; margin: .25rem 0 .75rem; }
+.eyebrow { color: #9ae6b4; font-size: .78rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+.muted, .help { color: #aec0b3; }
+form { display: grid; gap: .65rem; margin-top: 1.5rem; }
+label { font-weight: 600; font-size: .92rem; }
+input { box-sizing: border-box; width: 100%; border: 1px solid #496451; border-radius: .55rem; padding: .75rem; background: #0f1a13; color: inherit; font: inherit; }
+input:focus-visible, button:focus-visible, summary:focus-visible { outline: 3px solid #9ae6b4; outline-offset: 2px; }
+button { border: 0; border-radius: .55rem; padding: .75rem 1rem; background: #9ae6b4; color: #102316; font: inherit; font-weight: 700; cursor: pointer; margin-top: .45rem; }
+button:disabled { opacity: .6; cursor: wait; }
+.secondary, .toggle { background: transparent; color: #9ae6b4; border: 1px solid #496451; }
+.password-input { position: relative; display: flex; gap: .5rem; }
+.password-input input { padding-right: .75rem; }
+.toggle { white-space: nowrap; margin: 0; padding: .5rem; font-size: .8rem; }
+.error, .notice { border-radius: .5rem; padding: .7rem .8rem; margin: 1rem 0 0; }
+.error { color: #ffd4d0; background: #572321; }
+.notice { color: #c9f6d1; background: #1d4a2a; }
+.password-panel { margin: 1.5rem 0; border-top: 1px solid #2d4937; padding-top: 1rem; }
+.password-panel summary { cursor: pointer; font-weight: 700; }
+.password-panel form { margin-bottom: 1rem; }
+@media (max-width: 420px) { .shell { padding: 2rem 1rem; } .card { padding: 1.25rem; } .password-input { display: block; } .toggle { width: 100%; } }
