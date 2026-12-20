@@ -14,6 +14,7 @@ use tower_http::trace::TraceLayer;
 
 use crate::auth::routes::{AuthRouteState, auth_status, change_password, login, logout, setup};
 use crate::auth::service::{AuthState, SharedAuthState};
+use crate::projects::{ProjectRouteState, routes as project_routes};
 
 /// Minimal public liveness response. It must not expose build or host details.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -67,7 +68,11 @@ pub fn build_app_with_pool(config: &Config, pool: SqlitePool) -> Router {
             axum::routing::post(change_password),
         )
         .route("/api/v1/auth/setup", axum::routing::post(setup))
-        .with_state(AuthRouteState::new(auth));
+        .with_state(AuthRouteState::new(auth.clone()));
+    let project_routes = project_routes(ProjectRouteState {
+        auth,
+        data_dir: config.data_dir.clone(),
+    });
 
     // Auth routes are merged before the middleware layers wrap the whole
     // router, so `attach_request_id` runs for them too. Static routes win
@@ -75,7 +80,7 @@ pub fn build_app_with_pool(config: &Config, pool: SqlitePool) -> Router {
     // loopback guard reads the real peer address via `ConnectInfo`, supplied
     // by `into_make_service_with_connect_info` in `main` (tests inject
     // `MockConnectInfo` instead).
-    base_router(config, Some(auth_routes))
+    base_router(config, Some(auth_routes.merge(project_routes)))
 }
 
 /// Build the HTTP router for T01.

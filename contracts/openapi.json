@@ -1,6 +1,10 @@
 {
   "openapi": "3.1.0",
-  "info": { "title": "Crewbit foundation API", "version": "0.2.0", "description": "T03-A: adds owner authentication endpoints. Remaining product endpoints in API.md are planned, not implemented." },
+  "info": {
+    "title": "Crewbit foundation API",
+    "version": "0.2.0",
+    "description": "T03-A: adds owner authentication endpoints. Remaining product endpoints in API.md are planned, not implemented."
+  },
   "paths": {
     "/healthz": {
       "get": {
@@ -9,10 +13,22 @@
         "responses": {
           "200": {
             "description": "Live process",
-            "headers": { "X-Request-Id": { "$ref": "#/components/headers/RequestId" } },
-            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/HealthResponse" } } }
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            }
           },
-          "405": { "$ref": "#/components/responses/MethodNotAllowed" }
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          }
         }
       }
     },
@@ -20,14 +36,30 @@
       "get": {
         "operationId": "getAuthStatus",
         "summary": "Whether the owner auth is initialized and whether the caller holds a valid session",
-        "security": [{ "sessionCookie": [] }],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
         "responses": {
           "200": {
             "description": "Auth status",
-            "headers": { "X-Request-Id": { "$ref": "#/components/headers/RequestId" } },
-            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AuthStatus" } } }
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthStatus"
+                }
+              }
+            }
           },
-          "default": { "$ref": "#/components/responses/Problem" }
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
         }
       }
     },
@@ -36,20 +68,51 @@
         "operationId": "login",
         "summary": "Verify the owner passphrase and issue a session cookie plus CSRF token",
         "security": [],
-        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PasswordRequest" } } } },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Session issued; sets the HttpOnly __Host- session cookie",
             "headers": {
-              "X-Request-Id": { "$ref": "#/components/headers/RequestId" },
-              "Set-Cookie": { "description": "__Host-crewbit_session with Secure, HttpOnly, SameSite=Strict, Path=/", "required": true, "schema": { "type": "string" } }
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Set-Cookie": {
+                "description": "__Host-crewbit_session with Secure, HttpOnly, SameSite=Strict, Path=/",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              }
             },
-            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CsrfToken" } } }
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CsrfToken"
+                }
+              }
+            }
           },
-          "401": { "$ref": "#/components/responses/Unauthenticated" },
-          "429": { "$ref": "#/components/responses/TooManyRequests" },
-          "503": { "$ref": "#/components/responses/SetupRequired" },
-          "default": { "$ref": "#/components/responses/Problem" }
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/SetupRequired"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
         }
       }
     },
@@ -57,17 +120,41 @@
       "post": {
         "operationId": "logout",
         "summary": "Revoke the presented session; requires the CSRF header",
-        "security": [{ "sessionCookie": [] }],
-        "parameters": [{ "$ref": "#/components/parameters/CsrfToken" }],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CsrfToken"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Session revoked and cookie cleared",
-            "headers": { "X-Request-Id": { "$ref": "#/components/headers/RequestId" } },
-            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OkStatus" } } }
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkStatus"
+                }
+              }
+            }
           },
-          "401": { "$ref": "#/components/responses/Unauthenticated" },
-          "403": { "$ref": "#/components/responses/CsrfFailure" },
-          "default": { "$ref": "#/components/responses/Problem" }
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/CsrfFailure"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
         }
       }
     },
@@ -75,19 +162,54 @@
       "post": {
         "operationId": "changePassword",
         "summary": "Change the owner passphrase and revoke every session (caller must sign in again)",
-        "security": [{ "sessionCookie": [] }],
-        "parameters": [{ "$ref": "#/components/parameters/CsrfToken" }],
-        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ChangePasswordRequest" } } } },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CsrfToken"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangePasswordRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Password changed; all sessions revoked",
-            "headers": { "X-Request-Id": { "$ref": "#/components/headers/RequestId" } },
-            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OkStatus" } } }
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkStatus"
+                }
+              }
+            }
           },
-          "400": { "$ref": "#/components/responses/InvalidRequest" },
-          "401": { "$ref": "#/components/responses/Unauthenticated" },
-          "403": { "$ref": "#/components/responses/CsrfFailure" },
-          "default": { "$ref": "#/components/responses/Problem" }
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/CsrfFailure"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
         }
       }
     },
@@ -96,92 +218,684 @@
         "operationId": "setupOwner",
         "summary": "First-run owner bootstrap; loopback callers only and only before initialization",
         "security": [],
-        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PasswordRequest" } } } },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Owner initialized and session issued",
             "headers": {
-              "X-Request-Id": { "$ref": "#/components/headers/RequestId" },
-              "Set-Cookie": { "description": "__Host-crewbit_session with Secure, HttpOnly, SameSite=Strict, Path=/", "required": true, "schema": { "type": "string" } }
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Set-Cookie": {
+                "description": "__Host-crewbit_session with Secure, HttpOnly, SameSite=Strict, Path=/",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              }
             },
-            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CsrfToken" } } }
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CsrfToken"
+                }
+              }
+            }
           },
-          "400": { "$ref": "#/components/responses/InvalidRequest" },
-          "403": { "$ref": "#/components/responses/Forbidden" },
-          "409": { "$ref": "#/components/responses/Conflict" },
-          "default": { "$ref": "#/components/responses/Problem" }
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/api/v1/projects": {
+      "get": {
+        "summary": "List local projects",
+        "responses": {
+          "200": {
+            "description": "Local projects",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      },
+      "post": {
+        "summary": "Create a local project",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateProjectRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created local project",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Project"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{id}": {
+      "get": {
+        "summary": "Get a local project",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Local project",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Project"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{id}/archive": {
+      "post": {
+        "summary": "Archive a local project",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArchiveProjectRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Archived project",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Project"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          }
         }
       }
     }
   },
   "components": {
     "securitySchemes": {
-      "sessionCookie": { "type": "apiKey", "in": "cookie", "name": "__Host-crewbit_session" }
+      "sessionCookie": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "__Host-crewbit_session"
+      }
     },
     "parameters": {
       "CsrfToken": {
         "name": "X-CSRF-Token",
         "in": "header",
         "required": true,
-        "schema": { "type": "string", "minLength": 32 },
+        "schema": {
+          "type": "string",
+          "minLength": 32
+        },
         "description": "Synchronizer token issued at login/setup"
       }
     },
     "headers": {
-      "RequestId": { "description": "Generated or validated caller correlation ID", "required": true, "schema": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9_.-]+$" } }
+      "RequestId": {
+        "description": "Generated or validated caller correlation ID",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_.-]+$"
+        }
+      }
     },
     "responses": {
-      "Problem": { "description": "Typed problem response", "headers": { "X-Request-Id": { "$ref": "#/components/headers/RequestId" } }, "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } } },
-      "NotFound": { "description": "Unknown API route; /api and /api/* never fall through to HTML", "headers": { "X-Request-Id": { "$ref": "#/components/headers/RequestId" } }, "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } } },
-      "MethodNotAllowed": { "description": "Unsupported method", "headers": { "X-Request-Id": { "$ref": "#/components/headers/RequestId" } }, "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } } },
-      "InvalidRequest": { "description": "Malformed or rejected input", "headers": { "X-Request-Id": { "$ref": "#/components/headers/RequestId" } }, "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } } },
-      "Unauthenticated": { "description": "Missing, invalid, expired or revoked session, or wrong credentials", "headers": { "X-Request-Id": { "$ref": "#/components/headers/RequestId" } }, "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } } },
-      "Forbidden": { "description": "Not allowed (e.g. bootstrap disabled or non-loopback setup)", "headers": { "X-Request-Id": { "$ref": "#/components/headers/RequestId" } }, "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } } },
-      "CsrfFailure": { "description": "CSRF token missing or mismatched", "headers": { "X-Request-Id": { "$ref": "#/components/headers/RequestId" } }, "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } } },
-      "Conflict": { "description": "Conflicting state (auth already initialized)", "headers": { "X-Request-Id": { "$ref": "#/components/headers/RequestId" } }, "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } } },
-      "TooManyRequests": { "description": "Login rate limit engaged; includes retry_after_ms", "headers": { "X-Request-Id": { "$ref": "#/components/headers/RequestId" } }, "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } } },
-      "SetupRequired": { "description": "Owner auth not initialized yet", "headers": { "X-Request-Id": { "$ref": "#/components/headers/RequestId" } }, "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } } }
+      "Problem": {
+        "description": "Typed problem response",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "Unknown API route; /api and /api/* never fall through to HTML",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "MethodNotAllowed": {
+        "description": "Unsupported method",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "InvalidRequest": {
+        "description": "Malformed or rejected input",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "Unauthenticated": {
+        "description": "Missing, invalid, expired or revoked session, or wrong credentials",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "Not allowed (e.g. bootstrap disabled or non-loopback setup)",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "CsrfFailure": {
+        "description": "CSRF token missing or mismatched",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "Conflict": {
+        "description": "Conflicting state (auth already initialized)",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "TooManyRequests": {
+        "description": "Login rate limit engaged; includes retry_after_ms",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "SetupRequired": {
+        "description": "Owner auth not initialized yet",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      }
     },
     "schemas": {
-      "HealthResponse": { "type": "object", "additionalProperties": false, "required": ["status"], "properties": { "status": { "type": "string", "const": "ok" } } },
-      "FieldError": { "type": "object", "additionalProperties": false, "required": ["field", "code", "message"], "properties": { "field": { "type": "string" }, "code": { "type": "string" }, "message": { "type": "string" } } },
-      "Problem": {
-        "type": "object", "additionalProperties": false,
-        "required": ["code", "message", "request_id", "retryable"],
+      "HealthResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status"
+        ],
         "properties": {
-          "code": { "type": "string", "enum": ["INVALID_REQUEST", "NOT_FOUND", "METHOD_NOT_ALLOWED", "INTERNAL_ERROR", "UNAUTHENTICATED", "FORBIDDEN", "SETUP_REQUIRED", "CONFLICT", "TOO_MANY_REQUESTS", "CSRF_FAILURE"] },
-          "message": { "type": "string" },
-          "request_id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9_.-]+$" },
-          "field_errors": { "type": "array", "items": { "$ref": "#/components/schemas/FieldError" } },
-          "retryable": { "type": "boolean" },
-          "retry_after_ms": { "type": "integer", "minimum": 0 }
+          "status": {
+            "type": "string",
+            "const": "ok"
+          }
+        }
+      },
+      "FieldError": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "field",
+          "code",
+          "message"
+        ],
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "Problem": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "message",
+          "request_id",
+          "retryable"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "INVALID_REQUEST",
+              "NOT_FOUND",
+              "METHOD_NOT_ALLOWED",
+              "INTERNAL_ERROR",
+              "UNAUTHENTICATED",
+              "FORBIDDEN",
+              "SETUP_REQUIRED",
+              "CONFLICT",
+              "TOO_MANY_REQUESTS",
+              "CSRF_FAILURE"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9_.-]+$"
+          },
+          "field_errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldError"
+            }
+          },
+          "retryable": {
+            "type": "boolean"
+          },
+          "retry_after_ms": {
+            "type": "integer",
+            "minimum": 0
+          }
         }
       },
       "AuthStatus": {
-        "type": "object", "additionalProperties": false, "required": ["initialized", "authenticated"],
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "initialized",
+          "authenticated"
+        ],
         "properties": {
-          "initialized": { "type": "boolean", "description": "Whether the owner passphrase has been set up" },
-          "authenticated": { "type": "boolean", "description": "Whether the caller presented a valid session" }
+          "initialized": {
+            "type": "boolean",
+            "description": "Whether the owner passphrase has been set up"
+          },
+          "authenticated": {
+            "type": "boolean",
+            "description": "Whether the caller presented a valid session"
+          }
         }
       },
       "PasswordRequest": {
-        "type": "object", "additionalProperties": false, "required": ["password"],
-        "properties": { "password": { "type": "string", "minLength": 15, "maxLength": 1024, "description": "Owner passphrase; policy-checked server-side" } }
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "password"
+        ],
+        "properties": {
+          "password": {
+            "type": "string",
+            "minLength": 15,
+            "maxLength": 1024,
+            "description": "Owner passphrase; policy-checked server-side"
+          }
+        }
       },
       "ChangePasswordRequest": {
-        "type": "object", "additionalProperties": false, "required": ["current_password", "new_password"],
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "current_password",
+          "new_password"
+        ],
         "properties": {
-          "current_password": { "type": "string" },
-          "new_password": { "type": "string", "minLength": 15, "maxLength": 1024 }
+          "current_password": {
+            "type": "string"
+          },
+          "new_password": {
+            "type": "string",
+            "minLength": 15,
+            "maxLength": 1024
+          }
         }
       },
       "CsrfToken": {
-        "type": "object", "additionalProperties": false, "required": ["csrf_token"],
-        "properties": { "csrf_token": { "type": "string", "description": "Send in X-CSRF-Token on state-changing requests" } }
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "csrf_token"
+        ],
+        "properties": {
+          "csrf_token": {
+            "type": "string",
+            "description": "Send in X-CSRF-Token on state-changing requests"
+          }
+        }
       },
       "OkStatus": {
-        "type": "object", "additionalProperties": false, "required": ["status"],
-        "properties": { "status": { "type": "string", "const": "ok" } }
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "ok"
+          }
+        }
+      },
+      "Project": {
+        "type": "object",
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "status",
+          "local_storage_state",
+          "storage_relpath",
+          "scm_state",
+          "created_at",
+          "updated_at",
+          "row_version"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "planned",
+              "provisioning",
+              "active",
+              "archived"
+            ]
+          },
+          "output_locale": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "template_origin": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "archived_at": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "local_storage_state": {
+            "type": "string",
+            "enum": [
+              "preparing",
+              "ready",
+              "blocked"
+            ]
+          },
+          "storage_relpath": {
+            "type": "string"
+          },
+          "storage_manifest_digest": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "scm_state": {
+            "type": "string",
+            "enum": [
+              "not_configured",
+              "pending",
+              "connected",
+              "degraded",
+              "blocked"
+            ]
+          },
+          "scm_last_verified_at": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": "integer"
+          },
+          "updated_at": {
+            "type": "integer"
+          },
+          "row_version": {
+            "type": "integer"
+          }
+        }
+      },
+      "CreateProjectRequest": {
+        "type": "object",
+        "required": [
+          "name",
+          "slug"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "slug": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$"
+          },
+          "description": {
+            "type": "string"
+          },
+          "output_locale": {
+            "type": "string"
+          }
+        }
+      },
+      "ProjectList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Project"
+            }
+          }
+        }
+      },
+      "ArchiveProjectRequest": {
+        "type": "object",
+        "required": [
+          "row_version"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "row_version": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
       }
     }
   }

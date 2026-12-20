@@ -6,6 +6,7 @@
 
 pub mod app;
 pub mod auth;
+pub mod projects;
 #[cfg(test)]
 pub(crate) mod test_util;
 

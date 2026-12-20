@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { AuthApiError, changePassword, getAuthStatus, login, logout, setup } from './lib/api/auth';
+  import { AuthApiError, changePassword, createProject, getAuthStatus, listProjects, login, logout, setup, type Project } from './lib/api/auth';
 
   type View = 'loading' | 'setup' | 'login' | 'workspace';
   let view: View = 'loading';
@@ -10,6 +10,10 @@
   let notice = '';
   let busy = false;
   let showPassword = false;
+  let projects: Project[] = [];
+  let projectName = '';
+  let projectSlug = '';
+  let projectDescription = '';
 
   function messageFor(errorValue: unknown): string {
     if (!(errorValue instanceof AuthApiError)) return 'Tidak dapat terhubung ke Crewbit. Coba lagi.';
@@ -30,7 +34,10 @@
   async function refresh(): Promise<void> {
     try {
       const status = await getAuthStatus();
-      view = status.authenticated ? 'workspace' : status.initialized ? 'login' : 'setup';
+      if (status.authenticated) {
+        projects = await listProjects();
+        view = 'workspace';
+      } else view = status.initialized ? 'login' : 'setup';
     } catch (errorValue) {
       error = messageFor(errorValue);
       view = 'login';
@@ -47,11 +54,26 @@
       if (kind === 'setup') await setup(password); else await login(password);
       password = '';
       view = 'workspace';
+      projects = await listProjects();
       notice = kind === 'setup' ? 'Setup selesai. Selamat datang di Crewbit.' : 'Login berhasil.';
     } catch (errorValue) {
       error = messageFor(errorValue);
       if (errorValue instanceof AuthApiError && errorValue.problem?.code === 'CONFLICT') view = 'login';
     } finally { busy = false; }
+  }
+
+  async function addProject(): Promise<void> {
+    error = '';
+    busy = true;
+    try {
+      await createProject({ name: projectName, slug: projectSlug, description: projectDescription || undefined });
+      projectName = '';
+      projectSlug = '';
+      projectDescription = '';
+      projects = await listProjects();
+      notice = 'Proyek lokal dibuat.';
+    } catch (errorValue) { error = messageFor(errorValue); }
+    finally { busy = false; }
   }
 
   async function signOut(): Promise<void> {
@@ -86,6 +108,19 @@
       <p class="eyebrow">Workspace lokal</p><h1 id="welcome-title">Selamat datang di Crewbit</h1>
       {#if notice}<p class="notice" role="status">{notice}</p>{/if}
       {#if error}<p class="error" role="alert">{error}</p>{/if}
+      <div class="project-section">
+        <h2>Proyek lokal</h2>
+        {#if projects.length === 0}<p class="muted">Belum ada proyek. Buat proyek pertama Anda.</p>
+        {:else}<ul class="project-list">{#each projects as project (project.id)}<li><strong>{project.name}</strong><span>{project.slug} · {project.local_storage_state}</span></li>{/each}</ul>{/if}
+        <details class="password-panel"><summary>Buat proyek</summary>
+          <form on:submit|preventDefault={addProject}>
+            <label for="project-name">Nama proyek</label><input id="project-name" bind:value={projectName} required maxlength="200" />
+            <label for="project-slug">Slug</label><input id="project-slug" bind:value={projectSlug} required />
+            <label for="project-description">Deskripsi (opsional)</label><textarea id="project-description" bind:value={projectDescription} maxlength="1000"></textarea>
+            <button type="submit" disabled={busy}>{busy ? 'Membuat…' : 'Buat proyek lokal'}</button>
+          </form>
+        </details>
+      </div>
       <details class="password-panel"><summary>Ganti passphrase</summary>
         <form on:submit|preventDefault={updatePassword}>
           <label for="current-password">Passphrase saat ini</label>

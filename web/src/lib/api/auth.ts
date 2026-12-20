@@ -2,6 +2,7 @@ import type { components } from './generated';
 
 type Problem = components['schemas']['Problem'];
 type AuthStatus = components['schemas']['AuthStatus'];
+export type Project = components['schemas']['Project'];
 
 export class AuthApiError extends Error {
   readonly status: number;
@@ -68,4 +69,19 @@ export async function changePassword(currentPassword: string, newPassword: strin
 
 export function clearAuthMemory(): void {
   csrfToken = undefined;
+}
+
+export async function listProjects(): Promise<Project[]> {
+  const result = await request<components['schemas']['ProjectList']>('/api/v1/projects');
+  return result.items;
+}
+
+export async function createProject(input: { name: string; slug: string; description?: string }): Promise<Project> {
+  return request<Project>('/api/v1/projects', { method: 'POST', body: JSON.stringify(input) });
+}
+
+export async function archiveProject(project: Project): Promise<Project> {
+  return request<Project>(`/api/v1/projects/${encodeURIComponent(project.id)}/archive`, {
+    method: 'POST', body: JSON.stringify({ row_version: project.row_version }),
+  });
 }
