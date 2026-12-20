@@ -143,3 +143,5 @@ Authenticated project-scoped prototype routes:
 Draft trees are JSON-only, reject scripts, event-handler attributes, and `javascript:` URLs, and use optimistic revision checks. Export returns sanitized canonical data only.
 
 Property/code synchronization uses a typed allowlist for style declarations, deterministic CSS serialization, device overrides, and optimistic `base_revision` PATCH updates. Invalid declarations are dropped before export; revision conflicts are surfaced to the caller and never overwritten automatically.
+
+T13 reuses immutable prototype version snapshots for comparison/restore. Component instances carry scoped overrides and can be detached without mutating their master; asset validation accepts only bounded image/font MIME types and rejects traversal names.
