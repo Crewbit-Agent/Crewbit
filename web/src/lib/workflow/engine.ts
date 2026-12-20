@@ -1,0 +1,8 @@
+export type WorkflowNode={id:string;next:string[]};export type WorkflowVersion={id:string;version:number;nodes:WorkflowNode[];createdAt:number};export type Run={id:string;workflowId:string;version:number;status:'dry_run'|'awaiting_approval'|'running'|'rolled_back';steps:string[]};
+export function validateDag(nodes:WorkflowNode[]):void{const m=new Map(nodes.map(n=>[n.id,n]));const visiting=new Set<string>(),done=new Set<string>();function visit(id:string){if(visiting.has(id))throw new Error('cycle detected');if(done.has(id))return;const n=m.get(id);if(!n)throw new Error('missing node');visiting.add(id);n.next.forEach(visit);visiting.delete(id);done.add(id)}nodes.forEach(n=>visit(n.id));}
+export function createVersion(id:string,version:number,nodes:WorkflowNode[],now=Date.now()):WorkflowVersion{if(!id||version<1)throw new Error('invalid workflow');validateDag(nodes);return {id,version,nodes:structuredClone(nodes),createdAt:now};}
+export function dryRun(w:WorkflowVersion,runId:string):Run{return {id:runId,workflowId:w.id,version:w.version,status:'dry_run',steps:w.nodes.map(n=>`plan:${n.id}`)}}
+export function requestApproval(run:Run):Run{if(run.status!=='dry_run')throw new Error('invalid state');return {...run,status:'awaiting_approval'}}
+export function execute(run:Run,approved:boolean):Run{if(run.status!=='awaiting_approval'||!approved)throw new Error('approval required');return {...run,status:'running'}}
+export function rollback(run:Run):Run{if(run.status==='dry_run')throw new Error('cannot rollback dry run');return {...run,status:'rolled_back'}}
+export function idempotencyKey(workflowId:string,eventId:string):string{return `${workflowId}:${eventId}`}

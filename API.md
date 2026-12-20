@@ -151,3 +151,5 @@ T14 edit proposals are explicit pending records scoped to node IDs and a base re
 T15 native knowledge remains canonical and versioned locally. Template instances are cloned before use; note saves use expected-version checks, history restores create new versions, and optional external sync reports disabled/native-only/ready/conflict without probing an unapproved vault.
 
 T16 agent/skill management remains capability-gated: adapter discovery is read-only, unavailable runtimes cannot execute skills, and assignment rejects capability mismatches. Manual mode remains valid with zero configured adapters.
+
+T17 workflows use validated DAG versions, side-effect-free dry runs, explicit approval before execution, rollback as a run-state transition, and deterministic workflow/event idempotency keys.
