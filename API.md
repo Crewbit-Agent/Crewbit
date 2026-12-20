@@ -145,3 +145,5 @@ Draft trees are JSON-only, reject scripts, event-handler attributes, and `javasc
 Property/code synchronization uses a typed allowlist for style declarations, deterministic CSS serialization, device overrides, and optimistic `base_revision` PATCH updates. Invalid declarations are dropped before export; revision conflicts are surfaced to the caller and never overwritten automatically.
 
 T13 reuses immutable prototype version snapshots for comparison/restore. Component instances carry scoped overrides and can be detached without mutating their master; asset validation accepts only bounded image/font MIME types and rejects traversal names.
+
+T14 edit proposals are explicit pending records scoped to node IDs and a base revision. Apply rejects stale revisions or scope mismatches; discard is non-mutating, and comments remain attached to the proposal.
