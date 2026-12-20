@@ -147,3 +147,5 @@ Property/code synchronization uses a typed allowlist for style declarations, det
 T13 reuses immutable prototype version snapshots for comparison/restore. Component instances carry scoped overrides and can be detached without mutating their master; asset validation accepts only bounded image/font MIME types and rejects traversal names.
 
 T14 edit proposals are explicit pending records scoped to node IDs and a base revision. Apply rejects stale revisions or scope mismatches; discard is non-mutating, and comments remain attached to the proposal.
+
+T15 native knowledge remains canonical and versioned locally. Template instances are cloned before use; note saves use expected-version checks, history restores create new versions, and optional external sync reports disabled/native-only/ready/conflict without probing an unapproved vault.
