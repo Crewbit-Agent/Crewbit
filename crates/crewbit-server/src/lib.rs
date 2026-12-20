@@ -9,6 +9,7 @@ pub mod app;
 pub mod auth;
 pub mod documents;
 pub mod projects;
+pub mod roadmap;
 #[cfg(test)]
 pub(crate) mod test_util;
 

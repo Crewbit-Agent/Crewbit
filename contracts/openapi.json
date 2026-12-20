@@ -879,6 +879,179 @@
           }
         }
       }
+    },
+    "/api/v1/projects/{project_id}/roadmap/milestones": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "List",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Milestone"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          }
+        ]
+      },
+      "post": {
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Milestone"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MilestoneInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project_id}/tasks": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "List",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RoadmapTask"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          },
+          {
+            "name": "lane",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "post": {
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoadmapTask"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project_id}/tasks/{task_id}/dependencies": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "List",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TaskDependency"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          },
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "post": {
+        "responses": {
+          "204": {
+            "description": "Dependency added"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          },
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DependencyInput"
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -899,6 +1072,14 @@
           "minLength": 32
         },
         "description": "Synchronizer token issued at login/setup"
+      },
+      "ProjectId": {
+        "name": "project_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
       }
     },
     "headers": {
@@ -1630,6 +1811,197 @@
       },
       "KnowledgeVersion": {
         "type": "object"
+      },
+      "Milestone": {
+        "type": "object",
+        "required": [
+          "id",
+          "project_id",
+          "title",
+          "position",
+          "status",
+          "created_at",
+          "updated_at",
+          "row_version"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "position": {
+            "type": "integer"
+          },
+          "status": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "integer"
+          },
+          "updated_at": {
+            "type": "integer"
+          },
+          "row_version": {
+            "type": "integer"
+          }
+        }
+      },
+      "RoadmapTask": {
+        "type": "object",
+        "required": [
+          "id",
+          "project_id",
+          "title",
+          "lane",
+          "priority",
+          "acceptance",
+          "status",
+          "retry_count",
+          "created_at",
+          "updated_at",
+          "row_version"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "milestone_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lane": {
+            "type": "string"
+          },
+          "priority": {
+            "type": "string"
+          },
+          "acceptance": {
+            "type": "array",
+            "items": {}
+          },
+          "status": {
+            "type": "string"
+          },
+          "external_issue_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "external_branch_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "retry_count": {
+            "type": "integer"
+          },
+          "created_at": {
+            "type": "integer"
+          },
+          "updated_at": {
+            "type": "integer"
+          },
+          "row_version": {
+            "type": "integer"
+          }
+        }
+      },
+      "TaskDependency": {
+        "type": "object",
+        "required": [
+          "task_id",
+          "depends_on_id"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string"
+          },
+          "depends_on_id": {
+            "type": "string"
+          }
+        }
+      },
+      "MilestoneInput": {
+        "type": "object",
+        "required": [
+          "title"
+        ],
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "position": {
+            "type": "integer"
+          }
+        }
+      },
+      "TaskInput": {
+        "type": "object",
+        "required": [
+          "title"
+        ],
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "milestone_id": {
+            "type": "string"
+          },
+          "lane": {
+            "type": "string"
+          },
+          "priority": {
+            "type": "string"
+          },
+          "acceptance": {
+            "type": "array",
+            "items": {}
+          }
+        }
+      },
+      "DependencyInput": {
+        "type": "object",
+        "required": [
+          "depends_on_id"
+        ],
+        "properties": {
+          "depends_on_id": {
+            "type": "string"
+          }
+        }
       }
     }
   }

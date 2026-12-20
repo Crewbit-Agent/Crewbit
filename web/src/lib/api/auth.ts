@@ -96,3 +96,14 @@ export async function listAgentAdapters(): Promise<AgentRegistry> {
 export async function getPrd(projectId: string): Promise<PrdDocument> { return request<PrdDocument>(`/api/v1/projects/${encodeURIComponent(projectId)}/prd`); }
 export async function listPrdVersions(projectId: string): Promise<PrdVersion[]> { return request<PrdVersion[]>(`/api/v1/projects/${encodeURIComponent(projectId)}/prd/versions`); }
 export async function listWiki(projectId: string): Promise<WikiItem[]> { return request<WikiItem[]>(`/api/v1/projects/${encodeURIComponent(projectId)}/wiki`); }
+
+export type Milestone = components['schemas']['Milestone'];
+export type RoadmapTask = components['schemas']['RoadmapTask'];
+export type TaskDependency = components['schemas']['TaskDependency'];
+export async function listRoadmapTasks(projectId: string, lane?: string): Promise<RoadmapTask[]> {
+  const suffix = lane ? `?lane=${encodeURIComponent(lane)}` : '';
+  return request<RoadmapTask[]>(`/api/v1/projects/${encodeURIComponent(projectId)}/tasks${suffix}`);
+}
+export async function listMilestones(projectId: string): Promise<Milestone[]> {
+  return request<Milestone[]>(`/api/v1/projects/${encodeURIComponent(projectId)}/roadmap/milestones`);
+}

@@ -109,3 +109,13 @@ Authenticated project-scoped endpoints are available under
 Mutations require the owner session and in-memory CSRF token. PRD versions are
 immutable and approval is bound to the exact current version. Wiki Markdown is
 stored natively and FTS search remains available without optional integrations.
+
+## Roadmap & Kanban (T08)
+
+Authenticated owner routes are project-scoped and require the existing CSRF header for mutations:
+
+- `GET/POST /api/v1/projects/{project_id}/roadmap/milestones`
+- `GET/POST /api/v1/projects/{project_id}/tasks` (optional `lane` filter)
+- `GET/POST /api/v1/projects/{project_id}/tasks/{task_id}/dependencies`
+
+Dependency insertion rejects self-edges and transitive cycles. Provisioning retries use the durable `provision_operations.operation_key` ledger so an issue/branch retry is idempotent.

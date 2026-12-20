@@ -17,6 +17,7 @@ use crate::auth::routes::{AuthRouteState, auth_status, change_password, login, l
 use crate::auth::service::{AuthState, SharedAuthState};
 use crate::documents::{DocumentRouteState, routes as document_routes};
 use crate::projects::{ProjectRouteState, routes as project_routes};
+use crate::roadmap::{RoadmapState, routes as roadmap_routes};
 
 /// Minimal public liveness response. It must not expose build or host details.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -76,7 +77,8 @@ pub fn build_app_with_pool(config: &Config, pool: SqlitePool) -> Router {
         data_dir: config.data_dir.clone(),
     });
     let agent_routes = agent_routes(AgentRouteState { auth: auth.clone() });
-    let document_routes = document_routes(DocumentRouteState { auth });
+    let document_routes = document_routes(DocumentRouteState { auth: auth.clone() });
+    let roadmap_routes = roadmap_routes(RoadmapState { auth });
 
     // Auth routes are merged before the middleware layers wrap the whole
     // router, so `attach_request_id` runs for them too. Static routes win
@@ -90,7 +92,8 @@ pub fn build_app_with_pool(config: &Config, pool: SqlitePool) -> Router {
             auth_routes
                 .merge(project_routes)
                 .merge(agent_routes)
-                .merge(document_routes),
+                .merge(document_routes)
+                .merge(roadmap_routes),
         ),
     )
 }
