@@ -1,0 +1,10 @@
+:root {
+  font-family: sans-serif;
+  color: #f0f5f1;
+  background: #101813;
+  line-height: 1.5;
+}
+
+body { margin: 0; }
+main { max-width: 48rem; margin-inline: auto; padding: 2rem 1rem; }
+h1 { font-size: 2rem; }

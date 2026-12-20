@@ -1,0 +1,9 @@
+#![forbid(unsafe_code)]
+//! Crewbit HTTP server foundation.
+//!
+//! T01 exposes only the public minimal `/healthz` endpoint, typed problem
+//! responses and the built SPA host. Product routes arrive in later tasks.
+
+pub mod app;
+
+pub use app::build_router;

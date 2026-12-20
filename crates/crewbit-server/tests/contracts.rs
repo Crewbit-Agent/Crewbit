@@ -1,0 +1,117 @@
+//! Verify real router responses against the checked-in `OpenAPI` schemas.
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use crewbit_core::{Config, ErrorCode, FieldError, Problem};
+use crewbit_server::{app::HealthResponse, build_router};
+use http_body_util::BodyExt;
+use serde_json::{Value, json};
+use tower::ServiceExt;
+
+fn validator(name: &str) -> jsonschema::Validator {
+    let mut document: Value = serde_json::from_str(include_str!("../../../contracts/openapi.json"))
+        .expect("valid OpenAPI JSON");
+    document["$ref"] = json!(format!("#/components/schemas/{name}"));
+    jsonschema::validator_for(&document).expect("valid JSON Schema")
+}
+
+#[test]
+fn health_and_every_problem_variant_match_the_contract() {
+    let health = validator("HealthResponse");
+    assert!(health.is_valid(&serde_json::to_value(HealthResponse::ok()).unwrap()));
+    assert!(!health.is_valid(&json!({"status": "ok", "host": "private"})));
+    assert!(!health.is_valid(&json!({"status": "down"})));
+    let problem = validator("Problem");
+    for code in [
+        ErrorCode::InvalidRequest,
+        ErrorCode::NotFound,
+        ErrorCode::MethodNotAllowed,
+        ErrorCode::InternalError,
+    ] {
+        let value = Problem::from_code(code, "req-contract-1")
+            .with_field_errors(vec![FieldError {
+                field: "title".into(),
+                code: "REQUIRED".into(),
+                message: "Required.".into(),
+            }])
+            .with_retry_after_ms(10);
+        problem
+            .validate(&serde_json::to_value(value).unwrap())
+            .expect("problem conforms");
+    }
+    assert!(!problem.is_valid(&json!({"code": "NOT_FOUND"})));
+    assert!(!problem.is_valid(
+        &json!({"code": "UNKNOWN", "message": "", "request_id": "req-1", "retryable": false})
+    ));
+}
+
+#[tokio::test]
+async fn actual_health_and_negative_responses_conform() {
+    let config = Config::from_lookup(|_| None).unwrap();
+    let app = build_router(&config);
+    for (method, path, status, schema, content_type) in [
+        (
+            "GET",
+            "/healthz",
+            StatusCode::OK,
+            "HealthResponse",
+            "application/json",
+        ),
+        (
+            "POST",
+            "/healthz",
+            StatusCode::METHOD_NOT_ALLOWED,
+            "Problem",
+            "application/problem+json",
+        ),
+        (
+            "GET",
+            "/api",
+            StatusCode::NOT_FOUND,
+            "Problem",
+            "application/problem+json",
+        ),
+        (
+            "GET",
+            "/api/",
+            StatusCode::NOT_FOUND,
+            "Problem",
+            "application/problem+json",
+        ),
+        (
+            "GET",
+            "/api/v1/missing",
+            StatusCode::NOT_FOUND,
+            "Problem",
+            "application/problem+json",
+        ),
+        (
+            "GET",
+            "/readyz",
+            StatusCode::NOT_FOUND,
+            "Problem",
+            "application/problem+json",
+        ),
+    ] {
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(method)
+                    .uri(path)
+                    .header("x-request-id", "contract-1")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), status, "{method} {path}");
+        assert_eq!(response.headers()["content-type"], content_type);
+        assert_eq!(response.headers()["x-request-id"], "contract-1");
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        let body: Value = serde_json::from_slice(&bytes).unwrap();
+        validator(schema).validate(&body).expect("wire contract");
+        if schema == "Problem" {
+            assert_eq!(body["request_id"], "contract-1");
+        }
+    }
+}

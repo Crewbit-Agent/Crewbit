@@ -4,6 +4,24 @@ Contract revision 1.3 (API major version 1 unchanged); define machine-readable O
 ## Common conventions
 Unauthenticated 401; forbidden 403; missing 404 (no scope leaks); invalid 422; conflict 409; If-Match stale 412; rate-limit 429 Retry-After; too-large 413; dependency unavailable 503; async 202 with operation ID/status URL. Problem JSON {code,message,request_id,field_errors?,retryable,retry_after_ms?}; UI localizes code and shows safe message. No stack traces/tokens. GET list cursor opaque, limit default 25 max 100, query/filter/sort allowlisted, {items,next_cursor,total?}; no arbitrary SQL/sort. Mutations flow through services, auth + CSRF for browser, scoped bearer identity for agents. Idempotency-Key for creates, dispatch, retries, external mutating actions; same key+same body returns prior result, different body 409. If-Match with version for updates/approval; response ETag. 202 for GitHub/LLM/workflow long jobs, GET /operations/:id; SSE progress. Authenticated downloads scoped, Content-Disposition attachment. DTO input rejects unknown dangerous fields, limits all strings/collections, validated schemas.
 
+### Implemented foundation contract (T01 only)
+
+[`contracts/openapi.json`](contracts/openapi.json) describes the implemented
+surface, not the planned route catalog below. `GET /healthz` returns exactly
+`{"status":"ok"}` as `application/json`; `HEAD /healthz` has the same headers
+without a body. It proves process liveness only. Unknown `/api`, `/api/` and
+`/api/*` return 404 `application/problem+json` with `NOT_FOUND`; unsupported
+methods on `/healthz` return 405 with `METHOD_NOT_ALLOWED`. `/readyz` is not yet
+implemented and returns 404, never SPA HTML. Malformed-request code
+`INVALID_REQUEST` maps to 400; domain validation (422) is reserved for later tasks.
+
+Every response has `X-Request-Id`: preserve a supplied 1–64-character ASCII
+alphanumeric/`-_.` ID, otherwise generate a UUID. Problem `request_id` matches
+that header. No version, host, configuration, database or provider details are
+exposed by health. Rust router/serialization tests validate the wire responses
+against these schemas; generated TypeScript is checked byte-for-byte for drift.
+No product/auth/readiness/SSE/MCP contract is claimed implemented by T01.
+
 ## Route catalog (minimum)
 Notation GET/POST/PATCH/DELETE; actions explicit POST. Project paths P=/projects/:pid; all nested IDs scoped. API versioned resource, not one generic command endpoint.
 

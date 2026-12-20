@@ -1,0 +1,19 @@
+[package]
+name = "crewbit-core"
+description = "Crewbit domain foundations: typed configuration and API problem errors"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+http = "1"
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+url = "2"
+
+[dev-dependencies]
+serde_json = "1"

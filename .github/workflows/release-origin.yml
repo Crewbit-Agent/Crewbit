@@ -1,0 +1,28 @@
+name: Release origin
+
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+
+permissions: {}
+
+jobs:
+  release-origin:
+    name: release-origin
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      # Run the protected base's workflow on event metadata only. Never check out PR code here.
+      - name: Verify same-repository development source
+        run: |
+          if ! jq -e --argjson repo "$GITHUB_REPOSITORY_ID" '
+            .repository.id == $repo
+            and .pull_request.base.ref == "main"
+            and .pull_request.base.repo.id == $repo
+            and .pull_request.head.ref == "development"
+            and .pull_request.head.repo.id == $repo
+          ' "$GITHUB_EVENT_PATH" > /dev/null; then
+            echo "::error::PRs to main must originate from this repository's development branch."
+            exit 1
+          fi
