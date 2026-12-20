@@ -1182,6 +1182,184 @@
           }
         }
       }
+    },
+    "/api/v1/projects/{project_id}/prototypes": {
+      "get": {
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "List",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PrototypePage"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrototypePageInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrototypeDraft"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project_id}/prototypes/{page_id}/draft": {
+      "get": {
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          },
+          {
+            "name": "page_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrototypeDraft"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          },
+          {
+            "name": "page_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrototypeDraft"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrototypeDraftInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project_id}/prototypes/{page_id}/versions": {
+      "get": {
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          },
+          {
+            "name": "page_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PrototypeVersion"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project_id}/prototypes/{page_id}/export": {
+      "get": {
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          },
+          {
+            "name": "page_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrototypeDraft"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2355,6 +2533,124 @@
           },
           "head_sha": {
             "type": "string"
+          }
+        }
+      },
+      "PrototypePage": {
+        "type": "object",
+        "required": [
+          "id",
+          "project_id",
+          "title",
+          "slug",
+          "created_at",
+          "updated_at",
+          "row_version"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "integer"
+          },
+          "updated_at": {
+            "type": "integer"
+          },
+          "row_version": {
+            "type": "integer"
+          }
+        }
+      },
+      "PrototypeDraft": {
+        "type": "object",
+        "required": [
+          "page",
+          "tree",
+          "revision"
+        ],
+        "properties": {
+          "page": {
+            "$ref": "#/components/schemas/PrototypePage"
+          },
+          "tree": {
+            "type": "object"
+          },
+          "revision": {
+            "type": "integer"
+          }
+        }
+      },
+      "PrototypeVersion": {
+        "type": "object",
+        "required": [
+          "id",
+          "page_id",
+          "revision",
+          "tree_json",
+          "digest",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "page_id": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer"
+          },
+          "tree_json": {
+            "type": "string"
+          },
+          "digest": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "integer"
+          }
+        }
+      },
+      "PrototypePageInput": {
+        "type": "object",
+        "required": [
+          "title",
+          "slug"
+        ],
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "tree": {
+            "type": "object"
+          }
+        }
+      },
+      "PrototypeDraftInput": {
+        "type": "object",
+        "required": [
+          "base_revision",
+          "tree"
+        ],
+        "properties": {
+          "base_revision": {
+            "type": "integer"
+          },
+          "tree": {
+            "type": "object"
           }
         }
       }

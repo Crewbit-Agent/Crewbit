@@ -130,3 +130,14 @@ SCM routes are owner-authenticated and mutation routes require CSRF. Connection 
 - `POST /api/v1/projects/{project_id}/scm/pull-requests`
 
 PR requests reject non-`development` bases and non-`issue/<number>-...` branches. Attribution remains explicit opt-in and identity-pending by default; no credentials or remote merge is performed by these routes.
+
+## Prototype Editor Foundation (T10)
+
+Authenticated project-scoped prototype routes:
+
+- `GET/POST /api/v1/projects/{project_id}/prototypes`
+- `GET/PATCH /api/v1/projects/{project_id}/prototypes/{page_id}/draft` (PATCH requires `base_revision`)
+- `GET /api/v1/projects/{project_id}/prototypes/{page_id}/versions`
+- `GET /api/v1/projects/{project_id}/prototypes/{page_id}/export`
+
+Draft trees are JSON-only, reject scripts, event-handler attributes, and `javascript:` URLs, and use optimistic revision checks. Export returns sanitized canonical data only.

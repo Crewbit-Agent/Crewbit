@@ -17,6 +17,7 @@ use crate::auth::routes::{AuthRouteState, auth_status, change_password, login, l
 use crate::auth::service::{AuthState, SharedAuthState};
 use crate::documents::{DocumentRouteState, routes as document_routes};
 use crate::projects::{ProjectRouteState, routes as project_routes};
+use crate::prototype::{PrototypeRouteState, routes as prototype_routes};
 use crate::roadmap::{RoadmapState, routes as roadmap_routes};
 use crate::scm::{ScmRouteState, routes as scm_routes};
 
@@ -80,7 +81,8 @@ pub fn build_app_with_pool(config: &Config, pool: SqlitePool) -> Router {
     let agent_routes = agent_routes(AgentRouteState { auth: auth.clone() });
     let document_routes = document_routes(DocumentRouteState { auth: auth.clone() });
     let roadmap_routes = roadmap_routes(RoadmapState { auth: auth.clone() });
-    let scm_routes = scm_routes(ScmRouteState { auth });
+    let scm_routes = scm_routes(ScmRouteState { auth: auth.clone() });
+    let prototype_routes = prototype_routes(PrototypeRouteState { auth });
 
     // Auth routes are merged before the middleware layers wrap the whole
     // router, so `attach_request_id` runs for them too. Static routes win
@@ -96,7 +98,8 @@ pub fn build_app_with_pool(config: &Config, pool: SqlitePool) -> Router {
                 .merge(agent_routes)
                 .merge(document_routes)
                 .merge(roadmap_routes)
-                .merge(scm_routes),
+                .merge(scm_routes)
+                .merge(prototype_routes),
         ),
     )
 }
