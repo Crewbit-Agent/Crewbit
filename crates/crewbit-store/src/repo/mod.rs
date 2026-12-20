@@ -6,6 +6,7 @@
 
 pub mod auth;
 pub mod events;
+pub mod execution;
 pub mod knowledge;
 pub mod outbox;
 pub mod project;
@@ -13,6 +14,7 @@ pub mod settings;
 
 pub use auth::{AuthRepository, LoginLimitBucket, OWNER_ID, OwnerAuth, ValidSession, csrf_matches};
 pub use events::{Event, EventsRepository};
+pub use execution::{ExecutionJob, ExecutionRepository, JobLease, JobState};
 pub use knowledge::{KnowledgeNote, KnowledgeNoteRow, KnowledgeRepository, KnowledgeVersionRow};
 pub use outbox::{OutboxEntry, OutboxGuard, OutboxRepository, OutboxState};
 pub use project::{LocalStorageState, Project, ProjectRepository, ProjectStatus, ScmState};

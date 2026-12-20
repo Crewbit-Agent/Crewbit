@@ -95,6 +95,19 @@ FTS5 index scoped titles/body for validated notes, wiki, templates; synchronousl
 Migration groups: 001 owner/config/audit/event; 002 project/repo/tasks/SCM/outbox; 003 docs/prototypes/blobs; 004 agent/workflow/jobs; 005 logs/usage/recovery/resource; 006 knowledge/template/notification/release and FTS; exact ordering adjusted to FK dependencies in Txx. Test fresh DB and upgrade from prior release; applied migration immutable; reversible via restore or forward corrective migration, never destructive down on live DB. Backup online via SQLite backup mechanism or quiesced checkpointed copy; include DB + referenced blobs + key material secured separately + schema/version/checksum manifest. Restore validates manifest and integrity in temp, owner approval, stop service, atomic swap, health check, rollback. Retention defaults proposed: logs 30d, events 7d, resource raw 7d/daily 90d, audit 365d, historical snapshots until owner-controlled deletion; keep active job/checkpoint refs. Store no vault, DB, live exports in Git. Include native knowledge and all project metadata/assets in consistent backups; vault binding metadata is not a backup of the external vault. Restore does not auto-connect or overwrite vault; revalidate owner scope. Additive migrations for adapter/knowledge binding can leave existing values native/disabled.
 Reference: https://sqlite.org/wal.html
 
+### Durable execution implementation (migration 003)
+
+`execution_jobs` is the local durable queue used by the runtime. Its unique
+`idempotency_key` prevents duplicate scheduling, `lease_owner` plus
+`lease_expires_at` and a monotonically increasing `fence` protect ownership,
+and `checkpoint_json` stores portable redacted progress between attempts.
+Claims reclaim only expired leases; checkpoint, completion and failure writes
+require both the current fence and an unexpired lease. `max_attempts`,
+`next_attempt_at`, `deadline_at` and `budget_units` bound retries and impact.
+`execution_event_dedup` records webhook/event keys once so replay cannot repeat
+an external side effect. These invariants are exercised by restart, stale-lease,
+retry-bound and duplicate-event tests in `crewbit-store`.
+
 ## Local / external state invariants (1.1)
 Project local storage and SCM state independent and durable; local_ready permits manual planning but not coding dispatch. No repository record required for local draft; remote ID created only after confirmed external effect. Unique operation keys prevent duplicate directory/repo/issue provision. Native note content/version/index canonical regardless of vault status. Opt-in default false and absence of binding is valid. Vault health updates must not mutate/delete native notes; disable/reconfigure increments config_revision and cancels/fences old sync jobs. Outbound sync requires read_write, connected and matching current revision/base digest; reconcile before retry. Mark stale import provenance safely. No external identity or runtime required for schema migration, auth bootstrap or core readiness. Agent adapter optional, not a seeded mandatory Hermes foreign key; dispatch pins actual compatible adapter config and lease.
 
