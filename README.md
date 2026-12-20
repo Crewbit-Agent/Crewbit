@@ -188,12 +188,15 @@ Crewbit is currently under active development.
 
 Installation instructions, Docker images, configuration examples, and deployment documentation will be published alongside the first public release.
 
-### Foundation development build (T01)
+### Foundation development build (T01/T02)
 
 The scaffold currently serves **only** a minimal foundation page, `GET /healthz`,
 and typed unknown-API/method errors. It is not the 27-module product UI. Auth,
-SQLite/storage, readiness, agents, integrations and deployment packaging are not
-implemented yet; do not expose this scaffold as a production service.
+HTTP storage routes, readiness, agents, integrations and deployment packaging are
+not implemented yet; do not expose this scaffold as a production service. T02
+adds the `crewbit-store` crate (SQLite migrations, repositories, transactional
+outbox, durable events) with a full test suite, but the server does not yet
+expose storage over HTTP.
 
 Prerequisites: Rust **1.100.0** with rustfmt/clippy, Node **24.24.0** (see
 `.node-version`), npm 11, Python 3.13+ for repository scripts, Git and GitHub CLI
@@ -209,6 +212,9 @@ Open `http://127.0.0.1:8080`. The Rust process serves `web/dist`; there is no No
 production server. No optional integration, agent, vault, master key or WAN
 connection is needed to **run the already-built scaffold**. Initial dependency
 installation needs package registries (or a pre-populated local cache).
+`crewbit-store` opens its SQLite database under `StoreOptions::default()`
+(`/var/lib/crewbit/crewbit.sqlite`) only when a server component calls into it;
+nothing at this step opens or migrates the database at startup.
 
 Configuration is read from the process environment, not automatically from a
 `.env` file. `.env.example` lists placeholder defaults; never commit real secrets.

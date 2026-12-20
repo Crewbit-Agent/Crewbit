@@ -39,6 +39,43 @@ lookup fails closed on missing access, a closed/nonexistent issue, a PR number,
 or a mismatched `Refs #N`/`issue/N-slug`. It does **not** grant merge permission,
 verify human approval, configure required checks, or authorize production release.
 
+### T02 implemented scope: `crewbit-store` persistence foundation
+
+T02 introduces the `crewbit-store` crate and the embedded `SQLx` SQLite
+migration set (`migrations/0001`, `migrations/0002`). The store is additive and
+covered by real tests; it does not yet wire HTTP handlers to storage. Scope
+implemented and tested in this task:
+
+- **Migration foundation** — fresh migration of every schema object, WAL
+  journal mode, idempotent reopen that does not re-apply or mutate the migration
+  set, and upgrade reopen that preserves written data.
+- **Connection pool** — WAL, `foreign_keys=ON`, 5 s busy timeout, bounded pool
+  (default 4), migrations run under the SQLx migration lock before any
+  repository use.
+- **Repositories** — `settings` (CAS revisions), `events`/audit (append-only,
+  cursored SSE replay), `outbox` (idempotent keys, fenced claims,
+  resolve-to-done/failed), `projects` (local-storage state + verified manifest
+  digest + SCM state with CAS), `knowledge` (versioned notes, immutable
+  versions, scoped FTS5 search). Repository methods take `&mut
+  SqliteConnection` so the same path works on pool connections and inside
+  transactions.
+- **Invariants** — unique slug/storage relpath, FK constraints across
+  projects/notes/outbox/history, cross-project scope denial (listing and FTS),
+  and transaction rollback leaving no partial state.
+- **Durable SSE replay** — events survive a reopen; a subscriber cursor
+  (`Last-Event-ID`) resumes with only the missing tail.
+- **Local storage state machine** — projects start `preparing`; `ready`
+  requires a verified manifest digest; a mismatch flags `blocked` while the last
+  verified digest is preserved so a matching observation restores readiness.
+- **Outbox idempotency/fencing** — duplicate operation keys are no-ops, claims
+  increment a fence, and a stale guard is rejected when resolving.
+
+The `web`, `e2e`, and frontend-contract jobs are unaffected by T02 and keep their
+T01 assertions. T02 does not implement or test password auth, HTTP routes, SSE
+delivery to browsers, optional adapters/vault behavior, or MCP; those remain
+**not implemented/not tested**, not T02 placeholders. See `DATABASE.md` for the
+logical schema and `ARCHITECTURE.md` §2 for the crate layout.
+
 | Check | T01 assertions; no future-feature success placeholders |
 |---|---|
 | policy | Versioned policy/budget unit tests; source-path hygiene; actual open GitHub issue, branch, link and base ancestry |
@@ -55,6 +92,7 @@ Local commands from the repository root:
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
+cargo test --locked -p crewbit-store --test integration
 python3 -m unittest discover -s scripts/tests -v
 python3 scripts/policy.py --include-untracked
 npm --prefix web ci --ignore-scripts
