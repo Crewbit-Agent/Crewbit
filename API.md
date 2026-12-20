@@ -149,3 +149,5 @@ T13 reuses immutable prototype version snapshots for comparison/restore. Compone
 T14 edit proposals are explicit pending records scoped to node IDs and a base revision. Apply rejects stale revisions or scope mismatches; discard is non-mutating, and comments remain attached to the proposal.
 
 T15 native knowledge remains canonical and versioned locally. Template instances are cloned before use; note saves use expected-version checks, history restores create new versions, and optional external sync reports disabled/native-only/ready/conflict without probing an unapproved vault.
+
+T16 agent/skill management remains capability-gated: adapter discovery is read-only, unavailable runtimes cannot execute skills, and assignment rejects capability mismatches. Manual mode remains valid with zero configured adapters.
