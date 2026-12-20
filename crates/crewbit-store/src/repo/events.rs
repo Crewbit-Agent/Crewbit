@@ -118,22 +118,31 @@ impl EventsRepository {
         limit: i64,
     ) -> Result<Vec<Event>> {
         let limit = limit.clamp(1, 1000);
-        let mut query = String::from(
-            "SELECT sequence, topic, project_id, entity_id, redacted_payload_json, occurred_at
-             FROM events WHERE sequence > ?1",
-        );
-        if topic.is_some() {
-            query.push_str(" AND topic = ?2");
-        }
-        query.push_str(" ORDER BY sequence ASC LIMIT ?3");
-
-        // Bind all three placeholders positionally; topic binds NULL when absent.
-        let rows = sqlx::query_as::<_, EventRow>(&query)
+        // Two fully static query variants (topic filter present or absent) — no
+        // user data is ever concatenated; `topic` and `limit` are bound.
+        let rows = if topic.is_some() {
+            sqlx::query_as::<_, EventRow>(
+                "SELECT sequence, topic, project_id, entity_id, redacted_payload_json, occurred_at
+                 FROM events WHERE sequence > ?1 AND topic = ?2
+                 ORDER BY sequence ASC LIMIT ?3",
+            )
             .bind(after_sequence)
             .bind(topic)
             .bind(limit)
             .fetch_all(&mut *conn)
-            .await?;
+            .await?
+        } else {
+            sqlx::query_as::<_, EventRow>(
+                "SELECT sequence, topic, project_id, entity_id, redacted_payload_json, occurred_at
+                 FROM events WHERE sequence > ?1
+                 ORDER BY sequence ASC LIMIT ?2",
+            )
+            .bind(after_sequence)
+            .bind(limit)
+            .fetch_all(&mut *conn)
+            .await?
+        };
+
         Ok(rows.into_iter().map(Into::into).collect())
     }
 

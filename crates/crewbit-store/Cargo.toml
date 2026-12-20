@@ -13,13 +13,14 @@ workspace = true
 log = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sha2 = "0.10"
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite", "macros", "migrate", "json"] }
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "sqlite", "macros", "migrate", "json"] }
 thiserror = "2"
 tracing = "0.1"
 uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
-sqlx = { version = "0.8", features = ["runtime-tokio", "sqlite", "macros", "migrate", "json"] }
+serde_json = "1"
+sha2 = "0.10"
+sqlx = { version = "0.9.1", features = ["runtime-tokio", "sqlite", "macros", "migrate", "json"] }
 tempfile = "3"
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
