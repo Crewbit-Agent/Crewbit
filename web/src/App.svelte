@@ -1,5 +1,115 @@
-<!-- T01 build scaffold only; not the frozen product UI or a demo workspace. -->
-<main>
-  <h1>Crewbit</h1>
-  <p>Foundation build. The product workspace is not available yet.</p>
+<script lang="ts">
+  import { AuthApiError, changePassword, getAuthStatus, login, logout, setup } from './lib/api/auth';
+
+  type View = 'loading' | 'setup' | 'login' | 'workspace';
+  let view: View = 'loading';
+  let password = '';
+  let currentPassword = '';
+  let newPassword = '';
+  let error = '';
+  let notice = '';
+  let busy = false;
+  let showPassword = false;
+
+  function messageFor(errorValue: unknown): string {
+    if (!(errorValue instanceof AuthApiError)) return 'Tidak dapat terhubung ke Crewbit. Coba lagi.';
+    const code = errorValue.problem?.code;
+    if (code === 'TOO_MANY_REQUESTS') {
+      const seconds = Math.ceil((errorValue.problem?.retry_after_ms ?? 0) / 1000);
+      return seconds > 0 ? `Terlalu banyak percobaan. Coba lagi dalam ${seconds} detik.` : 'Terlalu banyak percobaan. Coba lagi nanti.';
+    }
+    if (code === 'UNAUTHENTICATED') return 'Passphrase salah.';
+    if (code === 'SETUP_REQUIRED') return 'Crewbit belum disiapkan.';
+    if (code === 'FORBIDDEN') return 'Setup hanya dapat dilakukan dari mesin lokal.';
+    if (code === 'CONFLICT') return 'Crewbit sudah disiapkan. Silakan login.';
+    if (code === 'INVALID_REQUEST') return 'Periksa passphrase dan coba lagi.';
+    if (code === 'CSRF_FAILURE') return 'Sesi kedaluwarsa. Silakan login kembali.';
+    return 'Permintaan tidak dapat diproses. Coba lagi.';
+  }
+
+  async function refresh(): Promise<void> {
+    try {
+      const status = await getAuthStatus();
+      view = status.authenticated ? 'workspace' : status.initialized ? 'login' : 'setup';
+    } catch (errorValue) {
+      error = messageFor(errorValue);
+      view = 'login';
+    }
+  }
+
+  refresh();
+
+  async function submitAuth(kind: 'setup' | 'login'): Promise<void> {
+    error = '';
+    notice = '';
+    busy = true;
+    try {
+      if (kind === 'setup') await setup(password); else await login(password);
+      password = '';
+      view = 'workspace';
+      notice = kind === 'setup' ? 'Setup selesai. Selamat datang di Crewbit.' : 'Login berhasil.';
+    } catch (errorValue) {
+      error = messageFor(errorValue);
+      if (errorValue instanceof AuthApiError && errorValue.problem?.code === 'CONFLICT') view = 'login';
+    } finally { busy = false; }
+  }
+
+  async function signOut(): Promise<void> {
+    error = '';
+    busy = true;
+    try { await logout(); view = 'login'; notice = 'Anda telah logout.'; }
+    catch (errorValue) { error = messageFor(errorValue); view = 'login'; }
+    finally { busy = false; }
+  }
+
+  async function updatePassword(): Promise<void> {
+    error = '';
+    notice = '';
+    busy = true;
+    try {
+      await changePassword(currentPassword, newPassword);
+      currentPassword = '';
+      newPassword = '';
+      view = 'login';
+      notice = 'Passphrase diubah. Silakan login kembali.';
+    } catch (errorValue) { error = messageFor(errorValue); }
+    finally { busy = false; }
+  }
+</script>
+
+<main class="shell">
+  <header class="brand"><span class="mark" aria-hidden="true">C</span><span>Crewbit</span></header>
+  {#if view === 'loading'}
+    <section class="card" aria-busy="true"><p>Memeriksa sesi…</p></section>
+  {:else if view === 'workspace'}
+    <section class="card" aria-labelledby="welcome-title">
+      <p class="eyebrow">Workspace lokal</p><h1 id="welcome-title">Selamat datang di Crewbit</h1>
+      {#if notice}<p class="notice" role="status">{notice}</p>{/if}
+      {#if error}<p class="error" role="alert">{error}</p>{/if}
+      <details class="password-panel"><summary>Ganti passphrase</summary>
+        <form on:submit|preventDefault={updatePassword}>
+          <label for="current-password">Passphrase saat ini</label>
+          <input id="current-password" type="password" autocomplete="current-password" bind:value={currentPassword} required />
+          <label for="new-password">Passphrase baru</label>
+          <input id="new-password" type="password" autocomplete="new-password" minlength="15" bind:value={newPassword} required />
+          <button type="submit" disabled={busy}>{busy ? 'Menyimpan…' : 'Ubah passphrase'}</button>
+        </form>
+      </details>
+      <button class="secondary" type="button" on:click={signOut} disabled={busy}>Logout</button>
+    </section>
+  {:else}
+    <section class="card" aria-labelledby="auth-title">
+      <p class="eyebrow">Owner access</p>
+      <h1 id="auth-title">{view === 'setup' ? 'Siapkan Crewbit' : 'Login ke Crewbit'}</h1>
+      <p class="muted">{view === 'setup' ? 'Buat passphrase owner untuk memulai workspace lokal.' : 'Masukkan passphrase owner Anda.'}</p>
+      {#if notice}<p class="notice" role="status">{notice}</p>{/if}
+      {#if error}<p class="error" role="alert">{error}</p>{/if}
+      <form on:submit|preventDefault={() => submitAuth(view === 'setup' ? 'setup' : 'login')}>
+        <label for="password">Passphrase</label>
+        <div class="password-input"><input id="password" type={showPassword ? 'text' : 'password'} autocomplete={view === 'setup' ? 'new-password' : 'current-password'} minlength={view === 'setup' ? 15 : undefined} bind:value={password} required /><button class="toggle" type="button" on:click={() => showPassword = !showPassword} aria-label={showPassword ? 'Sembunyikan passphrase' : 'Tampilkan passphrase'}>{showPassword ? 'Sembunyikan' : 'Tampilkan'}</button></div>
+        <button type="submit" disabled={busy}>{busy ? 'Memproses…' : view === 'setup' ? 'Mulai setup' : 'Login'}</button>
+      </form>
+      {#if view === 'setup'}<p class="help">Setup hanya tersedia dari mesin lokal dan hanya sekali.</p>{/if}
+    </section>
+  {/if}
 </main>

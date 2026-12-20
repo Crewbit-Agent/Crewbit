@@ -32,10 +32,10 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
         await route.continue();
       }
     });
-    // No prototype preview bypass; this is still only the foundation page.
-    await page.goto('/?preview=1');
+    await page.goto('/');
     await expect(page.getByRole('heading', { name: 'Crewbit' })).toBeVisible();
-    await expect(page.getByText('Foundation build.', { exact: false })).toBeVisible();
+    await expect(page.getByRole('textbox', { name: 'Passphrase' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /setup|login/i })).toBeVisible();
     await expect(page.locator('main')).toHaveCount(1);
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
