@@ -154,4 +154,4 @@ T16 agent/skill management remains capability-gated: adapter discovery is read-o
 
 T17 workflows use validated DAG versions, side-effect-free dry runs, explicit approval before execution, rollback as a run-state transition, and deterministic workflow/event idempotency keys.
 
-T18 health classification distinguishes waiting, healthy and stalled runs. Recovery requires an authorized compatible checkpoint/revision, incident records are append-only, and operation keys prevent duplicate restart effects.
+T19 logs are append-only with secret redaction and level filtering; usage metrics aggregate tokens, duration, and cost deterministically.
