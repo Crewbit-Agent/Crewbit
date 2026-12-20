@@ -26,6 +26,12 @@ fn health_and_every_problem_variant_match_the_contract() {
         ErrorCode::NotFound,
         ErrorCode::MethodNotAllowed,
         ErrorCode::InternalError,
+        ErrorCode::Unauthenticated,
+        ErrorCode::Forbidden,
+        ErrorCode::SetupRequired,
+        ErrorCode::Conflict,
+        ErrorCode::TooManyRequests,
+        ErrorCode::CsrfFailure,
     ] {
         let value = Problem::from_code(code, "req-contract-1")
             .with_field_errors(vec![FieldError {

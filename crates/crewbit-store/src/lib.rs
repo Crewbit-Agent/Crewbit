@@ -9,13 +9,19 @@
 /// `SQLx` migrations embedded from `migrations/` at compile time.
 pub const MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
 
+pub mod crypto;
 pub mod error;
 pub mod repo;
 pub mod store;
 
+pub use crypto::{
+    MIN_PASSWORD_LEN, SessionToken, hash_password, is_rejected_default, validate_password_strength,
+    verify_password,
+};
 pub use error::{Result, StoreError};
 pub use repo::{
-    Event, EventsRepository, KnowledgeNote, KnowledgeRepository, LocalStorageState, OutboxEntry,
-    OutboxRepository, Project, ProjectRepository, Setting, SettingsRepository,
+    AuthRepository, Event, EventsRepository, KnowledgeNote, KnowledgeRepository, LocalStorageState,
+    LoginLimitBucket, OutboxEntry, OutboxRepository, OwnerAuth, Project, ProjectRepository,
+    Setting, SettingsRepository, ValidSession,
 };
 pub use store::{Store, StoreOptions};

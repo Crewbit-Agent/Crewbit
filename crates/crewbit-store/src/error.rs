@@ -30,9 +30,16 @@ pub enum StoreError {
     /// The requested row does not exist or is outside the caller's scope.
     #[error("not found: {0}")]
     NotFound(String),
+    /// Authentication or authorization failed (wrong password, bad session).
+    #[error("unauthorized: {0}")]
+    Unauthorized(String),
     /// Rejected input that never reaches SQL (validation, traversal, scope).
     #[error("invalid input: {0}")]
     Invalid(String),
+    /// Cryptographic operation failed (RNG, Argon2, PBKDF). Secrets are never
+    /// included in the message.
+    #[error("cryptographic operation failed")]
+    Crypto(String),
 }
 
 /// Convenience alias for store results.

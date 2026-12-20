@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 
 use crewbit_core::Config;
-use crewbit_server::build_router;
+use crewbit_server::build_app;
 use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
 
@@ -22,12 +22,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         .into());
     }
 
-    let app = build_router(&config);
+    let app = build_app(&config).await.map_err(|error| {
+        // Never echo database details; the store error path is already safe.
+        format!("failed to open the persistent store: {error}")
+    })?;
     let listener = TcpListener::bind(config.bind).await?;
     tracing::info!(address = %config.bind, "crewbit server listening");
-    axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
-        .await?;
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown_signal())
+    .await?;
     Ok(())
 }
 

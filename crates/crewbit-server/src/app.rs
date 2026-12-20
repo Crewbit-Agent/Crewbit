@@ -7,8 +7,13 @@ use axum::routing::get;
 use axum::{Json, Router};
 use crewbit_core::{Config, ErrorCode, Problem};
 use serde::{Deserialize, Serialize};
+use sqlx::SqlitePool;
+use std::sync::Arc;
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::trace::TraceLayer;
+
+use crate::auth::routes::{AuthRouteState, auth_status, change_password, login, logout, setup};
+use crate::auth::service::{AuthState, SharedAuthState};
 
 /// Minimal public liveness response. It must not expose build or host details.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -30,23 +35,70 @@ impl HealthResponse {
 
 /// Correlation identifier attached to every request and response.
 #[derive(Debug, Clone)]
-struct RequestId(String);
+pub struct RequestId(pub(crate) String);
+
+/// Build the full application router including owner authentication routes.
+///
+/// Auth routes are static paths under `/api/v1/auth/*`, which take precedence
+/// over the `/api/{*path}` problem fallback registered by [`build_router`].
+///
+/// # Errors
+///
+/// Propagates store-open failures so startup fails closed.
+pub async fn build_app(config: &Config) -> Result<Router, crewbit_store::StoreError> {
+    let store = crewbit_store::Store::open(&config.database_path).await?;
+    Ok(build_app_with_pool(config, store.pool))
+}
+
+/// Build the application router over an existing SQLite pool (tests, CLI).
+pub fn build_app_with_pool(config: &Config, pool: SqlitePool) -> Router {
+    let auth: SharedAuthState = Arc::new(AuthState::new(
+        pool,
+        i64::try_from(config.session_idle_seconds).unwrap_or(900),
+        i64::try_from(config.session_absolute_seconds).unwrap_or(43_200),
+        config.bootstrap_enabled,
+    ));
+    let auth_routes = Router::new()
+        .route("/api/v1/auth/status", get(auth_status))
+        .route("/api/v1/auth/login", axum::routing::post(login))
+        .route("/api/v1/auth/logout", axum::routing::post(logout))
+        .route(
+            "/api/v1/auth/change-password",
+            axum::routing::post(change_password),
+        )
+        .route("/api/v1/auth/setup", axum::routing::post(setup))
+        .with_state(AuthRouteState::new(auth));
+
+    // Auth routes are merged before the middleware layers wrap the whole
+    // router, so `attach_request_id` runs for them too. Static routes win
+    // over the `{*path}` catch-all for the same path prefixes. The setup
+    // loopback guard reads the real peer address via `ConnectInfo`, supplied
+    // by `into_make_service_with_connect_info` in `main` (tests inject
+    // `MockConnectInfo` instead).
+    base_router(config, Some(auth_routes))
+}
 
 /// Build the HTTP router for T01.
 ///
 /// Unknown `/api` paths return a typed problem JSON response; non-API paths
 /// are served from the built SPA directory with `index.html` fallback for
-/// client-side routes.
-pub fn build_router(config: &Config) -> Router {
+/// client-side routes. When `auth_routes` is provided, the owner auth
+/// endpoints are registered and the common middleware wraps the whole router.
+fn base_router(config: &Config, auth_routes: Option<Router>) -> Router {
     let web_dir = config.web_dir.clone();
     let index_file = web_dir.join("index.html");
     let static_service = ServeDir::new(web_dir).fallback(ServeFile::new(index_file));
-    Router::new()
+    let router = Router::new()
         .route("/healthz", get(healthz))
         .route("/api", axum::routing::any(api_not_found))
         .route("/api/", axum::routing::any(api_not_found))
         .route("/api/{*path}", axum::routing::any(api_not_found))
-        .route("/readyz", axum::routing::any(api_not_found))
+        .route("/readyz", axum::routing::any(api_not_found));
+    let router = match auth_routes {
+        Some(extra) => router.merge(extra),
+        None => router,
+    };
+    router
         .fallback_service(static_service)
         .method_not_allowed_fallback(method_not_allowed)
         .layer(middleware::from_fn(attach_request_id))
@@ -56,6 +108,15 @@ pub fn build_router(config: &Config) -> Router {
                 tracing::info_span!("http_request", method = %request.method())
             }),
         )
+}
+
+/// Build the HTTP router for T01.
+///
+/// Unknown `/api` paths return a typed problem JSON response; non-API paths
+/// are served from the built SPA directory with `index.html` fallback for
+/// client-side routes.
+pub fn build_router(config: &Config) -> Router {
+    base_router(config, None)
 }
 
 async fn healthz() -> Json<HealthResponse> {
