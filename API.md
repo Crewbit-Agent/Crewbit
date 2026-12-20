@@ -141,3 +141,5 @@ Authenticated project-scoped prototype routes:
 - `GET /api/v1/projects/{project_id}/prototypes/{page_id}/export`
 
 Draft trees are JSON-only, reject scripts, event-handler attributes, and `javascript:` URLs, and use optimistic revision checks. Export returns sanitized canonical data only.
+
+Property/code synchronization uses a typed allowlist for style declarations, deterministic CSS serialization, device overrides, and optimistic `base_revision` PATCH updates. Invalid declarations are dropped before export; revision conflicts are surfaced to the caller and never overwritten automatically.
