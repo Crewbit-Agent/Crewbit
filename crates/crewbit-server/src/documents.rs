@@ -1,0 +1,459 @@
+//! Authenticated PRD Studio and Wiki Codebase endpoints.
+use crate::app::RequestId;
+use crate::auth::routes::{csrf_header, problem_response, session_cookie};
+use crate::auth::service::{AuthProblem, AuthState, now_ms};
+use axum::extract::{Extension, Path, Query, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::{Json, Router};
+use crewbit_core::ErrorCode;
+use crewbit_store::{KnowledgeRepository, PrdRepository, SourceKind};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::sync::Arc;
+
+#[derive(Clone)]
+pub struct DocumentRouteState {
+    pub auth: Arc<AuthState>,
+}
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PrdVersionRequest {
+    pub sections: serde_json::Value,
+    #[serde(default)]
+    pub source: Option<String>,
+}
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PrdApproveRequest {
+    pub version_id: String,
+}
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PrdReviseRequest {
+    pub base_version_id: String,
+    pub section: String,
+    pub content: String,
+}
+#[derive(Debug, Deserialize)]
+pub struct WikiSearchQuery {
+    pub q: String,
+    #[serde(default)]
+    pub limit: Option<i64>,
+}
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WikiCreateRequest {
+    pub title: String,
+    pub markdown: String,
+}
+#[derive(Debug, Serialize)]
+struct WikiResponse {
+    pub note: crewbit_store::KnowledgeNote,
+    pub version: crewbit_store::KnowledgeVersionRow,
+}
+
+pub fn routes(state: DocumentRouteState) -> Router {
+    Router::new()
+        .route(
+            "/api/v1/projects/{project_id}/prd",
+            axum::routing::get(prd_get),
+        )
+        .route(
+            "/api/v1/projects/{project_id}/prd/versions",
+            axum::routing::get(prd_versions).post(prd_version),
+        )
+        .route(
+            "/api/v1/projects/{project_id}/prd/approve",
+            axum::routing::post(prd_approve),
+        )
+        .route(
+            "/api/v1/projects/{project_id}/prd/revise",
+            axum::routing::post(prd_revise),
+        )
+        .route(
+            "/api/v1/projects/{project_id}/wiki",
+            axum::routing::get(wiki_list).post(wiki_create),
+        )
+        .route(
+            "/api/v1/projects/{project_id}/wiki/search",
+            axum::routing::get(wiki_search),
+        )
+        .route(
+            "/api/v1/projects/{project_id}/wiki/{note_id}/versions",
+            axum::routing::get(wiki_versions).post(wiki_version),
+        )
+        .with_state(state)
+}
+
+async fn owner(
+    state: &DocumentRouteState,
+    headers: &HeaderMap,
+    request_id: &str,
+    mutation: bool,
+) -> Result<(), Response> {
+    let Some(token) = session_cookie(headers) else {
+        return Err(problem_response(AuthProblem::new(
+            ErrorCode::Unauthenticated,
+            request_id,
+        )));
+    };
+    let Ok(session) = state.auth.authenticate(&token, request_id).await else {
+        return Err(problem_response(AuthProblem::new(
+            ErrorCode::Unauthenticated,
+            request_id,
+        )));
+    };
+    if mutation {
+        let Some(csrf) = csrf_header(headers) else {
+            return Err(problem_response(AuthProblem::new(
+                ErrorCode::CsrfFailure,
+                request_id,
+            )));
+        };
+        if !AuthState::validate_csrf(&session, &csrf) {
+            return Err(problem_response(AuthProblem::new(
+                ErrorCode::CsrfFailure,
+                request_id,
+            )));
+        }
+    }
+    Ok(())
+}
+fn err(error: &crewbit_store::StoreError, request_id: &str) -> Response {
+    let code = match error {
+        crewbit_store::StoreError::NotFound(_) => ErrorCode::NotFound,
+        crewbit_store::StoreError::Conflict(_) => ErrorCode::Conflict,
+        crewbit_store::StoreError::Invalid(_) => ErrorCode::InvalidRequest,
+        _ => ErrorCode::InternalError,
+    };
+    problem_response(AuthProblem::new(code, request_id))
+}
+fn safe_markdown(markdown: &str) -> bool {
+    markdown.len() <= 200_000
+        && !markdown.to_ascii_lowercase().contains("<script")
+        && !markdown.to_ascii_lowercase().contains("javascript:")
+}
+fn digest(markdown: &str) -> String {
+    let mut h = Sha256::new();
+    h.update(markdown.as_bytes());
+    format!("{:x}", h.finalize())
+}
+
+async fn prd_get(
+    State(state): State<DocumentRouteState>,
+    Extension(req): Extension<RequestId>,
+    headers: HeaderMap,
+    Path(project_id): Path<String>,
+) -> Response {
+    if let Err(r) = owner(&state, &headers, &req.0, false).await {
+        return r;
+    }
+    let Ok(mut c) = state.auth.pool().acquire().await else {
+        return problem_response(AuthProblem::new(ErrorCode::InternalError, &req.0));
+    };
+    match PrdRepository
+        .get_or_create(&mut c, &project_id, "Product Requirements", now_ms())
+        .await
+    {
+        Ok(d) => Json(d).into_response(),
+        Err(e) => err(&e, &req.0),
+    }
+}
+async fn prd_versions(
+    State(state): State<DocumentRouteState>,
+    Extension(req): Extension<RequestId>,
+    headers: HeaderMap,
+    Path(project_id): Path<String>,
+) -> Response {
+    if let Err(r) = owner(&state, &headers, &req.0, false).await {
+        return r;
+    }
+    let Ok(mut c) = state.auth.pool().acquire().await else {
+        return problem_response(AuthProblem::new(ErrorCode::InternalError, &req.0));
+    };
+    let result = async {
+        let d = PrdRepository.get(&mut c, &project_id).await?;
+        PrdRepository.versions(&mut c, &d.id).await
+    }
+    .await;
+    match result {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => err(&e, &req.0),
+    }
+}
+async fn prd_version(
+    State(state): State<DocumentRouteState>,
+    Extension(req): Extension<RequestId>,
+    headers: HeaderMap,
+    Path(project_id): Path<String>,
+    Json(body): Json<PrdVersionRequest>,
+) -> Response {
+    if let Err(r) = owner(&state, &headers, &req.0, true).await {
+        return r;
+    }
+    let Ok(mut c) = state.auth.pool().acquire().await else {
+        return problem_response(AuthProblem::new(ErrorCode::InternalError, &req.0));
+    };
+    let result = async {
+        let d = PrdRepository
+            .get_or_create(&mut c, &project_id, "Product Requirements", now_ms())
+            .await?;
+        PrdRepository
+            .create_version(
+                &mut c,
+                &d.id,
+                &body.sections,
+                body.source.as_deref().unwrap_or("manual"),
+                now_ms(),
+            )
+            .await
+    }
+    .await;
+    match result {
+        Ok(v) => (StatusCode::CREATED, Json(v)).into_response(),
+        Err(e) => err(&e, &req.0),
+    }
+}
+async fn prd_approve(
+    State(state): State<DocumentRouteState>,
+    Extension(req): Extension<RequestId>,
+    headers: HeaderMap,
+    Path(project_id): Path<String>,
+    Json(body): Json<PrdApproveRequest>,
+) -> Response {
+    if let Err(r) = owner(&state, &headers, &req.0, true).await {
+        return r;
+    }
+    let Ok(mut c) = state.auth.pool().acquire().await else {
+        return problem_response(AuthProblem::new(ErrorCode::InternalError, &req.0));
+    };
+    let result = async {
+        let d = PrdRepository.get(&mut c, &project_id).await?;
+        PrdRepository
+            .approve(&mut c, &d.id, &body.version_id, now_ms())
+            .await
+    }
+    .await;
+    match result {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => err(&e, &req.0),
+    }
+}
+async fn prd_revise(
+    State(state): State<DocumentRouteState>,
+    Extension(req): Extension<RequestId>,
+    headers: HeaderMap,
+    Path(project_id): Path<String>,
+    Json(body): Json<PrdReviseRequest>,
+) -> Response {
+    if let Err(r) = owner(&state, &headers, &req.0, true).await {
+        return r;
+    }
+    let Ok(mut c) = state.auth.pool().acquire().await else {
+        return problem_response(AuthProblem::new(ErrorCode::InternalError, &req.0));
+    };
+    let result = async {
+        let d = PrdRepository.get(&mut c, &project_id).await?;
+        let base = PrdRepository
+            .get_version_by_id(&mut c, &body.base_version_id)
+            .await?;
+        if base.document_id != d.id {
+            return Err(crewbit_store::StoreError::NotFound(
+                "PRD version".to_owned(),
+            ));
+        }
+        let mut sections =
+            base.sections.as_object().cloned().ok_or_else(|| {
+                crewbit_store::StoreError::Invalid("invalid PRD snapshot".to_owned())
+            })?;
+        if !crewbit_store::PRD_SECTION_KEYS.contains(&body.section.as_str()) {
+            return Err(crewbit_store::StoreError::Invalid(
+                "unknown PRD section".to_owned(),
+            ));
+        }
+        sections.insert(
+            body.section.clone(),
+            serde_json::Value::String(body.content.clone()),
+        );
+        PrdRepository
+            .create_version(
+                &mut c,
+                &d.id,
+                &serde_json::Value::Object(sections),
+                "revision",
+                now_ms(),
+            )
+            .await
+    }
+    .await;
+    match result {
+        Ok(v) => (StatusCode::CREATED, Json(v)).into_response(),
+        Err(e) => err(&e, &req.0),
+    }
+}
+async fn wiki_list(
+    State(state): State<DocumentRouteState>,
+    Extension(req): Extension<RequestId>,
+    headers: HeaderMap,
+    Path(project_id): Path<String>,
+) -> Response {
+    if let Err(r) = owner(&state, &headers, &req.0, false).await {
+        return r;
+    }
+    let Ok(mut c) = state.auth.pool().acquire().await else {
+        return problem_response(AuthProblem::new(ErrorCode::InternalError, &req.0));
+    };
+    match KnowledgeRepository
+        .list_notes(&mut c, &project_id, 200)
+        .await
+    {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => err(&e, &req.0),
+    }
+}
+async fn wiki_create(
+    State(state): State<DocumentRouteState>,
+    Extension(req): Extension<RequestId>,
+    headers: HeaderMap,
+    Path(project_id): Path<String>,
+    Json(body): Json<WikiCreateRequest>,
+) -> Response {
+    if let Err(r) = owner(&state, &headers, &req.0, true).await {
+        return r;
+    }
+    if body.title.trim().is_empty() || body.title.len() > 300 || !safe_markdown(&body.markdown) {
+        return problem_response(AuthProblem::new(ErrorCode::InvalidRequest, &req.0));
+    }
+    let Ok(mut c) = state.auth.pool().acquire().await else {
+        return problem_response(AuthProblem::new(ErrorCode::InternalError, &req.0));
+    };
+    let id = format!("wiki_{}", uuid::Uuid::new_v4().simple());
+    let result = async {
+        let note = KnowledgeRepository
+            .create_note(
+                &mut c,
+                &id,
+                Some(&project_id),
+                &format!("project:{project_id}"),
+                SourceKind::Native,
+                body.title.trim(),
+                "draft",
+                now_ms(),
+            )
+            .await?;
+        let version = KnowledgeRepository
+            .create_version(
+                &mut c,
+                &id,
+                &body.markdown,
+                &digest(&body.markdown),
+                None,
+                now_ms(),
+            )
+            .await?;
+        Ok::<_, crewbit_store::StoreError>(WikiResponse { note, version })
+    }
+    .await;
+    match result {
+        Ok(v) => (StatusCode::CREATED, Json(v)).into_response(),
+        Err(e) => err(&e, &req.0),
+    }
+}
+async fn wiki_versions(
+    State(state): State<DocumentRouteState>,
+    Extension(req): Extension<RequestId>,
+    headers: HeaderMap,
+    Path((project_id, note_id)): Path<(String, String)>,
+) -> Response {
+    if let Err(r) = owner(&state, &headers, &req.0, false).await {
+        return r;
+    }
+    let Ok(mut c) = state.auth.pool().acquire().await else {
+        return problem_response(AuthProblem::new(ErrorCode::InternalError, &req.0));
+    };
+    let owned = KnowledgeRepository.get_note_by_id(&mut c, &note_id).await;
+    if !matches!(owned, Ok(ref note) if note.project_id.as_deref() == Some(project_id.as_str())) {
+        return problem_response(AuthProblem::new(ErrorCode::NotFound, &req.0));
+    }
+    match KnowledgeRepository.list_versions(&mut c, &note_id).await {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => err(&e, &req.0),
+    }
+}
+async fn wiki_version(
+    State(state): State<DocumentRouteState>,
+    Extension(req): Extension<RequestId>,
+    headers: HeaderMap,
+    Path((project_id, note_id)): Path<(String, String)>,
+    Json(body): Json<WikiCreateRequest>,
+) -> Response {
+    if let Err(r) = owner(&state, &headers, &req.0, true).await {
+        return r;
+    }
+    if !safe_markdown(&body.markdown) {
+        return problem_response(AuthProblem::new(ErrorCode::InvalidRequest, &req.0));
+    }
+    let Ok(mut c) = state.auth.pool().acquire().await else {
+        return problem_response(AuthProblem::new(ErrorCode::InternalError, &req.0));
+    };
+    let owned = KnowledgeRepository.get_note_by_id(&mut c, &note_id).await;
+    if !matches!(owned, Ok(ref note) if note.project_id.as_deref() == Some(project_id.as_str())) {
+        return problem_response(AuthProblem::new(ErrorCode::NotFound, &req.0));
+    }
+    match KnowledgeRepository
+        .create_version(
+            &mut c,
+            &note_id,
+            &body.markdown,
+            &digest(&body.markdown),
+            None,
+            now_ms(),
+        )
+        .await
+    {
+        Ok(v) => (StatusCode::CREATED, Json(v)).into_response(),
+        Err(e) => err(&e, &req.0),
+    }
+}
+async fn wiki_search(
+    State(state): State<DocumentRouteState>,
+    Extension(req): Extension<RequestId>,
+    headers: HeaderMap,
+    Path(project_id): Path<String>,
+    Query(query): Query<WikiSearchQuery>,
+) -> Response {
+    if let Err(r) = owner(&state, &headers, &req.0, false).await {
+        return r;
+    }
+    if query.q.trim().is_empty() || query.q.len() > 200 {
+        return problem_response(AuthProblem::new(ErrorCode::InvalidRequest, &req.0));
+    }
+    let Ok(mut c) = state.auth.pool().acquire().await else {
+        return problem_response(AuthProblem::new(ErrorCode::InternalError, &req.0));
+    };
+    match KnowledgeRepository
+        .search(
+            &mut c,
+            &project_id,
+            query.q.trim(),
+            query.limit.unwrap_or(50),
+        )
+        .await
+    {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => err(&e, &req.0),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::safe_markdown;
+
+    #[test]
+    fn markdown_rejects_script_and_javascript_urls() {
+        assert!(safe_markdown("# Safe\n\nplain text"));
+        assert!(!safe_markdown("<script>alert(1)</script>"));
+        assert!(!safe_markdown("[x](javascript:alert(1))"));
+    }
+}

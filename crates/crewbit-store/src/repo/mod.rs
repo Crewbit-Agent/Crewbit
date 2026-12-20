@@ -9,13 +9,18 @@ pub mod events;
 pub mod execution;
 pub mod knowledge;
 pub mod outbox;
+pub mod prd;
 pub mod project;
 pub mod settings;
 
 pub use auth::{AuthRepository, LoginLimitBucket, OWNER_ID, OwnerAuth, ValidSession, csrf_matches};
 pub use events::{Event, EventsRepository};
 pub use execution::{ExecutionJob, ExecutionRepository, JobLease, JobState};
-pub use knowledge::{KnowledgeNote, KnowledgeNoteRow, KnowledgeRepository, KnowledgeVersionRow};
+pub use knowledge::{
+    KnowledgeNote, KnowledgeNoteRow, KnowledgeRepository, KnowledgeSearchHit, KnowledgeVersionRow,
+    SourceKind,
+};
 pub use outbox::{OutboxEntry, OutboxGuard, OutboxRepository, OutboxState};
+pub use prd::{PRD_SECTION_KEYS, PrdDocument, PrdRepository, PrdVersion};
 pub use project::{LocalStorageState, Project, ProjectRepository, ProjectStatus, ScmState};
 pub use settings::{Setting, SettingsRepository};

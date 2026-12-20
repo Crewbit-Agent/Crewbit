@@ -123,3 +123,12 @@ Project local storage and SCM state independent and durable; local_ready permits
 | scm_contributor_observations | id, repo_id FK, github_user_id, default_head_sha, api_status, sidebar_status, observed_by nullable, evidence_ref nullable, observed_at; index(repo_id,github_user_id,observed_at); separate API and owner observation |
 
 No raw token, JWT, private key, official contributor credential or owner release credential in rows, events, exports/outbox. Mode changes/revoke increment revision and fence queued effects; opt-out/identity change increments consent revision, rebuild only uncommitted candidates, never rewrite pushed history. Store expected vs observed coauthor association separately; exact remote SHA/message and linked account verification distinct from Contributors count. Rebind requires fresh owner scope/consent; restore does not silently enable. Existing earlier spec repositories migrate unverified/disconnected, identity pending and consent OFF; if actual v1.2 schema already exists, do not edit applied migrations or touch history; add forward migration, preserve old actor/author evidence, retire unsupported official connection mode and require owner reconnect. No broker config/token acquisition or fake old attribution backfill. Native data backups independent of GitHub/identity secrets.
+
+## T07 PRD and Wiki persistence
+
+Migration 004 adds one project-scoped `prd_documents` row and immutable
+`prd_versions` snapshots. Approval is compare-and-set against the current
+version, so an older draft cannot be approved after a newer revision. Wiki
+Codebase content uses native `knowledge_notes` and immutable
+`knowledge_versions` with project-scoped FTS5 search. Markdown is validated
+before persistence; external vaults and agents are not required.

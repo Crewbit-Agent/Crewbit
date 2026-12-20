@@ -7,6 +7,7 @@
 pub mod agent_routes;
 pub mod app;
 pub mod auth;
+pub mod documents;
 pub mod projects;
 #[cfg(test)]
 pub(crate) mod test_util;

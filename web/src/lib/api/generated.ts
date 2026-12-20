@@ -272,6 +272,128 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/prd": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get project PRD document */
+        get: operations["getPrd"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/prd/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List immutable PRD versions */
+        get: operations["listPrdVersions"];
+        put?: never;
+        /** Create PRD draft version */
+        post: operations["createPrdVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/prd/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve exact PRD version */
+        post: operations["approvePrd"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/prd/revise": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create selective PRD section revision */
+        post: operations["revisePrdSection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/wiki": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Wiki Codebase notes */
+        get: operations["listWiki"];
+        put?: never;
+        /** Create Wiki Markdown note */
+        post: operations["createWikiNote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/wiki/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search Wiki Codebase */
+        get: operations["searchWiki"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/wiki/{note_id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Wiki versions */
+        get: operations["listWikiVersions"];
+        put?: never;
+        /** Create Wiki version */
+        post: operations["createWikiVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -365,6 +487,50 @@ export interface components {
             configured: components["schemas"]["AgentAdapterDescriptor"][];
             supported: components["schemas"]["AgentAdapterDescriptor"][];
         };
+        PrdDocument: {
+            id: string;
+            project_id: string;
+            title: string;
+            status: string;
+            current_version_id?: string | null;
+            created_at: number;
+            updated_at: number;
+            row_version: number;
+        };
+        PrdVersion: {
+            id: string;
+            document_id: string;
+            version_no: number;
+            sections: {
+                [key: string]: string;
+            };
+            digest: string;
+            source: string;
+            approved_at?: number | null;
+            created_at: number;
+        };
+        PrdVersionRequest: {
+            sections: Record<string, never>;
+            source?: string;
+        };
+        PrdApproveRequest: {
+            version_id: string;
+        };
+        PrdReviseRequest: {
+            base_version_id: string;
+            section: string;
+            content: string;
+        };
+        WikiItem: Record<string, never>;
+        WikiCreateRequest: {
+            title: string;
+            markdown: string;
+        };
+        WikiResponse: {
+            note: Record<string, never>;
+            version: components["schemas"]["KnowledgeVersion"];
+        };
+        KnowledgeVersion: Record<string, never>;
     };
     responses: {
         /** @description Typed problem response */
@@ -665,6 +831,275 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
+        };
+    };
+    getPrd: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrdDocument"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listPrdVersions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrdVersion"][];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createPrdVersion: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Synchronizer token issued at login/setup */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PrdVersionRequest"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrdVersion"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    approvePrd: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Synchronizer token issued at login/setup */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PrdApproveRequest"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrdVersion"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    revisePrdSection: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Synchronizer token issued at login/setup */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PrdReviseRequest"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrdVersion"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listWiki: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WikiItem"][];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createWikiNote: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Synchronizer token issued at login/setup */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WikiCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WikiResponse"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    searchWiki: {
+        parameters: {
+            query: {
+                q: string;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WikiItem"][];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listWikiVersions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                note_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeVersion"][];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createWikiVersion: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Synchronizer token issued at login/setup */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                project_id: string;
+                note_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WikiCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeVersion"];
+                };
+            };
+            default: components["responses"]["Problem"];
         };
     };
 }
