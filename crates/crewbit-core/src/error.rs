@@ -12,6 +12,20 @@ pub enum ErrorCode {
     MethodNotAllowed,
     /// Unexpected server failure; details are never exposed.
     InternalError,
+    /// The caller is not authenticated. Includes invalid/expired/revoked
+    /// sessions and bootstrap-required states surfaced as a dedicated code.
+    Unauthenticated,
+    /// The caller is authenticated but not allowed to perform this action.
+    Forbidden,
+    /// The owner auth singleton has not been initialized yet; the caller must
+    /// complete first-run setup on the private local bootstrap endpoint.
+    SetupRequired,
+    /// A conflicting state (e.g. auth already initialized).
+    Conflict,
+    /// Too many requests; respond with `Retry-After` when available.
+    TooManyRequests,
+    /// CSRF synchronizer token is missing or mismatched.
+    CsrfFailure,
 }
 
 impl ErrorCode {
@@ -23,6 +37,12 @@ impl ErrorCode {
             Self::NotFound => "NOT_FOUND",
             Self::MethodNotAllowed => "METHOD_NOT_ALLOWED",
             Self::InternalError => "INTERNAL_ERROR",
+            Self::Unauthenticated => "UNAUTHENTICATED",
+            Self::Forbidden => "FORBIDDEN",
+            Self::SetupRequired => "SETUP_REQUIRED",
+            Self::Conflict => "CONFLICT",
+            Self::TooManyRequests => "TOO_MANY_REQUESTS",
+            Self::CsrfFailure => "CSRF_FAILURE",
         }
     }
 
@@ -34,13 +54,18 @@ impl ErrorCode {
             Self::NotFound => StatusCode::NOT_FOUND,
             Self::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,
             Self::InternalError => StatusCode::INTERNAL_SERVER_ERROR,
+            Self::Unauthenticated => StatusCode::UNAUTHORIZED,
+            Self::SetupRequired => StatusCode::SERVICE_UNAVAILABLE,
+            Self::Conflict => StatusCode::CONFLICT,
+            Self::TooManyRequests => StatusCode::TOO_MANY_REQUESTS,
+            Self::Forbidden | Self::CsrfFailure => StatusCode::FORBIDDEN,
         }
     }
 
     /// Whether a retry with the same input may succeed.
     #[must_use]
     pub const fn retryable(self) -> bool {
-        false
+        matches!(self, Self::InternalError | Self::TooManyRequests)
     }
 
     /// Safe public message that never contains stack traces or secrets.
@@ -51,6 +76,12 @@ impl ErrorCode {
             Self::NotFound => "The requested resource was not found.",
             Self::MethodNotAllowed => "The request method is not allowed for this route.",
             Self::InternalError => "An internal error occurred.",
+            Self::Unauthenticated => "You must be signed in to perform this action.",
+            Self::Forbidden => "You are not allowed to perform this action.",
+            Self::SetupRequired => "The workspace has not been set up yet.",
+            Self::Conflict => "The request conflicts with the current state.",
+            Self::TooManyRequests => "Too many requests; please try again later.",
+            Self::CsrfFailure => "The security token is missing or invalid.",
         }
     }
 }
@@ -156,6 +187,24 @@ mod tests {
             ErrorCode::InternalError.status(),
             StatusCode::INTERNAL_SERVER_ERROR
         );
-        assert!(!ErrorCode::InternalError.retryable());
+        assert_eq!(
+            ErrorCode::Unauthenticated.status(),
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(ErrorCode::Forbidden.status(), StatusCode::FORBIDDEN);
+        assert_eq!(ErrorCode::CsrfFailure.status(), StatusCode::FORBIDDEN);
+        assert_eq!(
+            ErrorCode::SetupRequired.status(),
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+        assert_eq!(ErrorCode::Conflict.status(), StatusCode::CONFLICT);
+        assert_eq!(
+            ErrorCode::TooManyRequests.status(),
+            StatusCode::TOO_MANY_REQUESTS
+        );
+        assert!(ErrorCode::TooManyRequests.retryable());
+        assert!(ErrorCode::TooManyRequests.retryable());
+        assert!(!ErrorCode::NotFound.retryable());
+        assert_eq!(ErrorCode::TooManyRequests.as_str(), "TOO_MANY_REQUESTS");
     }
 }

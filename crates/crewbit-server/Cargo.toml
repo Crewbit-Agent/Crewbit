@@ -12,16 +12,20 @@ workspace = true
 [dependencies]
 axum = "0.8"
 crewbit-core = { path = "../crewbit-core" }
+crewbit-store = { path = "../crewbit-store" }
 serde = { version = "1", features = ["derive"] }
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "sqlite", "macros"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal"] }
-tower-http = { version = "0.6", features = ["fs", "trace"] }
+tower-http = { version = "0.6", features = ["fs", "trace", "cors"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 uuid = { version = "1", features = ["v4"] }
+
 
 [dev-dependencies]
 http-body-util = "0.1"
 jsonschema = { version = "0.66", default-features = false }
 serde_json = "1"
 tempfile = "3"
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 tower = { version = "0.5", features = ["util"] }

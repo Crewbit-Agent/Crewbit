@@ -5,5 +5,8 @@
 //! responses and the built SPA host. Product routes arrive in later tasks.
 
 pub mod app;
+pub mod auth;
+#[cfg(test)]
+pub(crate) mod test_util;
 
-pub use app::build_router;
+pub use app::{build_app, build_app_with_pool, build_router};

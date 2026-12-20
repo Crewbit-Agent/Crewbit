@@ -4,12 +4,14 @@
 //! query path works both against a connection acquired from the pool and
 //! against a connection inside an active transaction (via `&mut *tx`).
 
+pub mod auth;
 pub mod events;
 pub mod knowledge;
 pub mod outbox;
 pub mod project;
 pub mod settings;
 
+pub use auth::{AuthRepository, LoginLimitBucket, OWNER_ID, OwnerAuth, ValidSession, csrf_matches};
 pub use events::{Event, EventsRepository};
 pub use knowledge::{KnowledgeNote, KnowledgeNoteRow, KnowledgeRepository, KnowledgeVersionRow};
 pub use outbox::{OutboxEntry, OutboxGuard, OutboxRepository, OutboxState};
