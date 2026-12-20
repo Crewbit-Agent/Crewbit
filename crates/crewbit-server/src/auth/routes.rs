@@ -108,7 +108,7 @@ pub fn session_cookie_clear() -> String {
     format!("{SESSION_COOKIE}=; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=0")
 }
 
-fn problem_response(problem: AuthProblem) -> Response {
+pub(crate) fn problem_response(problem: AuthProblem) -> Response {
     let status = problem.status();
     let mut response = (status, Json(problem.into_problem())).into_response();
     response.headers_mut().insert(

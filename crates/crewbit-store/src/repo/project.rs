@@ -158,6 +158,49 @@ pub struct Project {
 pub struct ProjectRepository;
 
 impl ProjectRepository {
+    /// List projects ordered by most recently updated, including archived rows
+    /// only when explicitly requested.
+    ///
+    /// # Errors
+    ///
+    /// Returns a query error when SQLite cannot read the project rows.
+    pub async fn list(
+        &self,
+        conn: &mut SqliteConnection,
+        include_archived: bool,
+    ) -> Result<Vec<Project>> {
+        let rows: Vec<ProjectRow> = if include_archived {
+            sqlx::query_as("SELECT id, slug, name, description, status, output_locale, template_origin, archived_at, local_storage_state, storage_relpath, storage_manifest_digest, scm_state, scm_last_verified_at, created_at, updated_at, row_version FROM projects ORDER BY updated_at DESC, id DESC")
+                .fetch_all(&mut *conn).await?
+        } else {
+            sqlx::query_as("SELECT id, slug, name, description, status, output_locale, template_origin, archived_at, local_storage_state, storage_relpath, storage_manifest_digest, scm_state, scm_last_verified_at, created_at, updated_at, row_version FROM projects WHERE archived_at IS NULL ORDER BY updated_at DESC, id DESC")
+                .fetch_all(&mut *conn).await?
+        };
+        Ok(rows.into_iter().map(Into::into).collect())
+    }
+
+    /// Archive a project without deleting local data or history.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError::Conflict`] for a stale version and
+    /// [`StoreError::NotFound`] when the project does not exist.
+    pub async fn archive(
+        &self,
+        conn: &mut SqliteConnection,
+        id: &str,
+        expected_row_version: i64,
+        now_ms: i64,
+    ) -> Result<Project> {
+        let updated = sqlx::query("UPDATE projects SET status = 'archived', archived_at = ?2, updated_at = ?2, row_version = row_version + 1 WHERE id = ?1 AND row_version = ?3")
+            .bind(id).bind(now_ms).bind(expected_row_version).execute(&mut *conn).await?;
+        if updated.rows_affected() == 0 {
+            return Err(StoreError::Conflict(format!(
+                "project {id} row_version mismatch"
+            )));
+        }
+        self.get_by_id(conn, id).await
+    }
     /// Create a project in `preparing` local storage state. Scope is enforced
     /// by callers at the service boundary; this repository validates local
     /// invariants (unique slug/storage relpath) at the DB layer.

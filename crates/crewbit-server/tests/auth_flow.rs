@@ -33,6 +33,8 @@ async fn spawn_app() -> (axum::Router, tempfile::TempDir) {
     .await
     .expect("open store");
     let config = test_config(dir.path().to_path_buf());
+    let mut config = config;
+    config.data_dir = dir.path().to_path_buf();
     let app =
         build_app_with_pool(&config, pool).layer(axum::extract::connect_info::MockConnectInfo(
             std::net::SocketAddr::from(([127, 0, 0, 1], 1234)),
@@ -120,6 +122,49 @@ async fn login_success_sets_secure_cookie_and_csrf() {
     assert!(cookie.contains("Secure"));
     assert!(cookie.contains("SameSite=Strict"));
     assert!(cookie.contains("Path=/"));
+}
+
+#[tokio::test]
+async fn authenticated_owner_can_create_and_list_local_project() {
+    let (app, dir) = spawn_app().await;
+    app.clone()
+        .oneshot(post_json(
+            "/api/v1/auth/setup",
+            &json!({"password": STRONG_PASSWORD}),
+        ))
+        .await
+        .unwrap();
+    let (cookie, csrf) = login_owner(&app).await;
+    let response = app
+        .clone()
+        .oneshot(post_json_with(
+            "/api/v1/projects",
+            &json!({"name":"Demo Project","slug":"demo-project"}),
+            &[("cookie", &cookie), ("x-csrf-token", &csrf)],
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let project = body_json(response).await;
+    assert_eq!(project["local_storage_state"], "ready");
+    let relpath = project["storage_relpath"].as_str().unwrap();
+    assert!(dir.path().join(relpath).join("manifest.json").exists());
+    let response = app
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri("/api/v1/projects")
+                .header(COOKIE, cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        body_json(response).await["items"].as_array().unwrap().len(),
+        1
+    );
 }
 
 #[tokio::test]
