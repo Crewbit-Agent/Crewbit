@@ -125,6 +125,41 @@ async fn login_success_sets_secure_cookie_and_csrf() {
 }
 
 #[tokio::test]
+async fn agent_registry_supports_manual_mode_without_runtime() {
+    let (app, _dir) = spawn_app().await;
+    let response = app
+        .clone()
+        .oneshot(get("/api/v1/agent-adapters"))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    app.clone()
+        .oneshot(post_json(
+            "/api/v1/auth/setup",
+            &json!({"password": STRONG_PASSWORD}),
+        ))
+        .await
+        .unwrap();
+    let (cookie, _) = login_owner(&app).await;
+    let response = app
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri("/api/v1/agent-adapters")
+                .header(COOKIE, cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = body_json(response).await;
+    assert_eq!(body["manual_mode"], true);
+    assert_eq!(body["configured"].as_array().unwrap().len(), 0);
+    assert_eq!(body["supported"].as_array().unwrap().len(), 3);
+}
+
+#[tokio::test]
 async fn authenticated_owner_can_create_and_list_local_project() {
     let (app, dir) = spawn_app().await;
     app.clone()

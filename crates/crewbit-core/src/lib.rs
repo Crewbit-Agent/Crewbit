@@ -4,6 +4,7 @@
 //! This crate intentionally contains no storage, auth, agent or provider logic;
 //! T01 only establishes typed configuration and the public problem-error shape.
 
+pub mod agent;
 pub mod config;
 pub mod error;
 
