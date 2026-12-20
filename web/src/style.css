@@ -32,3 +32,8 @@ textarea { box-sizing: border-box; width: 100%; min-height: 5rem; resize: vertic
 @media (max-width: 420px) { .shell { padding: 2rem 1rem; } .card { padding: 1.25rem; } .password-input { display: block; } .toggle { width: 100%; } }
 .project-link { display:flex; width:100%; flex-direction:column; align-items:flex-start; gap:.25rem; border:0; background:transparent; color:inherit; text-align:left; cursor:pointer; }
 .document-preview { white-space:pre-wrap; overflow:auto; max-height:18rem; padding:1rem; background:#f5f5f5; border-radius:.5rem; }
+.kanban { display: grid; grid-template-columns: repeat(5, minmax(8rem, 1fr)); gap: .5rem; overflow-x: auto; }
+.kanban-lane { background: #f4f6f8; border-radius: .5rem; padding: .5rem; min-height: 5rem; }
+.kanban-lane h4 { margin: 0 0 .4rem; text-transform: capitalize; }
+.kanban-card { display: grid; gap: .2rem; background: white; border: 1px solid #dfe3e8; border-radius: .35rem; padding: .45rem; margin-bottom: .4rem; font-size: .85rem; }
+.kanban-card span { color: #667085; font-size: .75rem; }

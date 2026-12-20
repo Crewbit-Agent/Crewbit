@@ -132,3 +132,7 @@ version, so an older draft cannot be approved after a newer revision. Wiki
 Codebase content uses native `knowledge_notes` and immutable
 `knowledge_versions` with project-scoped FTS5 search. Markdown is validated
 before persistence; external vaults and agents are not required.
+
+## T08 roadmap persistence
+
+Migration `0005_roadmap_tasks.sql` adds project-scoped `roadmap_milestones`, `roadmap_tasks`, `task_dependencies`, and `task_revisions`. Dependency edges are cycle-checked before insertion. Existing `provision_operations.operation_key` remains the idempotency ledger for retryable external issue/branch provisioning.
