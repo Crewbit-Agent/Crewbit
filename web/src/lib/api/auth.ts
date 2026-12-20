@@ -3,6 +3,7 @@ import type { components } from './generated';
 type Problem = components['schemas']['Problem'];
 type AuthStatus = components['schemas']['AuthStatus'];
 export type Project = components['schemas']['Project'];
+export type AgentRegistry = components['schemas']['AgentRegistry'];
 
 export class AuthApiError extends Error {
   readonly status: number;
@@ -84,4 +85,8 @@ export async function archiveProject(project: Project): Promise<Project> {
   return request<Project>(`/api/v1/projects/${encodeURIComponent(project.id)}/archive`, {
     method: 'POST', body: JSON.stringify({ row_version: project.row_version }),
   });
+}
+
+export async function listAgentAdapters(): Promise<AgentRegistry> {
+  return request<AgentRegistry>('/api/v1/agent-adapters');
 }

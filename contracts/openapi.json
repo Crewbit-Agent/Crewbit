@@ -398,6 +398,32 @@
           }
         }
       }
+    },
+    "/api/v1/agent-adapters": {
+      "get": {
+        "operationId": "listAgentAdapters",
+        "summary": "List configured and supported optional agent adapters",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Adapter registry snapshot",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRegistry"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -894,6 +920,94 @@
           "row_version": {
             "type": "integer",
             "minimum": 1
+          }
+        }
+      },
+      "AgentAdapterDescriptor": {
+        "type": "object",
+        "required": [
+          "kind",
+          "transport",
+          "enabled",
+          "health",
+          "capabilities"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "hermes",
+              "open_code",
+              "codex",
+              "custom"
+            ]
+          },
+          "transport": {
+            "type": "string",
+            "enum": [
+              "cli",
+              "api",
+              "mcp"
+            ]
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "health": {
+            "type": "string",
+            "enum": [
+              "unconfigured",
+              "unknown",
+              "healthy",
+              "degraded",
+              "unavailable"
+            ]
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "coding",
+                "review",
+                "progress",
+                "heartbeat",
+                "cancel",
+                "checkpoint",
+                "resume"
+              ]
+            }
+          }
+        }
+      },
+      "AgentRegistry": {
+        "type": "object",
+        "required": [
+          "manual_mode",
+          "configured",
+          "supported"
+        ],
+        "properties": {
+          "manual_mode": {
+            "type": "boolean"
+          },
+          "configured": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentAdapterDescriptor"
+            }
+          },
+          "supported": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentAdapterDescriptor"
+            }
           }
         }
       }

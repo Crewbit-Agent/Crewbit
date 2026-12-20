@@ -4,6 +4,7 @@
 //! T01 exposes only the public minimal `/healthz` endpoint, typed problem
 //! responses and the built SPA host. Product routes arrive in later tasks.
 
+pub mod agent_routes;
 pub mod app;
 pub mod auth;
 pub mod projects;
