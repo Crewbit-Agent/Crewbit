@@ -20,8 +20,9 @@ pub use crypto::{
 };
 pub use error::{Result, StoreError};
 pub use repo::{
-    AuthRepository, Event, EventsRepository, KnowledgeNote, KnowledgeRepository, LocalStorageState,
-    LoginLimitBucket, OutboxEntry, OutboxRepository, OwnerAuth, Project, ProjectRepository,
-    Setting, SettingsRepository, ValidSession,
+    AuthRepository, Event, EventsRepository, ExecutionJob, ExecutionRepository, JobLease, JobState,
+    KnowledgeNote, KnowledgeRepository, LocalStorageState, LoginLimitBucket, OutboxEntry,
+    OutboxRepository, OwnerAuth, Project, ProjectRepository, Setting, SettingsRepository,
+    ValidSession,
 };
 pub use store::{Store, StoreOptions};

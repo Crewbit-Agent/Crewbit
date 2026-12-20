@@ -152,15 +152,19 @@ async fn upgrade_reopen_is_idempotent_and_preserves_data() {
     drop(conn);
 
     // Simulate a restart: reopen the same database through migrations again.
+    let before_reopen: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM _sqlx_migrations")
+        .fetch_one(&pool)
+        .await
+        .expect("initial applied count");
     let reopened = migrate_store(&dir.path().join("crewbit.sqlite")).await;
 
-    // Applied migrations are unchanged after reopen (no re-run; still 2).
+    // Applied migrations are unchanged after reopen (no re-run).
     let applied: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM _sqlx_migrations")
         .fetch_one(&reopened)
         .await
         .expect("applied count");
     assert_eq!(
-        applied, 2,
+        applied, before_reopen,
         "migration set must not re-apply/mutate on reopen"
     );
 
