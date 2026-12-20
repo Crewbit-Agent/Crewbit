@@ -24,8 +24,8 @@ pub use repo::{
     ExecutionRepository, JobLease, JobState, KnowledgeNote, KnowledgeNoteRow, KnowledgeRepository,
     KnowledgeSearchHit, KnowledgeVersionRow, LocalStorageState, LoginLimitBucket, Milestone,
     OutboxEntry, OutboxRepository, OwnerAuth, PRD_SECTION_KEYS, PrdDocument, PrdRepository,
-    PrdVersion, Project, ProjectRepository, RoadmapRepository, RoadmapTask, ScmConnection,
-    ScmPullRequest, ScmRepository, Setting, SettingsRepository, SourceKind, TaskDependency,
-    ValidSession,
+    PrdVersion, Project, ProjectRepository, PrototypeDraft, PrototypePage, PrototypeRepository,
+    PrototypeVersion, RoadmapRepository, RoadmapTask, ScmConnection, ScmPullRequest, ScmRepository,
+    Setting, SettingsRepository, SourceKind, TaskDependency, ValidSession,
 };
 pub use store::{Store, StoreOptions};

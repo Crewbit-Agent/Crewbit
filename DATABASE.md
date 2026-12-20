@@ -140,3 +140,7 @@ Migration `0005_roadmap_tasks.sql` adds project-scoped `roadmap_milestones`, `ro
 ## T09 SCM workflow persistence
 
 Migration `0006_scm_workflow.sql` adds verified SCM connection metadata, explicit attribution consent, and development-only pull-request request records. These are local read-model/intent records; external GitHub effects require a separately authorized supervised or scoped SCM actor and current-head reconciliation.
+
+## T10 prototype persistence
+
+Migration `0007_prototypes.sql` adds stable project-scoped prototype pages, mutable drafts with revisions, and immutable digest-backed snapshots.

@@ -113,3 +113,9 @@ export type AttributionPreferences = components['schemas']['AttributionPreferenc
 export type ScmPullRequest = components['schemas']['ScmPullRequest'];
 export async function getScmConnection(projectId: string): Promise<ScmConnection | null> { return request<ScmConnection | null>(`/api/v1/projects/${encodeURIComponent(projectId)}/scm`); }
 export async function getAttributionPreferences(projectId: string): Promise<AttributionPreferences> { return request<AttributionPreferences>(`/api/v1/projects/${encodeURIComponent(projectId)}/scm/attribution`); }
+
+export type PrototypePage = components['schemas']['PrototypePage'];
+export type PrototypeDraft = components['schemas']['PrototypeDraft'];
+export type PrototypeVersion = components['schemas']['PrototypeVersion'];
+export async function listPrototypePages(projectId: string): Promise<PrototypePage[]> { return request<PrototypePage[]>(`/api/v1/projects/${encodeURIComponent(projectId)}/prototypes`); }
+export async function getPrototypeDraft(projectId: string, pageId: string): Promise<PrototypeDraft> { return request<PrototypeDraft>(`/api/v1/projects/${encodeURIComponent(projectId)}/prototypes/${encodeURIComponent(pageId)}/draft`); }

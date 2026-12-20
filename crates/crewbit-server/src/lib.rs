@@ -9,6 +9,7 @@ pub mod app;
 pub mod auth;
 pub mod documents;
 pub mod projects;
+pub mod prototype;
 pub mod roadmap;
 pub mod scm;
 #[cfg(test)]
