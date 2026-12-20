@@ -1,0 +1,11 @@
+export type EditorNode = { id:string; type:string; children:EditorNode[]; locked?:boolean; hidden?:boolean; style?:Record<string,string> };
+export type EditorState = { root:EditorNode; selectedIds:string[]; zoom:number; pan:{x:number;y:number}; history:EditorNode[]; future:EditorNode[] };
+export function findNode(root:EditorNode,id:string):EditorNode|undefined { if(root.id===id)return root; for(const child of root.children){const found=findNode(child,id);if(found)return found;} return undefined; }
+export function createEditorState(root:EditorNode):EditorState { return {root,selectedIds:[],zoom:1,pan:{x:0,y:0},history:[],future:[]}; }
+function clone<T>(value:T):T{return JSON.parse(JSON.stringify(value)) as T;}
+export function select(state:EditorState,ids:string[],toggle=false):EditorState { const valid=ids.filter(id=>findNode(state.root,id)); const selected=toggle ? [...new Set([...state.selectedIds,...valid].filter(id=>!(state.selectedIds.includes(id)&&valid.includes(id))))] : valid; return {...state,selectedIds:selected}; }
+export function updateStyle(state:EditorState,style:Record<string,string>):EditorState { const next=clone(state.root); let changed=false; for(const id of state.selectedIds){const node=findNode(next,id);if(node&&!node.locked){node.style={...(node.style??{}),...style};changed=true;}} return changed?{...state,root:next,history:[...state.history,clone(state.root)].slice(-100),future:[]}:state; }
+export function toggleLock(state:EditorState):EditorState { const next=clone(state.root); let changed=false; for(const id of state.selectedIds){const node=findNode(next,id);if(node){node.locked=!node.locked;changed=true;}} return changed?{...state,root:next,history:[...state.history,clone(state.root)].slice(-100),future:[]}:state; }
+export function setZoom(state:EditorState,zoom:number):EditorState{return {...state,zoom:Math.min(4,Math.max(.25,zoom))};}
+export function undo(state:EditorState):EditorState {const previous=state.history.at(-1);if(!previous)return state;return {...state,root:clone(previous),history:state.history.slice(0,-1),future:[clone(state.root),...state.future]};}
+export function redo(state:EditorState):EditorState {const next=state.future[0];if(!next)return state;return {...state,root:clone(next),history:[...state.history,clone(state.root)].slice(-100),future:state.future.slice(1)};}
