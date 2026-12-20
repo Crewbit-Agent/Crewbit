@@ -255,6 +255,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agent-adapters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List configured and supported optional agent adapters */
+        get: operations["listAgentAdapters"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -331,6 +348,22 @@ export interface components {
         };
         ArchiveProjectRequest: {
             row_version: number;
+        };
+        AgentAdapterDescriptor: {
+            /** @enum {string} */
+            kind: "hermes" | "open_code" | "codex" | "custom";
+            /** @enum {string} */
+            transport: "cli" | "api" | "mcp";
+            enabled: boolean;
+            /** @enum {string} */
+            health: "unconfigured" | "unknown" | "healthy" | "degraded" | "unavailable";
+            version?: string | null;
+            capabilities: ("coding" | "review" | "progress" | "heartbeat" | "cancel" | "checkpoint" | "resume")[];
+        };
+        AgentRegistry: {
+            manual_mode: boolean;
+            configured: components["schemas"]["AgentAdapterDescriptor"][];
+            supported: components["schemas"]["AgentAdapterDescriptor"][];
         };
     };
     responses: {
@@ -611,6 +644,27 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
             default: components["responses"]["Problem"];
+        };
+    };
+    listAgentAdapters: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Adapter registry snapshot */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentRegistry"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
         };
     };
 }

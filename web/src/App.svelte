@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { AuthApiError, changePassword, createProject, getAuthStatus, listProjects, login, logout, setup, type Project } from './lib/api/auth';
+  import { AuthApiError, changePassword, createProject, getAuthStatus, listAgentAdapters, listProjects, login, logout, setup, type AgentRegistry, type Project } from './lib/api/auth';
 
   type View = 'loading' | 'setup' | 'login' | 'workspace';
   let view: View = 'loading';
@@ -14,6 +14,7 @@
   let projectName = '';
   let projectSlug = '';
   let projectDescription = '';
+  let agentRegistry: AgentRegistry | undefined;
 
   function messageFor(errorValue: unknown): string {
     if (!(errorValue instanceof AuthApiError)) return 'Tidak dapat terhubung ke Crewbit. Coba lagi.';
@@ -36,6 +37,7 @@
       const status = await getAuthStatus();
       if (status.authenticated) {
         projects = await listProjects();
+        agentRegistry = await listAgentAdapters();
         view = 'workspace';
       } else view = status.initialized ? 'login' : 'setup';
     } catch (errorValue) {
@@ -55,6 +57,7 @@
       password = '';
       view = 'workspace';
       projects = await listProjects();
+      agentRegistry = await listAgentAdapters();
       notice = kind === 'setup' ? 'Setup selesai. Selamat datang di Crewbit.' : 'Login berhasil.';
     } catch (errorValue) {
       error = messageFor(errorValue);
@@ -121,6 +124,7 @@
           </form>
         </details>
       </div>
+      {#if agentRegistry}<div class="project-section"><h2>Agent runtime</h2><p class="muted">Mode manual aktif. Runtime eksternal opsional dan belum dikonfigurasi.</p><ul class="project-list">{#each agentRegistry.supported as adapter (adapter.kind)}<li><strong>{adapter.kind}</strong><span>{adapter.health} · tidak aktif</span></li>{/each}</ul></div>{/if}
       <details class="password-panel"><summary>Ganti passphrase</summary>
         <form on:submit|preventDefault={updatePassword}>
           <label for="current-password">Passphrase saat ini</label>
