@@ -10,6 +10,7 @@ Thumbs.db
 # ========================================
 /internal/
 /.internal-state/
+/.crewbit-local/
 /docs/design-reference/
 /design-reference-local/
 /design-reference/
@@ -112,3 +113,6 @@ playwright/.cache/
 .idea/
 *.swp
 *.swo
+__pycache__/
+*.pyc
+*.cdx.json

@@ -1,0 +1,45 @@
+{
+  "openapi": "3.1.0",
+  "info": { "title": "Crewbit foundation API", "version": "0.1.0", "description": "T01 only. Product endpoints in API.md are planned, not implemented." },
+  "paths": {
+    "/healthz": {
+      "get": {
+        "operationId": "getHealth",
+        "summary": "Minimal public process liveness; not storage or integration readiness",
+        "responses": {
+          "200": {
+            "description": "Live process",
+            "headers": { "X-Request-Id": { "$ref": "#/components/headers/RequestId" } },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/HealthResponse" } } }
+          },
+          "405": { "$ref": "#/components/responses/MethodNotAllowed" }
+        }
+      }
+    }
+  },
+  "components": {
+    "headers": {
+      "RequestId": { "description": "Generated or validated caller correlation ID", "required": true, "schema": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9_.-]+$" } }
+    },
+    "responses": {
+      "NotFound": { "description": "Unknown API route; /api and /api/* never fall through to HTML", "headers": { "X-Request-Id": { "$ref": "#/components/headers/RequestId" } }, "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } } },
+      "MethodNotAllowed": { "description": "Unsupported method", "headers": { "X-Request-Id": { "$ref": "#/components/headers/RequestId" } }, "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } } }
+    },
+    "schemas": {
+      "HealthResponse": { "type": "object", "additionalProperties": false, "required": ["status"], "properties": { "status": { "type": "string", "const": "ok" } } },
+      "FieldError": { "type": "object", "additionalProperties": false, "required": ["field", "code", "message"], "properties": { "field": { "type": "string" }, "code": { "type": "string" }, "message": { "type": "string" } } },
+      "Problem": {
+        "type": "object", "additionalProperties": false,
+        "required": ["code", "message", "request_id", "retryable"],
+        "properties": {
+          "code": { "type": "string", "enum": ["INVALID_REQUEST", "NOT_FOUND", "METHOD_NOT_ALLOWED", "INTERNAL_ERROR"] },
+          "message": { "type": "string" },
+          "request_id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9_.-]+$" },
+          "field_errors": { "type": "array", "items": { "$ref": "#/components/schemas/FieldError" } },
+          "retryable": { "type": "boolean" },
+          "retry_after_ms": { "type": "integer", "minimum": 0 }
+        }
+      }
+    }
+  }
+}

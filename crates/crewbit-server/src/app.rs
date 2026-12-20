@@ -1,0 +1,311 @@
+use axum::extract::{Extension, Request};
+use axum::http::StatusCode;
+use axum::http::header::{CONTENT_TYPE, HeaderName, HeaderValue};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use axum::{Json, Router};
+use crewbit_core::{Config, ErrorCode, Problem};
+use serde::{Deserialize, Serialize};
+use tower_http::services::{ServeDir, ServeFile};
+use tower_http::trace::TraceLayer;
+
+/// Minimal public liveness response. It must not expose build or host details.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HealthResponse {
+    /// Fixed `ok` status for a live process.
+    pub status: String,
+}
+
+impl HealthResponse {
+    /// Construct the fixed liveness payload.
+    #[must_use]
+    pub fn ok() -> Self {
+        Self {
+            status: "ok".to_owned(),
+        }
+    }
+}
+
+/// Correlation identifier attached to every request and response.
+#[derive(Debug, Clone)]
+struct RequestId(String);
+
+/// Build the HTTP router for T01.
+///
+/// Unknown `/api` paths return a typed problem JSON response; non-API paths
+/// are served from the built SPA directory with `index.html` fallback for
+/// client-side routes.
+pub fn build_router(config: &Config) -> Router {
+    let web_dir = config.web_dir.clone();
+    let index_file = web_dir.join("index.html");
+    let static_service = ServeDir::new(web_dir).fallback(ServeFile::new(index_file));
+    Router::new()
+        .route("/healthz", get(healthz))
+        .route("/api", axum::routing::any(api_not_found))
+        .route("/api/", axum::routing::any(api_not_found))
+        .route("/api/{*path}", axum::routing::any(api_not_found))
+        .route("/readyz", axum::routing::any(api_not_found))
+        .fallback_service(static_service)
+        .method_not_allowed_fallback(method_not_allowed)
+        .layer(middleware::from_fn(attach_request_id))
+        .layer(
+            TraceLayer::new_for_http().make_span_with(|request: &Request| {
+                // Never record the URI/query, authorization headers or cookies.
+                tracing::info_span!("http_request", method = %request.method())
+            }),
+        )
+}
+
+async fn healthz() -> Json<HealthResponse> {
+    Json(HealthResponse::ok())
+}
+
+async fn api_not_found(Extension(request_id): Extension<RequestId>) -> ApiError {
+    ApiError::from_code(ErrorCode::NotFound, &request_id.0)
+}
+
+async fn method_not_allowed(Extension(request_id): Extension<RequestId>) -> ApiError {
+    ApiError::from_code(ErrorCode::MethodNotAllowed, &request_id.0)
+}
+
+struct ApiError {
+    status: StatusCode,
+    problem: Problem,
+}
+
+impl ApiError {
+    fn from_code(code: ErrorCode, request_id: &str) -> Self {
+        Self {
+            status: code.status(),
+            problem: Problem::from_code(code, request_id),
+        }
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        let mut response = (self.status, Json(self.problem)).into_response();
+        response.headers_mut().insert(
+            CONTENT_TYPE,
+            HeaderValue::from_static("application/problem+json"),
+        );
+        response
+    }
+}
+
+async fn attach_request_id(mut request: Request, next: Next) -> Response {
+    let request_id = request
+        .headers()
+        .get(HeaderName::from_static("x-request-id"))
+        .and_then(|value| value.to_str().ok())
+        .filter(|value| is_valid_request_id(value))
+        .map_or_else(|| uuid::Uuid::new_v4().to_string(), str::to_owned);
+    request
+        .extensions_mut()
+        .insert(RequestId(request_id.clone()));
+    let mut response = next.run(request).await;
+    for (name, value) in [
+        (
+            "content-security-policy",
+            "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+        ),
+        ("x-content-type-options", "nosniff"),
+        ("referrer-policy", "no-referrer"),
+        ("cache-control", "no-store"),
+    ] {
+        response.headers_mut().insert(
+            HeaderName::from_static(name),
+            HeaderValue::from_static(value),
+        );
+    }
+    if let Ok(value) = HeaderValue::from_str(&request_id) {
+        response
+            .headers_mut()
+            .insert(HeaderName::from_static("x-request-id"), value);
+    }
+    response
+}
+
+fn is_valid_request_id(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 64
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use http_body_util::BodyExt;
+    use serde_json::Value;
+    use tempfile::tempdir;
+    use tower::ServiceExt;
+
+    use super::*;
+
+    fn test_app() -> (Router, tempfile::TempDir) {
+        let dir = tempdir().expect("temp dir");
+        std::fs::write(
+            dir.path().join("index.html"),
+            "<!doctype html><html><body><div id=\"app\"></div></body></html>",
+        )
+        .expect("write index");
+        let mut config = Config::from_lookup(|_| None).expect("default config");
+        config.web_dir = dir.path().to_path_buf();
+        (build_router(&config), dir)
+    }
+
+    async fn send(app: &Router, method: &str, uri: &str) -> Response {
+        let request = Request::builder()
+            .method(method)
+            .uri(uri)
+            .body(Body::empty())
+            .expect("request");
+        app.clone().oneshot(request).await.expect("response")
+    }
+
+    async fn body_json(response: Response) -> Value {
+        let bytes = response
+            .into_body()
+            .collect()
+            .await
+            .expect("collect body")
+            .to_bytes();
+        serde_json::from_slice(&bytes).expect("valid json")
+    }
+
+    async fn body_text(response: Response) -> String {
+        let bytes = response
+            .into_body()
+            .collect()
+            .await
+            .expect("collect body")
+            .to_bytes();
+        String::from_utf8(bytes.to_vec()).expect("utf8")
+    }
+
+    #[tokio::test]
+    async fn healthz_returns_minimal_json_with_request_id() {
+        let (app, _dir) = test_app();
+        let response = send(&app, "GET", "/healthz").await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let request_id = response
+            .headers()
+            .get("x-request-id")
+            .and_then(|v| v.to_str().ok())
+            .expect("request id header")
+            .to_owned();
+        uuid::Uuid::parse_str(&request_id).expect("generated UUID correlation ID");
+        let body = body_json(response).await;
+        assert_eq!(body, serde_json::json!({"status": "ok"}));
+    }
+
+    #[tokio::test]
+    async fn incoming_request_id_is_preserved() {
+        let (app, _dir) = test_app();
+        let request = Request::builder()
+            .method("GET")
+            .uri("/healthz")
+            .header("x-request-id", "req-test-123")
+            .body(Body::empty())
+            .expect("request");
+        let response = app.oneshot(request).await.expect("response");
+        assert_eq!(
+            response
+                .headers()
+                .get("x-request-id")
+                .and_then(|v| v.to_str().ok()),
+            Some("req-test-123")
+        );
+    }
+
+    #[tokio::test]
+    async fn invalid_request_ids_are_replaced_and_security_headers_are_present() {
+        let (app, _dir) = test_app();
+        for invalid in ["", "contains spaces", "bad/slash", &"x".repeat(65)] {
+            let request = Request::builder()
+                .uri("/api/v1/missing")
+                .header("x-request-id", invalid)
+                .body(Body::empty())
+                .unwrap();
+            let response = app.clone().oneshot(request).await.unwrap();
+            let id = response.headers()["x-request-id"]
+                .to_str()
+                .unwrap()
+                .to_owned();
+            uuid::Uuid::parse_str(&id).expect("invalid caller ID replaced by UUID");
+            assert_eq!(response.headers()["x-content-type-options"], "nosniff");
+            assert_eq!(response.headers()["cache-control"], "no-store");
+            assert!(
+                response.headers()["content-security-policy"]
+                    .to_str()
+                    .unwrap()
+                    .contains("script-src 'self'")
+            );
+            assert_eq!(body_json(response).await["request_id"], id);
+        }
+    }
+
+    #[tokio::test]
+    async fn method_not_allowed_returns_problem_json() {
+        let (app, _dir) = test_app();
+        let response = send(&app, "POST", "/healthz").await;
+        assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
+        assert_eq!(
+            response
+                .headers()
+                .get(CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok()),
+            Some("application/problem+json")
+        );
+        let request_id = response
+            .headers()
+            .get("x-request-id")
+            .and_then(|v| v.to_str().ok())
+            .expect("request id")
+            .to_owned();
+        let body = body_json(response).await;
+        assert_eq!(body["code"], "METHOD_NOT_ALLOWED");
+        assert_eq!(body["request_id"], request_id);
+        assert_eq!(body["retryable"], false);
+        assert!(body.get("field_errors").is_none());
+    }
+
+    #[tokio::test]
+    async fn unknown_api_path_returns_not_found_problem() {
+        let (app, _dir) = test_app();
+        let response = send(&app, "GET", "/api/v1/not-a-route").await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        assert_eq!(
+            response
+                .headers()
+                .get(CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok()),
+            Some("application/problem+json")
+        );
+        let body = body_json(response).await;
+        assert_eq!(body["code"], "NOT_FOUND");
+        assert_eq!(body["retryable"], false);
+        assert!(
+            body["request_id"]
+                .as_str()
+                .is_some_and(|value| !value.is_empty())
+        );
+    }
+
+    #[tokio::test]
+    async fn serves_built_spa_and_client_routes() {
+        let (app, _dir) = test_app();
+        let root = send(&app, "GET", "/").await;
+        assert_eq!(root.status(), StatusCode::OK);
+        assert!(body_text(root).await.contains("id=\"app\""));
+
+        let client_route = send(&app, "GET", "/projects/p_123/overview").await;
+        assert_eq!(client_route.status(), StatusCode::OK);
+        assert!(body_text(client_route).await.contains("id=\"app\""));
+    }
+}

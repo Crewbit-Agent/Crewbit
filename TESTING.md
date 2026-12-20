@@ -29,6 +29,72 @@ Use pinned toolchain/actions, deterministic lockfiles (Cargo.lock, package manag
 
 If relevant test matrix large, shard per theme/viewport with unique jobs/aggregation; no arbitrary sleep, fake "success" or unconditional continue-on-error on required tests. Cancel obsolete workflow runs per PR but report pending until current SHA checks pass. Release-specific tests may be separate manual owner gate; no release unless verified. Test check context bound to exact commit + verified integrated base; after stale approval or branch update require fresh checks/approval. Retain sanitized CI artifacts with limited TTL (e.g. 14d), summarize actual commands, passed/failed/skipped, scope, SHA, environment. Explicitly disclose external smoke blocked; no silently green mock substitutes.
 
+### T01 implemented check scope
+
+The first workflow is `.github/workflows/ci.yml`. It checks the exact PR head
+SHA (not an implicit merge ref); `policy` requires the event's current
+`development` base to be an ancestor of that head. All PR bases trigger policy,
+so a task PR to `main`/`develop` cannot silently evade it. The read-only issue
+lookup fails closed on missing access, a closed/nonexistent issue, a PR number,
+or a mismatched `Refs #N`/`issue/N-slug`. It does **not** grant merge permission,
+verify human approval, configure required checks, or authorize production release.
+
+| Check | T01 assertions; no future-feature success placeholders |
+|---|---|
+| policy | Versioned policy/budget unit tests; source-path hygiene; actual open GitHub issue, branch, link and base ancestry |
+| rust | fmt, clippy `-D warnings`, workspace unit/integration/contract tests, locked dependencies |
+| web | Locked install with dependency lifecycle scripts disabled; ESLint, Svelte/TS check, Vitest, production build |
+| contracts | Regenerate OpenAPI TypeScript in a temporary directory and compare; validate real Rust health/problem responses against JSON schemas |
+| e2e | Chromium + real Rust process + built SPA; health/negative HTTP, client-route fallback, desktop/mobile, no browser external requests, axe for the foundation page |
+| security | Cargo audit including warnings, npm audit including dev dependencies, source snapshot and full-history Gitleaks (redacted), CycloneDX dependency inventories retained 14 days |
+| benchmark | Release binary ≤50 MiB; each entry's initial static JS/import graph ≤150,000 gzip bytes (shared imports deduplicated; lazy chunks excluded); CSS size reported |
+
+Local commands from the repository root:
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+python3 -m unittest discover -s scripts/tests -v
+python3 scripts/policy.py --include-untracked
+npm --prefix web ci --ignore-scripts
+npm --prefix web run lint
+npm --prefix web run check
+npm --prefix web test
+npm --prefix web run contracts:check
+npm --prefix web run build
+cargo build --locked -p crewbit-server
+npm --prefix web exec -- playwright install chromium
+npm --prefix web run test:e2e
+cargo build --release --locked -p crewbit-server
+python3 scripts/benchmark.py
+```
+
+Security tools pinned in CI: Gitleaks 8.30.1, cargo-audit 0.23.0 and
+cargo-cyclonedx 0.5.10. With them installed, run:
+
+```sh
+cargo audit --deny warnings
+npm --prefix web audit
+python3 scripts/scan_sources.py
+gitleaks git --redact=100 --no-banner --gitleaks-ignore-path=.gitleaksignore --log-opts=--all
+cargo cyclonedx --format json --all --target all --spec-version 1.5 --override-filename crewbit-sbom.cdx
+```
+
+Local hygiene without `--github-event` explicitly does **not** claim remote PR
+policy verification. A GitHub CI run cannot be claimed before a pushed current
+PR head has actually completed it. Secret-scan exceptions require separate owner
+authorization; known historical findings remain blocking until resolved. Do not
+replace a failed full-history scan with an incremental or ignored scan.
+
+T01 does not implement migrations/storage, password auth, native project/note
+CRUD, optional adapters/vault behavior, product routes, SSE or MCP. Their suites
+below remain **not implemented/not tested**, not passing T01 placeholders. The
+foundation's two viewport/axe checks are not the 756-view product regression
+matrix, a production WCAG claim, or a kernel-level network-isolation test. The
+size gate is not idle RSS/CPU, latency, Lighthouse, soak or target-VPS evidence.
+SBOMs describe dependencies, not signed release provenance.
+
 ## Defect management / DoD
 P0 security/data loss/blocking; P1 major core functional; P2 minor; P3 cosmetic. No P0/P1 unresolved for release, narrower PR must meet all its acceptance and introduce no known regression. Fix issue through same branch premerge or new linked issue postmerge. Rollback by owner-authorized revert issue PR to development, or release rollback documented. Agent requests merge, never self-approves. Stop if CI unavailable. Record evidence in PR and QA reports. Author verifies git status and relevant .gitignore patterns; use git check-ignore -v and git ls-files, scanner on staged and full history when appropriate. Test only fake tokens/dummy secrets; avoid printing actual candidates in logs.
 
@@ -64,3 +130,8 @@ Track branch, head SHA, actual commands, separate mock and real evidence. Run co
 | Existing regression | 27 routes, responsive/EN-ID/theme/editor/auth/zero agents/optional vault/backend gates unchanged, no mandatory network or new module |
 
 Run deterministic unit/integration fixtures offline with synthetic data; real App-free mechanism proof and supported protected automation smoke required for core SCM release, official contribution claim additionally requires actual verified official identity (no placeholder). Real user-owned App only when supported/configured; no App requirement for attribution or core. Evidence links and actual tests, no mock success. Contributor listing remains GitHub-controlled; truthful unavailable/not_listed status not fabricated. See GITHUB_ATTRIBUTION.md.
+
+### T01 security exception and branch-origin validation
+The owner-authorized Gitleaks exception is limited to the single historical fingerprint recorded in `SECURITY.md` and `.gitleaksignore`; source scans do not use it. Local release-readiness validation runs source, full-history, `origin/main`-equivalent history, and `origin/development`-equivalent history checks with Gitleaks 8.30.1. CI runs the source and full-history checks and fails on unrelated findings. A temporary-directory synthetic secret test must continue to fail Gitleaks, proving the exception is not a broad allowlist.
+
+The `policy` check validates task PRs against `development`. A release PR to `main` is accepted only when its source ref is exactly `development` and both head and base repository IDs equal the current repository ID. Fork PRs cannot satisfy this by naming a branch `development`. `.github/workflows/release-origin.yml` repeats this metadata-only check under `pull_request_target` without checking out untrusted code. Neither workflow grants merge or release authority; protected-branch merges remain human-authorized.
