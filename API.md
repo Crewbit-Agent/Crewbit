@@ -97,3 +97,15 @@ Agent-facing interface, not owner UI. Prefer stdio local or private network auth
 - GET/PATCH P/repository/attribution/preferences returns/updates explicit opt-in boolean and consent revision (If-Match; owner-only PATCH CSRF). Official public manifest display identity ID/email/name/revision and verification state read-only; disabled/identity pending valid, arbitrary email/login input forbidden. No opt-in unless verified official identity. GET P/repository/attribution returns primary/committer/actor/expected and observed coauthors, exact SHA/message verification, reachability, safe refs/timestamps and consent/omission state. GET P/repository/contributors returns observations paginated with explicit pending/unknown; POST P/repository/contributors/observe stores owner observation with evidence (not automatic sidebar claim).
 - PR response includes provenance and actual expected/observed trailer + account association; current base/head required for approval/merge gate. Verify raw commit message and linked authors via Commit.authors GraphQL or approved owner evidence; REST author only is insufficient. Explicit opt-out/waiver records reason on verification failure, no forged credit. Agent cannot choose arbitrary author/coauthor or change consent.
 - Main release endpoint prepare read-only plan/record external human release only; no automated main write route. GET P/releases/:id/attribution returns mapped original/resulting SHA, default branch/linked authors/reachability and separate display observations. MCP scoped operations may request merge/revision only; cannot obtain credential, change author, co-author policy, rule or main. No issuer/broker API. See GITHUB_ATTRIBUTION.md.
+
+## Implemented T07 document endpoints
+
+Authenticated project-scoped endpoints are available under
+`/api/v1/projects/{project_id}`:
+
+- `GET /prd`, `GET|POST /prd/versions`, `POST /prd/approve`, `POST /prd/revise`
+- `GET|POST /wiki`, `GET /wiki/search`, `GET|POST /wiki/{note_id}/versions`
+
+Mutations require the owner session and in-memory CSRF token. PRD versions are
+immutable and approval is bound to the exact current version. Wiki Markdown is
+stored natively and FTS search remains available without optional integrations.

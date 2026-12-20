@@ -4,6 +4,9 @@ type Problem = components['schemas']['Problem'];
 type AuthStatus = components['schemas']['AuthStatus'];
 export type Project = components['schemas']['Project'];
 export type AgentRegistry = components['schemas']['AgentRegistry'];
+export type PrdDocument = components['schemas']['PrdDocument'];
+export type PrdVersion = components['schemas']['PrdVersion'];
+export type WikiItem = components['schemas']['WikiItem'];
 
 export class AuthApiError extends Error {
   readonly status: number;
@@ -90,3 +93,6 @@ export async function archiveProject(project: Project): Promise<Project> {
 export async function listAgentAdapters(): Promise<AgentRegistry> {
   return request<AgentRegistry>('/api/v1/agent-adapters');
 }
+export async function getPrd(projectId: string): Promise<PrdDocument> { return request<PrdDocument>(`/api/v1/projects/${encodeURIComponent(projectId)}/prd`); }
+export async function listPrdVersions(projectId: string): Promise<PrdVersion[]> { return request<PrdVersion[]>(`/api/v1/projects/${encodeURIComponent(projectId)}/prd/versions`); }
+export async function listWiki(projectId: string): Promise<WikiItem[]> { return request<WikiItem[]>(`/api/v1/projects/${encodeURIComponent(projectId)}/wiki`); }

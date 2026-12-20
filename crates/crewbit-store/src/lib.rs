@@ -21,8 +21,9 @@ pub use crypto::{
 pub use error::{Result, StoreError};
 pub use repo::{
     AuthRepository, Event, EventsRepository, ExecutionJob, ExecutionRepository, JobLease, JobState,
-    KnowledgeNote, KnowledgeRepository, LocalStorageState, LoginLimitBucket, OutboxEntry,
-    OutboxRepository, OwnerAuth, Project, ProjectRepository, Setting, SettingsRepository,
-    ValidSession,
+    KnowledgeNote, KnowledgeNoteRow, KnowledgeRepository, KnowledgeSearchHit, KnowledgeVersionRow,
+    LocalStorageState, LoginLimitBucket, OutboxEntry, OutboxRepository, OwnerAuth,
+    PRD_SECTION_KEYS, PrdDocument, PrdRepository, PrdVersion, Project, ProjectRepository, Setting,
+    SettingsRepository, SourceKind, ValidSession,
 };
 pub use store::{Store, StoreOptions};
