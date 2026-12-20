@@ -119,3 +119,14 @@ Authenticated owner routes are project-scoped and require the existing CSRF head
 - `GET/POST /api/v1/projects/{project_id}/tasks/{task_id}/dependencies`
 
 Dependency insertion rejects self-edges and transitive cycles. Provisioning retries use the durable `provision_operations.operation_key` ledger so an issue/branch retry is idempotent.
+
+## GitHub Development Workflow (T09)
+
+SCM routes are owner-authenticated and mutation routes require CSRF. Connection is metadata-only until the provider actor, repository, default branch (`main`), and protected `development` policy are verified:
+
+- `GET /api/v1/projects/{project_id}/scm`
+- `POST /api/v1/projects/{project_id}/scm/connect`
+- `GET/PATCH /api/v1/projects/{project_id}/scm/attribution`
+- `POST /api/v1/projects/{project_id}/scm/pull-requests`
+
+PR requests reject non-`development` bases and non-`issue/<number>-...` branches. Attribution remains explicit opt-in and identity-pending by default; no credentials or remote merge is performed by these routes.

@@ -136,3 +136,7 @@ before persistence; external vaults and agents are not required.
 ## T08 roadmap persistence
 
 Migration `0005_roadmap_tasks.sql` adds project-scoped `roadmap_milestones`, `roadmap_tasks`, `task_dependencies`, and `task_revisions`. Dependency edges are cycle-checked before insertion. Existing `provision_operations.operation_key` remains the idempotency ledger for retryable external issue/branch provisioning.
+
+## T09 SCM workflow persistence
+
+Migration `0006_scm_workflow.sql` adds verified SCM connection metadata, explicit attribution consent, and development-only pull-request request records. These are local read-model/intent records; external GitHub effects require a separately authorized supervised or scoped SCM actor and current-head reconciliation.

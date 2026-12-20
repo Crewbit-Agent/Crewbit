@@ -107,3 +107,9 @@ export async function listRoadmapTasks(projectId: string, lane?: string): Promis
 export async function listMilestones(projectId: string): Promise<Milestone[]> {
   return request<Milestone[]>(`/api/v1/projects/${encodeURIComponent(projectId)}/roadmap/milestones`);
 }
+
+export type ScmConnection = components['schemas']['ScmConnection'];
+export type AttributionPreferences = components['schemas']['AttributionPreferences'];
+export type ScmPullRequest = components['schemas']['ScmPullRequest'];
+export async function getScmConnection(projectId: string): Promise<ScmConnection | null> { return request<ScmConnection | null>(`/api/v1/projects/${encodeURIComponent(projectId)}/scm`); }
+export async function getAttributionPreferences(projectId: string): Promise<AttributionPreferences> { return request<AttributionPreferences>(`/api/v1/projects/${encodeURIComponent(projectId)}/scm/attribution`); }

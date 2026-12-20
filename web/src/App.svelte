@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { AuthApiError, changePassword, createProject, getAuthStatus, getPrd, listAgentAdapters, listPrdVersions, listProjects, listWiki, listRoadmapTasks, login, logout, setup, type AgentRegistry, type Project, type PrdDocument, type PrdVersion, type WikiItem, type RoadmapTask } from './lib/api/auth';
+  import { AuthApiError, changePassword, createProject, getAuthStatus, getPrd, listAgentAdapters, listPrdVersions, listProjects, listWiki, listRoadmapTasks, getScmConnection, login, logout, setup, type AgentRegistry, type Project, type PrdDocument, type PrdVersion, type WikiItem, type RoadmapTask, type ScmConnection } from './lib/api/auth';
 
   type View = 'loading' | 'setup' | 'login' | 'workspace';
   let view: View = 'loading';
@@ -21,6 +21,7 @@
   let wiki: WikiItem[] = [];
   let prdProblem = '';
   let roadmapTasks: RoadmapTask[] = [];
+  let scmConnection: ScmConnection | null = null;
 
   function messageFor(errorValue: unknown): string {
     if (!(errorValue instanceof AuthApiError)) return 'Tidak dapat terhubung ke Crewbit. Coba lagi.';
@@ -88,7 +89,7 @@
   async function openDocuments(project: Project): Promise<void> {
     selectedProject = project;
     prdProblem = '';
-    try { prd = await getPrd(project.id); prdVersions = await listPrdVersions(project.id); wiki = await listWiki(project.id); roadmapTasks = await listRoadmapTasks(project.id); }
+    try { prd = await getPrd(project.id); prdVersions = await listPrdVersions(project.id); wiki = await listWiki(project.id); roadmapTasks = await listRoadmapTasks(project.id); scmConnection = await getScmConnection(project.id); }
     catch { prdProblem = 'Dokumen proyek belum dapat dimuat.'; }
   }
 
@@ -137,7 +138,7 @@
           </form>
         </details>
       </div>
-      {#if selectedProject}<div class="project-section" aria-live="polite"><h2>PRD Studio · {selectedProject.name}</h2>{#if prdProblem}<p class="error">{prdProblem}</p>{:else}<p class="muted">Status PRD: {prd?.status ?? 'draft'} · versi {prdVersions[0]?.version_no ?? '—'}</p><p class="muted">{wiki.length} catatan Wiki Codebase tersimpan.</p><h3>Kanban</h3><div class="kanban" aria-label="Roadmap Kanban">{#each ['backlog', 'planned', 'in_progress', 'review', 'done'] as lane (lane)}<section class="kanban-lane"><h4>{lane}</h4>{#each roadmapTasks.filter((task) => task.lane === lane) as task (task.id)}<article class="kanban-card"><strong>{task.title}</strong><span>{task.priority} · {task.status}</span></article>{/each}</section>{/each}</div>{#if prdVersions[0]}<details><summary>Versi terbaru</summary><pre class="document-preview">{JSON.stringify(prdVersions[0].sections, null, 2)}</pre></details>{/if}{/if}</div>{/if}
+      {#if selectedProject}<div class="project-section" aria-live="polite"><h2>PRD Studio · {selectedProject.name}</h2>{#if prdProblem}<p class="error">{prdProblem}</p>{:else}<p class="muted">Status PRD: {prd?.status ?? 'draft'} · versi {prdVersions[0]?.version_no ?? '—'}</p><p class="muted">{wiki.length} catatan Wiki Codebase tersimpan.</p><h3>GitHub Development Workflow</h3><p class="muted">{scmConnection ? `${scmConnection.repository_owner}/${scmConnection.repository_name} · actor ${scmConnection.actor_login} · base ${scmConnection.integration_branch}` : 'SCM belum terhubung; mode lokal tetap aktif.'}</p><h3>Kanban</h3><div class="kanban" aria-label="Roadmap Kanban">{#each ['backlog', 'planned', 'in_progress', 'review', 'done'] as lane (lane)}<section class="kanban-lane"><h4>{lane}</h4>{#each roadmapTasks.filter((task) => task.lane === lane) as task (task.id)}<article class="kanban-card"><strong>{task.title}</strong><span>{task.priority} · {task.status}</span></article>{/each}</section>{/each}</div>{#if prdVersions[0]}<details><summary>Versi terbaru</summary><pre class="document-preview">{JSON.stringify(prdVersions[0].sections, null, 2)}</pre></details>{/if}{/if}</div>{/if}
       {#if agentRegistry}<div class="project-section"><h2>Agent runtime</h2><p class="muted">Mode manual aktif. Runtime eksternal opsional dan belum dikonfigurasi.</p><ul class="project-list">{#each agentRegistry.supported as adapter (adapter.kind)}<li><strong>{adapter.kind}</strong><span>{adapter.health} · tidak aktif</span></li>{/each}</ul></div>{/if}
       <details class="password-panel"><summary>Ganti passphrase</summary>
         <form on:submit|preventDefault={updatePassword}>

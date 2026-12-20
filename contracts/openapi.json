@@ -1052,6 +1052,136 @@
           }
         }
       }
+    },
+    "/api/v1/projects/{project_id}/scm": {
+      "get": {
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScmConnection"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project_id}/scm/connect": {
+      "post": {
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScmConnection"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScmConnectInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project_id}/scm/attribution": {
+      "get": {
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttributionPreferences"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttributionPreferences"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AttributionInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project_id}/scm/pull-requests": {
+      "post": {
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScmPullRequest"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PullRequestInput"
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1999,6 +2129,231 @@
         ],
         "properties": {
           "depends_on_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ScmConnection": {
+        "type": "object",
+        "required": [
+          "id",
+          "project_id",
+          "repository_owner",
+          "repository_name",
+          "actor_login",
+          "default_branch",
+          "integration_branch",
+          "policy_verified",
+          "capabilities",
+          "row_version"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "repository_owner": {
+            "type": "string"
+          },
+          "repository_name": {
+            "type": "string"
+          },
+          "actor_login": {
+            "type": "string"
+          },
+          "default_branch": {
+            "type": "string"
+          },
+          "integration_branch": {
+            "type": "string"
+          },
+          "policy_verified": {
+            "type": "integer"
+          },
+          "capabilities": {
+            "type": "object"
+          },
+          "observed_head_sha": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "verified_at": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "row_version": {
+            "type": "integer"
+          }
+        }
+      },
+      "AttributionPreferences": {
+        "type": "object",
+        "required": [
+          "project_id",
+          "enabled",
+          "consent_revision",
+          "identity_state",
+          "row_version"
+        ],
+        "properties": {
+          "project_id": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "integer"
+          },
+          "consent_revision": {
+            "type": "string"
+          },
+          "identity_state": {
+            "type": "string"
+          },
+          "identity_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "identity_email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "identity_login": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "row_version": {
+            "type": "integer"
+          }
+        }
+      },
+      "ScmPullRequest": {
+        "type": "object",
+        "required": [
+          "id",
+          "project_id",
+          "issue_key",
+          "branch_name",
+          "base_branch",
+          "head_sha",
+          "state",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "task_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "issue_key": {
+            "type": "string"
+          },
+          "branch_name": {
+            "type": "string"
+          },
+          "base_branch": {
+            "type": "string"
+          },
+          "head_sha": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "external_number": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": "integer"
+          },
+          "updated_at": {
+            "type": "integer"
+          }
+        }
+      },
+      "ScmConnectInput": {
+        "type": "object",
+        "required": [
+          "repository_owner",
+          "repository_name",
+          "actor_login"
+        ],
+        "properties": {
+          "repository_owner": {
+            "type": "string"
+          },
+          "repository_name": {
+            "type": "string"
+          },
+          "actor_login": {
+            "type": "string"
+          },
+          "default_branch": {
+            "type": "string"
+          },
+          "policy_verified": {
+            "type": "boolean"
+          }
+        }
+      },
+      "AttributionInput": {
+        "type": "object",
+        "required": [
+          "enabled",
+          "consent_revision"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "consent_revision": {
+            "type": "string"
+          }
+        }
+      },
+      "PullRequestInput": {
+        "type": "object",
+        "required": [
+          "issue_key",
+          "branch_name",
+          "base_branch",
+          "head_sha"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string"
+          },
+          "issue_key": {
+            "type": "string"
+          },
+          "branch_name": {
+            "type": "string"
+          },
+          "base_branch": {
+            "type": "string"
+          },
+          "head_sha": {
             "type": "string"
           }
         }
