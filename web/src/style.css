@@ -37,3 +37,4 @@ textarea { box-sizing: border-box; width: 100%; min-height: 5rem; resize: vertic
 .kanban-lane h4 { margin: 0 0 .4rem; text-transform: capitalize; }
 .kanban-card { display: grid; gap: .2rem; background: white; border: 1px solid #dfe3e8; border-radius: .35rem; padding: .45rem; margin-bottom: .4rem; font-size: .85rem; }
 .kanban-card span { color: #667085; font-size: .75rem; }
+.scm-summary { border-left: .2rem solid #667085; padding-left: .6rem; }

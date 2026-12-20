@@ -12,6 +12,7 @@ pub mod outbox;
 pub mod prd;
 pub mod project;
 pub mod roadmap;
+pub mod scm;
 pub mod settings;
 
 pub use auth::{AuthRepository, LoginLimitBucket, OWNER_ID, OwnerAuth, ValidSession, csrf_matches};
@@ -24,6 +25,7 @@ pub use knowledge::{
 pub use outbox::{OutboxEntry, OutboxGuard, OutboxRepository, OutboxState};
 pub use prd::{PRD_SECTION_KEYS, PrdDocument, PrdRepository, PrdVersion};
 pub use project::{LocalStorageState, Project, ProjectRepository, ProjectStatus, ScmState};
+pub use scm::{AttributionPreferences, ScmConnection, ScmPullRequest, ScmRepository};
 pub use settings::{Setting, SettingsRepository};
 
 pub use roadmap::{Milestone, RoadmapRepository, RoadmapTask, TaskDependency};
