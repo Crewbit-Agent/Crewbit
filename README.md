@@ -267,3 +267,9 @@ Prerequisites: Rust/Cargo, Node.js 24+ and npm 11+, curl, and (for status/port d
 Local runtime data, logs, and PID files are isolated under ignored `.crewbit-local/`; existing databases elsewhere are never modified. `make stop` only terminates PIDs created by Crewbit. Use `make status` for readiness and URLs, `make build` for production artifacts, `make test` and `make lint` for checks.
 
 On first startup, the local runner enables the existing secure owner setup flow; no password or credential is supplied by the runner. Complete setup through the application UI. Override development configuration by exporting the existing `CREWBIT_*` variables, especially `CREWBIT_BIND`, `CREWBIT_DATA_DIR`, `CREWBIT_DATABASE_PATH`, and `CREWBIT_BOOTSTRAP_ENABLED`. If a port is occupied, stop that service or choose another bind/port and update the Vite proxy.
+
+### Development modes
+
+`make dev` is the default owner workflow: it builds fresh `web/dist` assets when frontend sources or build configuration change, then runs only Rust Axum at `http://127.0.0.1:8080`, which serves the complete SPA and API. Port 5173 is not inspected or required. `make stop` stops only services managed by this checkout.
+
+Use `make dev-hot` only when Svelte HMR is explicitly needed; it starts the backend and Vite on the configured frontend port. `make dev-backend` and `make dev-frontend` remain standalone commands. Agent worktrees should set `CREWBIT_RUNTIME_DIR`, `CREWBIT_BACKEND_PORT`, and `CREWBIT_FRONTEND_PORT` to isolate runtime state and ports.
