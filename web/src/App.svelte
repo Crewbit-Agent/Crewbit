@@ -24,13 +24,25 @@
   let scmConnection: ScmConnection | null = null;
   let prototypePages: PrototypePage[] = [];
   let editorZoom = 100;
+  let projectSlugEdited = false;
 
-  function messageFor(errorValue: unknown): string {
+  $: if (!projectSlugEdited && projectName) projectSlug = slugify(projectName);
+
+  function slugify(value: string): string {
+    const slug = value.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64);
+    return slug.length >= 3 ? slug : `${slug}-project`.slice(0, 64);
+  }
+
+  function messageFor(errorValue: unknown, operation: 'auth' | 'project' = 'auth'): string {
     if (!(errorValue instanceof AuthApiError)) return 'Tidak dapat terhubung ke Crewbit. Coba lagi.';
     const code = errorValue.problem?.code;
-    if (code === 'TOO_MANY_REQUESTS') {
-      const seconds = Math.ceil((errorValue.problem?.retry_after_ms ?? 0) / 1000);
-      return seconds > 0 ? `Terlalu banyak percobaan. Coba lagi dalam ${seconds} detik.` : 'Terlalu banyak percobaan. Coba lagi nanti.';
+    if (code === 'TOO_MANY_REQUESTS') return 'Terlalu banyak percobaan. Coba lagi nanti.';
+    if (operation === 'project') {
+      if (code === 'INVALID_REQUEST') return 'Nama atau slug proyek tidak valid. Gunakan slug 3–64 karakter: huruf kecil, angka, dan tanda hubung.';
+      if (code === 'CONFLICT') return 'Slug proyek sudah digunakan. Pilih slug lain.';
+      if (code === 'UNAUTHENTICATED' || code === 'CSRF_FAILURE') return 'Sesi kedaluwarsa. Silakan login kembali.';
+      if (code === 'FORBIDDEN') return 'Anda tidak berwenang membuat proyek.';
+      return 'Proyek tidak dapat dibuat. Coba lagi.';
     }
     if (code === 'UNAUTHENTICATED') return 'Passphrase salah.';
     if (code === 'SETUP_REQUIRED') return 'Crewbit belum disiapkan.';
@@ -76,15 +88,17 @@
 
   async function addProject(): Promise<void> {
     error = '';
+    notice = '';
     busy = true;
     try {
-      await createProject({ name: projectName, slug: projectSlug, description: projectDescription || undefined });
+      projectSlug = slugify(projectSlug || projectName);
+      await createProject({ name: projectName.trim(), slug: projectSlug, description: projectDescription || undefined });
       projectName = '';
       projectSlug = '';
       projectDescription = '';
       projects = await listProjects();
       notice = 'Proyek lokal dibuat.';
-    } catch (errorValue) { error = messageFor(errorValue); }
+    } catch (errorValue) { error = messageFor(errorValue, 'project'); }
     finally { busy = false; }
   }
 
