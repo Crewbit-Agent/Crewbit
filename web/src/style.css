@@ -1,3 +1,5 @@
+@import './opendesign-system.css';
+@import './opendesign-components.css';
 :root { font-family: Inter, ui-sans-serif, system-ui, sans-serif; color: #e7f0ea; background: #101813; line-height: 1.5; }
 body { margin: 0; min-width: 320px; background: radial-gradient(circle at 50% -10%, #254634, #101813 55%); }
 .shell { box-sizing: border-box; min-height: 100vh; max-width: 34rem; margin: auto; padding: 3rem 1.25rem; }
