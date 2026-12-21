@@ -363,7 +363,32 @@ test('owner setup, session persistence and sign-in on mobile', async ({ page }) 
   await expect(page.locator('.version-row')).toHaveCount(2);
   await page.locator('.version-row').last().locator('button').click();
   await expect(page.locator('#md-output')).toHaveText('Local brief');
+  await page.evaluate(id=>{location.hash='#/p/'+id+'/prototype';},projectId);
+  await page.locator('[data-action=createProto]').click();
+  await modal.locator('#field-name').fill('Map home');
+  await modal.locator('#field-path').fill('map-home');
+  await modal.locator('.primary').click();
+  await page.setViewportSize({width:1440,height:900});
+  const viewport=page.locator('.ed-artboard');
+  await expect(viewport).toHaveAttribute('data-width','1280');
+  await page.locator('[data-action=edDevice][data-value=mobile]').click();
+  await expect(viewport).toHaveAttribute('data-width','390');
+  await page.locator('[data-action=edLeftTab][data-value=components]').click();
+  await page.locator('#layer-text').fill('Atlas offline');
+  await page.locator('[data-action=addLayer]').click();
+  await expect(page.locator('.studio-frame h2')).toHaveText('Atlas offline');
+  await page.locator('[data-action=saveVersion]').click();
+  await expect(page.locator('.version-row')).toHaveCount(1);
+  await page.locator('.version-row button').click();
+  await expect(page.locator('.version-chip')).toHaveText('r3');
+  await page.evaluate(id=>{location.hash='#/p/'+id+'/kanban';},projectId);
+  await expect(page.locator('.board-page')).toBeVisible();
+  await page.evaluate(id=>{location.hash='#/p/'+id+'/prototype';},projectId);
+  await expect(page.locator('.studio-frame h2')).toHaveText('Atlas offline');
+  expect(await (await page.request.get('/api/v1/projects/'+path[2]+'/prototypes')).json()).toEqual([]);
+  expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
   await page.evaluate(id=>{location.hash='#/p/'+id+'/roadmap';},projectId);
+  await page.setViewportSize({width:390,height:844});
   const mapUrl='/api/v1/projects/'+projectId+'/roadmap';
   await page.locator('[data-action=generateMap]').click();
   const savePhase=modal.locator('.dialog-foot .primary');
@@ -445,4 +470,10 @@ with db:
   expect(after[0].digest).not.toBe(before[0].digest);
   expect(after[0].sections.security_requirements).toBe('Offline');
   expect(after[0].preserved).toEqual({users:'Pilots'});
+  if(process.env.CREWBIT_COMPARE_PROTO==='1'){
+    test.setTimeout(300000);
+    await page.evaluate(id=>{location.hash='#/p/'+id+'/prototype';},projectId);
+    await expect(page.locator('.studio-frame h2')).toHaveText('Atlas offline');
+    await (await import('./compare-shell')).compareShell(page,true,'prototype');
+  }
 });

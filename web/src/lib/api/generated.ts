@@ -920,7 +920,35 @@ export interface paths {
             };
         };
         put?: never;
-        post?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    project_id: components["parameters"]["ProjectId"];
+                    page_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        base_revision: number;
+                    };
+                };
+            };
+            responses: {
+                /** @description Saved revision */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PrototypeVersion"];
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -1385,7 +1413,9 @@ export interface components {
         };
         PrototypeDraft: {
             page: components["schemas"]["PrototypePage"];
-            tree: Record<string, never>;
+            tree: {
+                [key: string]: unknown;
+            };
             revision: number;
         };
         PrototypeVersion: {
@@ -1399,11 +1429,11 @@ export interface components {
         PrototypePageInput: {
             title: string;
             slug: string;
-            tree?: Record<string, never>;
+            tree: components["schemas"]["PrototypeTree"];
         };
         PrototypeDraftInput: {
             base_revision: number;
-            tree: Record<string, never>;
+            tree: components["schemas"]["PrototypeTree"];
         };
         DraftEdit: {
             title: string;
@@ -1473,6 +1503,18 @@ export interface components {
             /** @enum {string} */
             action: "publish";
             token: string;
+        };
+        PrototypeTree: {
+            /** @enum {string} */
+            type: "page";
+            children: ({
+                id: string;
+            } | {
+                id: string;
+                /** @enum {string} */
+                type: "heading" | "text" | "button";
+                text: string;
+            })[];
         };
     };
     responses: {

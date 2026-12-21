@@ -163,3 +163,15 @@ export function roadmap(project:string, change?:PlanChange) {
   return request<Plan>('/api/v1/projects/'+encodeURIComponent(project)+'/roadmap',
     change ? {method:'PATCH',body:JSON.stringify(change)} : {});
 }
+
+export function createPrototype(project:string,title:string,slug:string) {
+  return request<PrototypeDraft>('/api/v1/projects/'+encodeURIComponent(project)+'/prototypes',{
+    method:'POST',body:JSON.stringify({title,slug,tree:{type:'page',children:[]}})
+  });
+}
+export function snapshotPrototype(project:string,page:string,revision:number) {
+  return request<PrototypeVersion>('/api/v1/projects/'+encodeURIComponent(project)+'/prototypes/'+encodeURIComponent(page)+'/versions',{
+    method:'POST',body:JSON.stringify({base_revision:revision})
+  });
+}
+export function hasSessionToken(){return !!csrfToken;}

@@ -140,7 +140,7 @@ Authenticated project-scoped prototype routes:
 
 - `GET/POST /api/v1/projects/{project_id}/prototypes`
 - `GET/PATCH /api/v1/projects/{project_id}/prototypes/{page_id}/draft` (PATCH requires `base_revision`)
-- `GET /api/v1/projects/{project_id}/prototypes/{page_id}/versions`
+- `GET/POST /api/v1/projects/{project_id}/prototypes/{page_id}/versions` (POST requires `base_revision`; returns the same immutable snapshot for retries against that revision)
 - `GET /api/v1/projects/{project_id}/prototypes/{page_id}/export`
 
 Draft trees are JSON-only, reject scripts, event-handler attributes, and `javascript:` URLs, and use optimistic revision checks. Export returns sanitized canonical data only.
@@ -176,3 +176,10 @@ PRD. A stale plan or changed approval returns conflict. Dates are both blank
 or ordered ISO dates in 2020–2045. Predecessors must be in-project and acyclic.
 Owner labels do not dispatch work. Assignment updates are immediate; lane
 membership is not verified progress.
+
+Prototype writes accept a page tree with type page and up to 256 children
+(262144 bytes serialized). Unique ASCII IDs, heading/text/button layers,
+plain text only (8192 bytes per layer, no angle brackets). Legacy ID-only
+nodes are retained for storage compatibility. Unsupported stored trees
+remain readable via JSON export; they are not rendered. A revision snapshot
+is not approval. Restore writes a new draft using the current base revision.
