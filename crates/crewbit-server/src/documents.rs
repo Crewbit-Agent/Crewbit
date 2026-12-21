@@ -20,8 +20,15 @@ pub struct DocumentRouteState {
 #[serde(deny_unknown_fields)]
 pub struct PrdVersionRequest {
     pub sections: serde_json::Value,
+    pub base_version_id: Option<String>,
     #[serde(default)]
     pub source: Option<String>,
+}
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PrdConvertRequest {
+    pub base_version_id: String,
+    pub confirmed: bool,
 }
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -62,6 +69,10 @@ pub fn routes(state: DocumentRouteState) -> Router {
         .route(
             "/api/v1/projects/{project_id}/prd/versions",
             axum::routing::get(prd_versions).post(prd_version),
+        )
+        .route(
+            "/api/v1/projects/{project_id}/prd/convert",
+            axum::routing::post(prd_convert),
         )
         .route(
             "/api/v1/projects/{project_id}/prd/approve",
@@ -200,11 +211,47 @@ async fn prd_version(
             .get_or_create(&mut c, &project_id, "Product Requirements", now_ms())
             .await?;
         PrdRepository
-            .create_version(
+            .save(
                 &mut c,
                 &d.id,
-                &body.sections,
+                Some(&body.sections),
                 body.source.as_deref().unwrap_or("manual"),
+                body.base_version_id.as_deref(),
+                now_ms(),
+            )
+            .await
+    }
+    .await;
+    match result {
+        Ok(v) => (StatusCode::CREATED, Json(v)).into_response(),
+        Err(e) => err(&e, &req.0),
+    }
+}
+async fn prd_convert(
+    State(state): State<DocumentRouteState>,
+    Extension(req): Extension<RequestId>,
+    headers: HeaderMap,
+    Path(project_id): Path<String>,
+    Json(body): Json<PrdConvertRequest>,
+) -> Response {
+    if let Err(r) = owner(&state, &headers, &req.0, true).await {
+        return r;
+    }
+    if !body.confirmed {
+        return problem_response(AuthProblem::new(ErrorCode::InvalidRequest, &req.0));
+    }
+    let Ok(mut c) = state.auth.pool().acquire().await else {
+        return problem_response(AuthProblem::new(ErrorCode::InternalError, &req.0));
+    };
+    let result = async {
+        let d = PrdRepository.get(&mut c, &project_id).await?;
+        PrdRepository
+            .save(
+                &mut c,
+                &d.id,
+                None,
+                "revision",
+                Some(&body.base_version_id),
                 now_ms(),
             )
             .await
@@ -277,11 +324,12 @@ async fn prd_revise(
             serde_json::Value::String(body.content.clone()),
         );
         PrdRepository
-            .create_version(
+            .save(
                 &mut c,
                 &d.id,
-                &serde_json::Value::Object(sections),
+                Some(&serde_json::Value::Object(sections)),
                 "revision",
+                Some(&body.base_version_id),
                 now_ms(),
             )
             .await

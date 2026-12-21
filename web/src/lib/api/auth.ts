@@ -145,3 +145,12 @@ export type TaskHistory = components['schemas']['TaskHistory'];
 export function taskHistory(projectId:string, taskId:string) {
   return request<TaskHistory>(`/api/v1/projects/${encodeURIComponent(projectId)}/tasks/${encodeURIComponent(taskId)}/history`);
 }
+
+export function writePrd(projectId:string, command:
+  | {action:'versions'; body:components['schemas']['PrdVersionRequest']}
+  | {action:'approve'; body:components['schemas']['PrdApproveRequest']}
+  | {action:'convert'; body:components['schemas']['PrdConvertRequest']}) {
+  return request<PrdVersion>(`/api/v1/projects/${encodeURIComponent(projectId)}/prd/${command.action}`, {
+    method:'POST',body:JSON.stringify(command.body)
+  });
+}
