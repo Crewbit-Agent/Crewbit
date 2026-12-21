@@ -25,4 +25,4 @@ Source: `/Users/muhammadabid/Project/Crewbit/sc/docs/design-reference/Crewbit-De
 
 Order: layout.css → system.css → components.css → shell.css → overview.css → work.css → board.css → studio.css → prototype.css → prototype-editor.css → roadmap.css → source.css → library.css → knowledge.css → automation.css → monitoring.css → workspace-system.css → auth.css
 
-Relative assets resolve via web/src/opendesign/assets → web/public/assets. Legacy opendesign-system.css and opendesign-components.css are not imported. style.css contains imports only.
+Relative assets resolve via byte-identical Manrope and JetBrains Mono font files in web/src/opendesign/assets. Legacy opendesign-system.css and opendesign-components.css are not imported. style.css contains imports only.
