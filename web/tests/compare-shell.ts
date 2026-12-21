@@ -5,23 +5,23 @@ import { mkdir, writeFile } from 'node:fs/promises';
 const directory = '../.internal-state/shell-evidence';
 const source = '/Users/muhammadabid/Project/Crewbit/sc/docs/design-reference/Crewbit-Design-Source/index.html';
 
-async function geometry(page: Page, populated:boolean) {
-  return page.evaluate(async populated => {
+async function geometry(page: Page, populated:boolean,route:string) {
+  return page.evaluate(async ({populated,route}) => {
     await document.fonts.ready;
-    return ['#shell','.top-line','.brand','.project-picker','.primary-nav','.tools','.under-line','.context-tabs','.page-heading',...(populated ? ['.overview-grid','.metrics','.stat-tile','.attention','.recent'] : ['.empty'])].map(selector => {
+    return ['#shell','.top-line','.brand','.project-picker','.primary-nav','.tools','.under-line','.context-tabs','.page-heading',...(route === 'wizard' ? ['dialog[open]','dialog[open] .dialog-head','dialog[open] .dialog-body','#field-name','#field-goal','#field-output','dialog[open] .dialog-foot'] : route === 'projects' ? ['.toolbar','#projects-q','.project-grid','.project-card','.project-title','.proj-meta'] : populated ? ['.overview-grid','.metrics','.stat-tile','.attention','.recent'] : ['.empty'])].map(selector => {
       const el = document.querySelector(selector)!;
       const {x,y,width,height} = el.getBoundingClientRect();
       const {fontFamily,fontSize,color,backgroundColor,display,gap,padding} = getComputedStyle(el);
-      return {selector,tag:el.tagName,parent:el.parentElement?.className,x,y,width,height,fontFamily,fontSize,color,backgroundColor,display,gap,padding};
+      return {selector,tag:el.tagName,parent:el.parentElement?.className.trim(),x,y,width,height,fontFamily,fontSize,color,backgroundColor,display,gap,padding};
     });
-  },populated);
+  },{populated,route});
 }
 
 // Local opt-in: the immutable export and screenshots never enter the production bundle.
-export async function compareShell(app: Page,populated=false) {
+export async function compareShell(app: Page,populated=false,route='overview') {
   await mkdir(directory, {recursive:true});
   const reference = await app.context().newPage();
-  await reference.goto(pathToFileURL(source).href+'?preview=1#/overview');
+  await reference.goto(pathToFileURL(source).href+'?preview=1#/'+(route === 'wizard' ? 'projects' : route));
   await reference.locator('#shell .brand').waitFor({timeout:5000});
   const results = [];
   for (const width of [390,1440]) {
@@ -29,7 +29,7 @@ export async function compareShell(app: Page,populated=false) {
     for (const theme of ['light','dark']) for (const lang of ['en','id']) {
       await reference.evaluate(({theme,lang,populated}) => {
         const cb = Reflect.get(window,'CB');
-        cb.db.projects = populated ? [{...cb.db.projects[0],id:'atlas',name:'Atlas',stage:'draft',tasks:[],updated:'2026-12-01'}] : [];
+        cb.db.projects = populated ? [{...cb.db.projects[0],id:'atlas',name:'Atlas',stage:'active',setup:5,goal:'Objective: Plan a local map',tasks:[],updated:'2026-12-01'}] : [];
         cb.S.pid = 'all';
         cb.pref.theme = theme;
         cb.pref.lang = lang;
@@ -42,9 +42,16 @@ export async function compareShell(app: Page,populated=false) {
         localStorage.setItem('crewbit.locale',lang);
       },{theme,lang});
       await app.reload();
-      await app.locator(populated ? '#work .attention .empty' : '#work .empty').waitFor();
-      const key = (populated ? "atlas-" : "")+[width,theme,lang].join('-');
-      const [original,actual] = await Promise.all([geometry(reference,populated),geometry(app,populated)]);
+      await app.locator(route !== 'overview' ? '.project-card' : populated ? '#work .attention .empty' : '#work .empty').waitFor();
+      if (route === 'wizard') {
+        for (const page of [app,reference]) {
+          await page.locator('.page-heading [data-action="createProject"]').click({timeout:3000});
+          await page.locator('#field-name').waitFor({timeout:3000});
+          await page.evaluate(() => Promise.all(document.getAnimations().filter(a=>a.effect?.getTiming().iterations !== Infinity).map(a=>a.finished.catch(()=>{}))));
+        }
+      }
+      const key = (route === 'wizard' ? 'wizard-' : route === 'projects' ? 'projects-' : populated ? "atlas-" : "")+[width,theme,lang].join('-');
+      const [original,actual] = await Promise.all([geometry(reference,populated,route),geometry(app,populated,route)]);
       const [a,b] = await Promise.all([reference,app].map(async (page,i) => {
         const bytes = await page.screenshot({path:directory+'/'+key+'-'+i+'.png',animations:'disabled'});
         return bytes.toString('base64');
@@ -77,10 +84,16 @@ export async function compareShell(app: Page,populated=false) {
       await writeFile(directory+'/'+key+'-pair.png',Buffer.from(comparison.pair.split(',')[1]!,'base64'));
       const differences = original.filter((row,i) => JSON.stringify(row)!==JSON.stringify(actual[i])).map(row=>row.selector);
       results.push({key,original,actual,differences,headerPixels:comparison.header,fullPixels:comparison.full});
+      if (route === 'wizard') {
+        for (const page of [app,reference]) {
+          await page.keyboard.press('Escape');
+          await page.locator('#field-name').waitFor({state:'hidden',timeout:3000});
+        }
+      }
       console.log(key,differences,comparison.header,comparison.full);
       expect(await app.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     }
   }
-  await writeFile(directory+(populated ? '/atlas-report.json' : '/report.json'),JSON.stringify(results,null,2));
+  await writeFile(directory+(route === 'wizard' ? '/wizard-report.json' : route === 'projects' ? '/projects-report.json' : populated ? '/atlas-report.json' : '/report.json'),JSON.stringify(results,null,2));
   await reference.close();
 }

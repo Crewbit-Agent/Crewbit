@@ -12,9 +12,6 @@
   let busy = false;
   import AuthView from './AuthView.svelte';
   let projects: Project[] = [];
-  let projectName = '';
-  let projectSlug = '';
-  let projectDescription = '';
   let agentRegistry: AgentRegistry | undefined;
   let selectedProject: Project | undefined;
   let prd: PrdDocument | undefined;
@@ -25,11 +22,13 @@
   let scmConnection: ScmConnection | null = null;
   let prototypePages: PrototypePage[] = [];
   let editorZoom = 100;
-  let projectSlugEdited = false;
   let activeRoute = 'Overview';
   let locale: 'en' | 'id' = 'en';
   $: period = new Intl.DateTimeFormat(locale, {month:'long', year:'numeric'}).format(new Date());
   let theme: 'dark' | 'light' = 'dark';
+  import Projects from './Projects.svelte';
+  import ProjectWizard from './ProjectWizard.svelte';
+  import { newDraft, type Draft } from './projects';
   import Overview from './Overview.svelte';
   import Shell from './Shell.svelte';
   import Icon from './Icon.svelte';
@@ -79,11 +78,11 @@
   function label(name: string): string { if (locale === 'en') return name; const labels: Record<string,string> = { Overview:'Ringkasan', Projects:'Proyek', 'PRD Studio':'Studio PRD', 'Prototype Studio':'Studio Prototipe', Kanban:'Kanban', Roadmap:'Peta Jalan', 'Wiki Codebase':'Wiki Kode', Repository:'Repositori', Issues:'Isu', Branches:'Cabang', 'Pull Requests':'Pull Request', 'CI/CD':'CI/CD', Releases:'Rilis', 'Template Library':'Pustaka Template', 'Knowledge Base':'Basis Pengetahuan', 'Project History':'Riwayat Proyek', Agents:'Agen', Skills:'Keahlian', Workflows:'Alur Kerja', 'Agent Health':'Kesehatan Agen', 'Recovery Center':'Pusat Pemulihan', 'Execution Logs':'Log Eksekusi', 'Token & Cost Usage':'Penggunaan Token & Biaya', 'Resource Monitor':'Monitor Sumber Daya', Integrations:'Integrasi', Notifications:'Notifikasi', Settings:'Pengaturan' }; return labels[name] ?? name; }
   void agentRegistry; void prd; void prdVersions; void wiki; void prdProblem; void roadmapTasks; void scmConnection; void prototypePages; void editorZoom; void updatePassword;
 
-  $: if (!projectSlugEdited && projectName) projectSlug = slugify(projectName);
 
-  function slugify(value: string): string {
-    const slug = value.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64);
-    return slug.length >= 3 ? slug : `${slug}-project`.slice(0, 64);
+  let draft: Draft | undefined;
+  function startProject() {
+    notice = error = '';
+    draft = newDraft(locale);
   }
 
   function messageFor(errorValue: unknown, operation: 'auth' | 'project' = 'auth'): string {
@@ -140,17 +139,17 @@
   }
 
   async function addProject(): Promise<void> {
-    error = '';
-    notice = '';
+    if (!draft || busy) return;
+    error = notice = '';
     busy = true;
     try {
-      projectSlug = slugify(projectSlug || projectName);
-      await createProject({ name: projectName.trim(), slug: projectSlug, description: projectDescription || undefined });
-      projectName = '';
-      projectSlug = '';
-      projectDescription = '';
-      projects = await listProjects();
-      notice = 'Proyek lokal dibuat.';
+      const {name, description, goal, constraints, slug, output} = draft;
+      const brief = [description.trim(), (locale === 'en' ? 'Objective: ' : 'Tujuan: ') + goal.trim(),
+        constraints.trim() && (locale === 'en' ? 'Constraints: ' : 'Batasan: ') + constraints.trim()];
+      const created = await createProject({ name: name.trim(), slug, description: brief.filter(Boolean).join('\n\n'), output_locale: output });
+      projects = [created, ...projects];
+      draft = undefined;
+      navigate('projects');
     } catch (errorValue) {
       error = messageFor(errorValue, 'project');
       if (errorValue instanceof AuthApiError && errorValue.problem?.code === 'CSRF_FAILURE') {
@@ -229,20 +228,27 @@
 </script>
 {#if view === 'workspace'}
   <Shell route={routeFor(activeRoute)} {locale} {theme} {toggleTheme} {toggleLocale} {projects}
-    {selectedProject} {navigate} {switchProject} {signOut} />
+    {selectedProject} {navigate} {switchProject} {signOut} {startProject} />
+  {#if draft}
+    <ProjectWizard {theme} {toggleTheme} {toggleLocale} {draft} {projects} {locale} {busy} {error} submit={addProject}
+      cancel={() => { draft = undefined; error = ''; }} />
+  {/if}
   <main id="work" class="frame" tabindex="-1">
-    {#if activeRoute !== 'Overview'}
+    {#if activeRoute !== 'Overview' && activeRoute !== 'Projects'}
       <div class="page-heading od-row between wrap g16">
         <h1 tabindex="-1">{label(activeRoute)}</h1>
         <div class="od-cluster g12">
-          <button type="button" class="btn primary" data-action="createProject" on:click={() => navigate('projects')}>
+          <button type="button" class="btn primary" data-action="createProject" on:click={startProject}>
             <Icon name="plus" /><span>{locale === 'en' ? 'Create project' : 'Buat proyek'}</span>
           </button>
         </div>
       </div>
     {/if}
-    {#if notice}<p class="notice" role="status">{notice}</p>{/if}{#if error}<p class="error" role="alert">{error}</p>{/if}
-    {#if activeRoute === 'Projects'}<section class="surface"><h2>Projects</h2>{#if projects.length === 0}<p class="muted">Belum ada proyek. Buat proyek pertama Anda.</p>{:else}<div class="project-grid">{#each projects as project (project.id)}<button class="project-card" on:click={() => { selectedProject = project; localStorage.setItem('crewbit.selectedProject', project.id); selectRoute('PRD Studio'); openDocuments(project); }}><strong>{project.name}</strong><span>{project.slug}</span><small>{project.local_storage_state}</small></button>{/each}</div>{/if}<details open><summary>Buat proyek</summary><form on:submit|preventDefault={addProject}><label for="project-name">Nama proyek</label><input id="project-name" bind:value={projectName} required maxlength="200" /><label for="project-slug">Slug</label><input id="project-slug" bind:value={projectSlug} required /><label for="project-description">Deskripsi (opsional)</label><textarea id="project-description" bind:value={projectDescription}></textarea><button type="submit" disabled={busy}>{busy ? 'Membuat…' : 'Buat proyek lokal'}</button></form></details></section>
+    {#if notice}<p class="notice" role="status">{notice}</p>{/if}{#if error && !draft}<p class="error" role="alert">{error}</p>{/if}
+    {#if activeRoute === 'Projects'}
+      {#key projects}
+        <Projects {projects} {locale} {navigate} {switchProject} {startProject} />
+      {/key}
     {:else if activeRoute === 'Overview'}
       {#if !projects.length}
         <div class="page-heading od-row between wrap g16">
@@ -251,7 +257,7 @@
             <button type="button" class="btn secondary range" disabled aria-label={(locale === 'en' ? 'Date range: ' : 'Rentang tanggal: ')+period}>
               <Icon name="calendar-days" size={16} /><span>{period}</span><Icon name="chevron-down" size={14} />
             </button>
-            <button type="button" class="btn primary" data-action="createProject" on:click={() => navigate('projects')}>
+            <button type="button" class="btn primary" data-action="createProject" on:click={startProject}>
               <Icon name="plus" /><span>{locale === 'en' ? 'Create project' : 'Buat proyek'}</span>
             </button>
           </div>
@@ -260,12 +266,12 @@
           <span class="tile-icon neutral"><Icon name="folder-plus" size={22} /></span>
           <h3 aria-level="2">{locale === 'en' ? 'Create your first project' : 'Buat proyek pertama Anda'}</h3>
           <p>{locale === 'en' ? 'Create a workspace to get started.' : 'Buat ruang kerja untuk memulai.'}</p>
-          <button type="button" class="btn primary" data-action="createProject" on:click={() => navigate('projects')}>
+          <button type="button" class="btn primary" data-action="createProject" on:click={startProject}>
             <Icon name="plus" /><span>{locale === 'en' ? 'New project' : 'Proyek baru'}</span>
           </button>
         </div>
       {:else}
-        <Overview {projects} project={selectedProject} {locale} {navigate} {switchProject} {scmConnection} />
+        <Overview {startProject} {projects} project={selectedProject} {locale} {navigate} {switchProject} {scmConnection} />
       {/if}
     {:else if activeRoute === 'PRD Studio'}<section class="module-grid"><article class="surface"><p class="eyebrow">PRD Studio</p><h2>{prd?.title ?? 'Product requirements'}</h2><p class="muted">{prd?.status ?? (prdProblem || 'Select a project to load its local PRD.')}</p></article><article class="surface"><h3>Versions</h3>{#if prdVersions.length}<ul>{#each prdVersions as version (version.version_no)}<li>v{version.version_no} · {version.created_at}</li>{/each}</ul>{:else}<p class="muted">No verified versions yet.</p>{/if}</article></section>
     {:else if activeRoute === 'Wiki Codebase'}<section class="surface"><p class="eyebrow">Knowledge</p><h2>Wiki Codebase</h2>{#if wiki.length}<div class="stack-list">{#each wiki as item (item.id)}<article><h3>{item.title}</h3><p class="muted">{item.slug}</p></article>{/each}</div>{:else}<p class="muted">No wiki entries for the selected project.</p>{/if}</section>

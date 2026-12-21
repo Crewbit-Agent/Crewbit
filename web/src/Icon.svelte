@@ -57,5 +57,17 @@
   {:else if name === 'circle-check'}<circle cx="12" cy="12" r="10" /><path d="m16 9-5.5 5.5L8 12" />
   {:else if name === 'circle-x'}<circle cx="12" cy="12" r="10" /><path d="m15 9-6 6" /><path d="m9 9 6 6" />
   {:else if name === 'arrow-right'}<path d="M5 12h14" /><path d="m12 5 7 7-7 7" />
+  {:else if name === 'list-filter'}<path d="M2 5h20" /><path d="M6 12h12" /><path d="M9 19h6" />
+  {:else if name === 'arrow-down-up'}<path d="m3 16 4 4 4-4" /><path d="M7 20V4" /><path d="m21 8-4-4-4 4" /><path d="M17 4v16" />
+  {:else if name === 'list'}<path d="M3 5h.01" /><path d="M3 12h.01" /><path d="M3 19h.01" /><path d="M8 5h13" /><path d="M8 12h13" /><path d="M8 19h13" />
+  {:else if name === 'ellipsis'}<circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /><circle cx="5" cy="12" r="1" />
+  {:else if name === 'rotate-ccw'}<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" />
+  {:else if name === 'chevron-left'}<path d="m15 18-6-6 6-6" />
+  {:else if name === 'arrow-left'}<path d="m12 19-7-7 7-7" /><path d="M19 12H5" />
+  {:else if name === 'lock'}<rect width="18" height="11" x="3" y="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" />
+  {:else if name === 'copy'}<rect width="14" height="14" x="8" y="8" rx="2" ry="2" /><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+  {:else if name === 'refresh-cw'}<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" /><path d="M21 3v5h-5" /><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" /><path d="M8 16H3v5" />
+  {:else if name === 'archive-restore'}<path d="M12 13v8" /><path d="M20 8v11a2 2 0 0 1-2 2h-2" /><path d="M4 8v11a2 2 0 0 0 2 2h2" /><path d="m9 16 3-3 3 3" /><rect x="2" y="3" width="20" height="5" rx="1" />
+  {:else if name === 'trash-2'}<path d="M10 11v6" /><path d="M14 11v6" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" /><path d="M3 6h18" /><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
   {/if}
 </svg>

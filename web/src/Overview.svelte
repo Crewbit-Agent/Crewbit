@@ -3,6 +3,7 @@
   import Icon from './Icon.svelte';
   import { listMilestones, listRoadmapTasks, type Project, type ScmConnection, type RoadmapTask } from './lib/api/auth';
 
+  export let startProject: () => void;
   export let projects: Project[];
   export let project: Project | undefined;
   export let locale: 'en' | 'id';
@@ -10,12 +11,8 @@
   export let switchProject: (project?: Project) => void;
   export let scmConnection: ScmConnection | null;
 
-  const stages = [
-    ['active','success','','Active','Aktif'],
-    ['planned','planned','pencil','Draft','Draf'],
-    ['archived','neutral','archive','Archived','Diarsipkan'],
-    ['provisioning','info','loader-circle','Provisioning','Menyiapkan']
-  ] as const;
+  import { stages } from './projects';
+  import ProjectBadge from './ProjectBadge.svelte';
   const metrics = [
     ['mint','circle-check-big','Verified tasks','Tugas terverifikasi'],
     ['info','bot','Active workers','Pekerja aktif'],
@@ -79,13 +76,6 @@
   }
 </script>
 
-{#snippet badge(status: Project['status'])}
-  {#each stages as [key,tone,icon,english,indonesian] (key)}
-    {#if key === status}
-      <span class="pill {tone}">{#if icon}<Icon name={icon} size={14} />{:else}<i class="dot"></i>{/if}{en ? english : indonesian}</span>
-    {/if}
-  {/each}
-{/snippet}
 {#snippet empty(icon:string,title:string,description:string)}
   <div class="empty">
     <span class="tile-icon neutral"><Icon name={icon} size={22} /></span>
@@ -108,7 +98,7 @@
           <span>{en ? 'Open Kanban' : 'Buka Kanban'}</span><Icon name="arrow-up-right" />
         </button>
       {:else}
-        <button type="button" class="btn primary" data-action="createProject" on:click={() => navigate('projects')}>
+        <button type="button" class="btn primary" data-action="createProject" on:click={startProject}>
           <Icon name="plus" /><span>{en ? 'Create project' : 'Buat proyek'}</span>
         </button>
       {/if}
@@ -144,7 +134,7 @@
             <button type="button" class="od-row od-fill od-truncate left" on:click={() => switchProject(item)}>
               {item.name}<small class="od-truncate">{item.slug} · —/{tasks?.filter(task => task.project_id === item.id).length ?? '—'}</small>
             </button>
-            {@render badge(item.status)}
+            <ProjectBadge status={item.status} {en} />
             <button class="ib" type="button" aria-label={en ? 'Repository' : 'Repositori'} on:click={() => navigate('repository',item)}><Icon name="git-branch" size={19} /></button>
           </div>
         {/each}
@@ -204,7 +194,7 @@
           {@const count = projects.filter(item => item.status === key).length}
           {#if key !== 'provisioning' || count}
             <button class="od-row between" type="button" on:click={() => navigate('projects')}>
-              {@render badge(key)}<span class="od-row">{count}<Icon name="chevron-right" size={16} /></span>
+              <ProjectBadge status={key} {en} /><span class="od-row">{count}<Icon name="chevron-right" size={16} /></span>
             </button>
           {/if}
         {/each}
