@@ -33,6 +33,7 @@
     ['System',['Integrations','Notifications','Settings']]
   ];
   function selectRoute(name: string): void { activeRoute = name; }
+  void showPassword; void agentRegistry; void prd; void prdVersions; void wiki; void prdProblem; void roadmapTasks; void scmConnection; void prototypePages; void editorZoom; void updatePassword;
 
   $: if (!projectSlugEdited && projectName) projectSlug = slugify(projectName);
 
@@ -141,11 +142,11 @@
 </script>
 <main class="app-shell">
   <header class="topbar"><div class="brand"><span class="mark">C</span><span>Crewbit</span></div>
-    {#if view === 'workspace'}<nav class="pill-nav" aria-label="Primary navigation">{#each modules as group}<button class:active={group[0] === activeRoute} on:click={() => selectRoute(group[1][0] ?? group[0])}>{group[0]}</button>{/each}</nav><div class="top-actions"><button class="secondary" aria-label="Toggle theme" on:click={() => document.documentElement.classList.toggle('light')}>◐</button><button class="secondary" on:click={signOut}>Logout</button></div>{/if}
+    {#if view === 'workspace'}<nav class="pill-nav" aria-label="Primary navigation">{#each modules as group (group[0])}<button class:active={group[0] === activeRoute} on:click={() => selectRoute(group[1][0] ?? group[0])}>{group[0]}</button>{/each}</nav><div class="top-actions"><button class="secondary" aria-label="Toggle theme" on:click={() => document.documentElement.classList.toggle('light')}>◐</button><button class="secondary" on:click={signOut}>Logout</button></div>{/if}
   </header>
   {#if view === 'loading'}<section class="surface"><p aria-busy="true">Memeriksa sesi…</p></section>
   {:else if view === 'workspace'}
-    <div class="context-nav">{#each (modules.find((g) => g[1].includes(activeRoute))?.[1] ?? modules[0]?.[1] ?? []) as item}<button class:active={item === activeRoute} on:click={() => selectRoute(item)}>{item}</button>{/each}</div>
+    <div class="context-nav">{#each (modules.find((g) => g[1].includes(activeRoute))?.[1] ?? modules[0]?.[1] ?? []) as item (item)}<button class:active={item === activeRoute} on:click={() => selectRoute(item)}>{item}</button>{/each}</div>
     <section class="page-heading"><div><p class="eyebrow">Workspace</p><h1>{activeRoute}</h1><p class="muted">{selectedProject ? `Project: ${selectedProject.name}` : 'All projects'}</p></div><button on:click={() => selectRoute('Projects')}>Create project</button></section>
     {#if notice}<p class="notice" role="status">{notice}</p>{/if}{#if error}<p class="error" role="alert">{error}</p>{/if}
     {#if activeRoute === 'Projects'}<section class="surface"><h2>Projects</h2>{#if projects.length === 0}<p class="muted">Belum ada proyek. Buat proyek pertama Anda.</p>{:else}<div class="project-grid">{#each projects as project (project.id)}<button class="project-card" on:click={() => { selectedProject = project; selectRoute('PRD Studio'); openDocuments(project); }}><strong>{project.name}</strong><span>{project.slug}</span><small>{project.local_storage_state}</small></button>{/each}</div>{/if}<details open><summary>Buat proyek</summary><form on:submit|preventDefault={addProject}><label for="project-name">Nama proyek</label><input id="project-name" bind:value={projectName} required maxlength="200" /><label for="project-slug">Slug</label><input id="project-slug" bind:value={projectSlug} required /><label for="project-description">Deskripsi (opsional)</label><textarea id="project-description" bind:value={projectDescription}></textarea><button type="submit" disabled={busy}>{busy ? 'Membuat…' : 'Buat proyek lokal'}</button></form></details></section>
