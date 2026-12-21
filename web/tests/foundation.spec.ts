@@ -96,7 +96,7 @@ test('owner setup, session persistence and sign-in on mobile', async ({ page }) 
   await page.locator('[data-auth-submit]').click();
   await expect(page.locator('#shell')).toBeVisible();
   if (process.env.CREWBIT_COMPARE_SHELL === '1') {
-    test.setTimeout(90000);
+    test.setTimeout(150000);
     await (await import('./compare-shell')).compareShell(page);
   }
   await page.setViewportSize({width:390,height:900});
@@ -169,4 +169,30 @@ test('owner setup, session persistence and sign-in on mobile', async ({ page }) 
   await page.locator('.project-picker').click();
   await page.locator('.menu-item').filter({hasText:/All projects|Semua proyek/}).click();
   await expect(page.locator('.overview .left')).toContainText('Atlas');
+  await page.locator('[data-action=browseStage][data-value=planned]').click();
+  await expect(page.locator('#projects-stage')).toHaveValue('planned');
+  await expect(page.locator('#project-results .empty')).toBeVisible();
+  await page.locator('.logo-btn').click();
+  await page.locator('[data-action=browseStage][data-value=active]').click();
+  await expect(page.locator('#projects-stage')).toHaveValue('active');
+  await expect(page.locator('.project-title')).toHaveText('Atlas');
+
+  // Populate the isolated Rust store through the authenticated project API.
+  const origin = new URL(page.url()).origin;
+  const session = await page.request.post('/api/v1/auth/login',{headers:{origin},data:{password:value}});
+  expect(session.ok()).toBe(true);
+  const headers = {origin,'X-CSRF-Token':(await session.json()).csrf_token};
+  for (let i=10;i<22;i++) {
+    const result = await page.request.post('/api/v1/projects',{headers,data:{name:'Map '+i,slug:'map-'+i}});
+    expect(result.status()).toBe(201);
+  }
+  await page.reload();
+  await page.locator('#projects-sort').selectOption('name');
+  await expect(page.locator('.project-card')).toHaveCount(12);
+  await page.locator('#project-results .center button').last().click();
+  await expect(page.locator('.project-title')).toHaveText('Map 21');
+  await page.locator('#projects-q').fill('Map 1');
+  await expect(page.locator('.project-card')).toHaveCount(10);
+  await page.locator('#projects-q').clear();
+  await expect(page.locator('.project-title').first()).toHaveText('Atlas');
 });
