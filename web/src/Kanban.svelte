@@ -10,6 +10,8 @@
   export let tasks: RoadmapTask[];
   export let taskState: 'loading' | 'ready' | 'error';
   export let locale: 'en' | 'id';
+  export let startTask: () => void;
+  export let creating: boolean;
   export let navigate: (key:string) => void;
 
   // OpenDesign groups blocked work with planned tasks, not failed runs.
@@ -123,7 +125,7 @@
   <div class="board-page">
     <div class="page-heading od-row between wrap g16">
       <h1 tabindex="-1">Kanban</h1>
-      <div class="od-cluster g12"><button type="button" class="btn primary" disabled><Icon name="plus" /><span>{add}</span></button></div>
+      <div class="od-cluster g12"><button type="button" class="btn primary" data-action="newTask" disabled={!ready} on:click={startTask}><Icon name="plus" /><span>{add}</span></button></div>
     </div>
     <div class="od-cluster board-meta">
       <button type="button" class="project-link" on:click={() => document.querySelector<HTMLButtonElement>('.project-picker')?.click()}>
@@ -224,7 +226,7 @@
                 {/each}
                 {@render pager(lane.tone,page,Math.ceil(items.length/12))}
                 {#if lane.tone === 'planned' && project.status === 'active'}
-                  <button type="button" class="btn quiet full" disabled><Icon name="plus" /><span>{add}</span></button>
+                  <button type="button" class="btn quiet full" data-action="newTask" disabled={!ready} on:click={startTask}><Icon name="plus" /><span>{add}</span></button>
                 {/if}
               </section>
             {/if}
@@ -244,6 +246,7 @@
     <select id={'field-'+key} name={key} disabled><option value="">{en ? 'Any' : 'Semua'}</option></select>
   </div>
 {/snippet}
+{#if !creating}
 <dialog bind:this={dialog} class:drawer={!!detail} class:task-detail={!!detail} class:expanded
   aria-labelledby="board-dialog-title" on:keydown={e => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); e.stopPropagation(); }
@@ -351,3 +354,4 @@
     {/if}
   </div>
 </dialog>
+{/if}

@@ -100,6 +100,12 @@ export async function listWiki(projectId: string): Promise<WikiItem[]> { return 
 export type Milestone = components['schemas']['Milestone'];
 export type RoadmapTask = components['schemas']['RoadmapTask'];
 export type TaskDependency = components['schemas']['TaskDependency'];
+export function createRoadmapTask(projectId: string, input: components['schemas']['TaskInput']) {
+  return request<RoadmapTask>(`/api/v1/projects/${encodeURIComponent(projectId)}/tasks`, {
+    method: 'POST', body: JSON.stringify(input)
+  });
+}
+
 export async function listRoadmapTasks(projectId: string, lane?: string): Promise<RoadmapTask[]> {
   const suffix = lane ? `?lane=${encodeURIComponent(lane)}` : '';
   return request<RoadmapTask[]>(`/api/v1/projects/${encodeURIComponent(projectId)}/tasks${suffix}`);

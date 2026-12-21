@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { AuthApiError, changePassword, createProject, getAuthStatus, getPrd, listAgentAdapters, listPrdVersions, listProjects, listWiki, listRoadmapTasks, getScmConnection, listPrototypePages, login, logout, setup, type AgentRegistry, type Project, type PrdDocument, type PrdVersion, type WikiItem, type RoadmapTask, type ScmConnection, type PrototypePage } from './lib/api/auth';
+  import { AuthApiError, changePassword, createProject, createRoadmapTask, getAuthStatus, getPrd, listAgentAdapters, listPrdVersions, listProjects, listWiki, listRoadmapTasks, getScmConnection, listPrototypePages, login, logout, setup, type AgentRegistry, type Project, type PrdDocument, type PrdVersion, type WikiItem, type RoadmapTask, type ScmConnection, type PrototypePage } from './lib/api/auth';
 
   type View = 'loading' | 'setup' | 'login' | 'workspace';
   let view: View = 'loading';
@@ -87,6 +87,46 @@
     navigate('projects');
   }
   $: if (activeRoute !== 'Projects') projectStage = '';
+
+  import TaskDrawer from './TaskDrawer.svelte';
+  let taskDraft: {projectId:string; title:string; description:string; criteria:string; level:string} | undefined;
+  let taskError = '';
+  let boardVersion = 0;
+  function startTask() {
+    if (!selectedProject || busy || taskState !== 'ready') return;
+    taskError = '';
+    taskDraft = {projectId:selectedProject.id,title:'',description:'',criteria:'',level:'medium'};
+  }
+
+  async function saveTask() {
+    const input = taskDraft;
+    if (!input || busy || input.projectId !== selectedProject?.id || taskState !== 'ready') return;
+    const revision = documentRevision;
+    busy = true;
+    taskError = '';
+    try {
+      const created = await createRoadmapTask(input.projectId, {
+        title:input.title.trim(), description:input.description.trim(), priority:input.level,
+        acceptance:input.criteria.split('\n').map(line => line.trim()).filter(Boolean)
+      });
+      if (revision !== documentRevision || taskDraft !== input) return;
+      roadmapTasks = [created,...roadmapTasks];
+      taskDraft = undefined;
+      boardVersion++;
+    } catch (cause) {
+      if (revision !== documentRevision || taskDraft !== input) return;
+      if (cause instanceof AuthApiError && ['CSRF_FAILURE','UNAUTHENTICATED'].includes(cause.problem?.code ?? '')) {
+        clearProject();
+        projects = [];
+        view = 'login';
+        error = locale === 'en' ? 'Sign in again to submit your task.' : 'Login kembali untuk mengirim tugas.';
+      } else {
+        taskError = locale === 'en' ? 'Save not confirmed. Check the board before retrying.' : 'Penyimpanan belum terkonfirmasi. Periksa papan sebelum mencoba lagi.';
+      }
+    } finally { busy = false; }
+  }
+
+  $: if (view === 'workspace' && taskDraft && (activeRoute !== 'Kanban' || selectedProject?.id !== taskDraft.projectId)) taskDraft = undefined;
 
   let draft: Draft | undefined;
   function startProject() {
@@ -217,6 +257,7 @@
   }
 
   async function signOut(): Promise<void> {
+    taskDraft = undefined;
     error = '';
     busy = true;
     try { await logout(); view = 'login'; notice = 'Anda telah logout.'; }
@@ -288,8 +329,13 @@
     {:else if activeRoute === 'PRD Studio'}<section class="module-grid"><article class="surface"><p class="eyebrow">PRD Studio</p><h2>{prd?.title ?? 'Product requirements'}</h2><p class="muted">{prd?.status ?? (prdProblem || 'Select a project to load its local PRD.')}</p></article><article class="surface"><h3>Versions</h3>{#if prdVersions.length}<ul>{#each prdVersions as version (version.version_no)}<li>v{version.version_no} · {version.created_at}</li>{/each}</ul>{:else}<p class="muted">No verified versions yet.</p>{/if}</article></section>
     {:else if activeRoute === 'Wiki Codebase'}<section class="surface"><p class="eyebrow">Knowledge</p><h2>Wiki Codebase</h2>{#if wiki.length}<div class="stack-list">{#each wiki as item (item.id)}<article><h3>{item.title}</h3><p class="muted">{item.slug}</p></article>{/each}</div>{:else}<p class="muted">No wiki entries for the selected project.</p>{/if}</section>
     {:else if activeRoute === 'Kanban'}
-      {#key selectedProject?.id}
-        <Kanban {theme} {toggleTheme} {toggleLocale} project={selectedProject} tasks={roadmapTasks} {taskState} {locale} {navigate} />
+      {#if taskDraft && selectedProject && taskDraft.projectId === selectedProject.id}
+        <TaskDrawer {theme} {toggleTheme} {toggleLocale} {locale} {busy} {taskState}
+          project={selectedProject} tasks={roadmapTasks} draft={taskDraft} error={taskError}
+          cancel={() => taskDraft = undefined} submit={saveTask} />
+      {/if}
+      {#key selectedProject?.id + ':' + boardVersion}
+        <Kanban {startTask} creating={!!taskDraft} {theme} {toggleTheme} {toggleLocale} project={selectedProject} tasks={roadmapTasks} {taskState} {locale} {navigate} />
       {/key}
     {:else if activeRoute === 'Roadmap'}<section class="surface"><p class="eyebrow">Planning</p><h2>Roadmap</h2>{#if roadmapTasks.length}<div class="stack-list">{#each roadmapTasks as task (task.id)}<article><strong>{task.title}</strong><span class="muted">{task.status}</span></article>{/each}</div>{:else}<p class="muted">No roadmap tasks available.</p>{/if}</section>
     {:else if activeRoute === 'Prototype Studio'}<section class="surface"><p class="eyebrow">Prototype Studio</p><h2>Prototype pages</h2>{#if prototypePages.length}<div class="project-grid">{#each prototypePages as page (page.id)}<article class="project-card"><strong>{page.title}</strong><span>{page.slug}</span></article>{/each}</div>{:else}<p class="muted">No prototype pages for the selected project.</p>{/if}</section>
