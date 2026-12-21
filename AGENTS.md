@@ -89,3 +89,9 @@ The complete `docs/design-reference/Crewbit-Design-Source/` directory is the bin
 
 ### Absolute OpenDesign source resolution
 When working in a worktree, resolve the authoritative source exclusively from `/Users/muhammadabid/Project/Crewbit/sc/docs/design-reference/Crewbit-Design-Source`; ignored design directories may be absent from worktrees. Do not infer source availability from the worktree.
+
+## Development branch UAT policy
+- `issue/*` branches are for scoped implementation and automated testing; `development` is the canonical integration, owner review, manual testing and UAT branch; `main` is production.
+- Routine owner testing must work from a clean checkout with `git pull --ff-only origin development` followed by `make dev`; no issue worktree or branch switch is required.
+- An implementation slice may merge into `development` before full feature acceptance when current-head required CI, security, authentication, persistence and regression checks pass, remaining acceptance is explicitly documented, and the owner authorizes integration testing. Integration merge is not task completion.
+- Keep incomplete issues In Progress; sequential post-merge slices for the same issue use a fresh dedicated issue branch and one active PR. Mark Done only after full acceptance, applicable checks and owner verification. Never promote `development` to `main` before release gates pass.

@@ -176,3 +176,13 @@ The `policy` check validates task PRs against `development`. A release PR to `ma
 
 ## UI design-conformance gate
 For UI-related work, run the Rust-hosted production SPA and record browser evidence against the approved OpenDesign v1.3 screens. Verify affected routes, real API integration, responsive viewports, Dark/Light themes, EN/ID localization, keyboard/accessibility behavior, console/network errors, and loading/empty/error/unavailable states. Compilation, unit tests, or CI alone do not establish visual conformance; unsupported or unverified acceptance criteria must be reported as such.
+
+## Development integration and UAT gate
+The branch roles are fixed: `issue/*` is implementation plus automated testing, `development` is integration/manual testing/UAT and owner review, and `main` is stable production. The owner’s routine UAT command is:
+
+```sh
+git pull --ff-only origin development
+make dev
+```
+
+No issue worktree, Vite server, or branch switch is required for routine testing. A safe implementation slice may be merged to `development` before complete feature acceptance only when all required checks pass on the exact head SHA, security/authentication/persistence and existing functionality are preserved, outstanding acceptance criteria are written in the PR/issue, and the owner authorizes integration testing. Such a merge is an integration checkpoint, not completion: the issue remains In Progress and later slices use a new dedicated branch with only one active PR. `Done` requires full acceptance, applicable tests, CI and owner verification. Production promotion from `development` to `main` remains owner-controlled and requires all visual, functional, security, accessibility, performance and release gates.
