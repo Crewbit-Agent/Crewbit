@@ -1,3 +1,20 @@
+@import './opendesign/system.css';
+@import './opendesign/components.css';
+@import './opendesign/shell.css';
+@import './opendesign/overview.css';
+@import './opendesign/work.css';
+@import './opendesign/board.css';
+@import './opendesign/studio.css';
+@import './opendesign/prototype.css';
+@import './opendesign/prototype-editor.css';
+@import './opendesign/roadmap.css';
+@import './opendesign/source.css';
+@import './opendesign/library.css';
+@import './opendesign/knowledge.css';
+@import './opendesign/automation.css';
+@import './opendesign/monitoring.css';
+@import './opendesign/workspace-system.css';
+@import './opendesign/auth.css';
 @import './opendesign-system.css';
 @import './opendesign-components.css';
 :root { font-family: Inter, ui-sans-serif, system-ui, sans-serif; color: #e7f0ea; background: #101813; line-height: 1.5; }
