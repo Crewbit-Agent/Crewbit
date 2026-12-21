@@ -118,3 +118,5 @@ __pycache__/
 *.cdx.json
 
 /.crewbit-local/
+
+web/dist/.crewbit-build.sha256
