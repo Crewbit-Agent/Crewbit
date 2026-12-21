@@ -144,3 +144,7 @@ Migration `0006_scm_workflow.sql` adds verified SCM connection metadata, explici
 ## T10 prototype persistence
 
 Migration `0007_prototypes.sql` adds stable project-scoped prototype pages, mutable drafts with revisions, and immutable digest-backed snapshots.
+
+### 0008 — PRD schema metadata
+
+SQLx runs the idempotent metadata table creation transactionally. No historical rows or hashes are rewritten. Absence of metadata denotes schema 1. New immutable versions, schema-2 metadata (source legacy ID and retained JSON) and current draft pointer commit together. The new content digest covers the schema-2 domain, canonical sections JSON and preserved JSON. Approval updates the exact snapshot and document atomically. Back up before upgrades; retain the side table on rollback and do not allow a legacy writer to modify schema-2 documents.

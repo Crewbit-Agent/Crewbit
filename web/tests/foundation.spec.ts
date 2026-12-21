@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import {execFileSync} from 'node:child_process';
 import AxeBuilder from '@axe-core/playwright';
 
 test('real Rust process exposes minimal health and typed negative responses', async ({ request }) => {
@@ -323,4 +324,93 @@ test('owner setup, session persistence and sign-in on mobile', async ({ page }) 
   await page.locator('.menu-item').filter({hasText:'Map 10'}).click();
   await expect(page.locator('.project-link')).toHaveText('Map 10');
   await expect(page.locator('#board-results .empty')).toBeVisible();
+  const projectId = new URL(page.url()).hash.split('/')[2];
+  const prdUrl = '/api/v1/projects/'+projectId+'/prd';
+  await page.evaluate(id => {location.hash = '#/p/'+id+'/prd';},projectId);
+  const createPrd = page.locator('[data-action=generatePRD]');
+  await createPrd.click();
+  await page.locator('#field-goal').fill('Local brief');
+  await modal.locator('.dialog-foot .primary').click();
+  await page.locator('#auth-login-password').fill(value);
+  await page.locator('[data-auth-submit]').click();
+  const source = page.locator('#md-source');
+  await expect(source).toHaveValue('Local brief');
+  await page.locator('[data-action=saveDraft]').click();
+  const approve = page.locator('[data-action=approveVersion]');
+  await approve.click();
+  await modal.locator('.dialog-foot .primary').click();
+  await expect(page.locator('#work .form-error:visible')).toBeVisible();
+  const tree = page.locator('.doc-tree .menu-item');
+  await expect(tree).toHaveCount(11);
+  for (let i=0;i<11;i++) {
+    await tree.nth(i).click();
+    await source.fill('## Item '+i+'\n**Safe** <img src=x onerror=alert(1)>');
+  }
+  await page.evaluate(id => {location.hash = '#/p/'+id+'/kanban';},projectId);
+  await expect(page.locator('.board-page')).toBeVisible();
+  await page.evaluate(id => {location.hash = '#/p/'+id+'/prd';},projectId);
+  await tree.last().click();
+  await expect(source).toHaveValue(/Item 10/);
+  await page.locator('[data-action=docMode][data-value=split]').click();
+  await expect(page.locator('#md-output strong')).toHaveText('Safe');
+  await expect(page.locator('#md-output img')).toHaveCount(0);
+  await page.locator('[data-action=saveDraft]').click();
+  await approve.click();
+  await modal.locator('.dialog-foot .primary').click();
+  await expect(source).toHaveCount(0);
+  await expect(page.locator('#md-output h3')).toHaveText('Item 0');
+  await page.locator('[data-action=studioTab][data-value=versions]').first().click();
+  await expect(page.locator('.version-row')).toHaveCount(2);
+  await page.locator('.version-row').last().locator('button').click();
+  await expect(page.locator('#md-output')).toHaveText('Local brief');
+  await page.reload();
+  await expect(page.locator('#md-output h3')).toHaveText('Item 0');
+  const snapshots = await (await page.request.get(prdUrl+'/versions')).json();
+  expect(snapshots[0].schema_version).toBe(2);
+  expect(snapshots[0].approved_at).toBeTruthy();
+  expect(snapshots[1].approved_at).toBeNull();
+  expect(snapshots[0].sections.testing_strategy).toContain('Item 10');
+  expect((await (await page.request.get('/api/v1/projects/'+path[2]+'/prd/versions')).json())).toEqual([]);
+  expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
+  if (process.env.CREWBIT_COMPARE_SHELL === '1' || process.env.CREWBIT_COMPARE_PRD === '1') {
+    test.setTimeout(300000);
+    await (await import('./compare-shell')).compareShell(page,true,'prd');
+  }
+  // Seed an approved pre-0008 snapshot only in the isolated Playwright database.
+  const legacy = path[2]!;
+  execFileSync('python3',['-c',`
+import os,sys,sqlite3,hashlib,json
+from pathlib import Path
+d=Path(Path(os.environ['CREWBIT_E2E_HINT']).read_text()).resolve()
+assert d.name.startswith('crewbit-e2e-')
+db=sqlite3.connect((d/'crewbit.sqlite').as_uri()+'?mode=rw',uri=True)
+with db:
+    doc,=db.execute("SELECT id FROM prd_documents WHERE project_id=? AND current_version_id IS NULL",(sys.argv[1],)).fetchone()
+    raw=json.dumps(dict(problem='Legacy map',users='Pilots',security='Offline'),sort_keys=True,separators=(',',':'))
+    db.execute("INSERT INTO prd_versions(id,document_id,version_no,sections_json,digest,source,approved_at,created_at) VALUES('old-prd',?,1,?,?,'manual',4,3)",(doc,raw,hashlib.sha256(raw.encode()).hexdigest()))
+    db.execute("UPDATE prd_documents SET current_version_id='old-prd',status='approved' WHERE id=?",(doc,))
+`,legacy]);
+  await page.evaluate(id => {location.hash = '#/p/'+id+'/prd';},legacy);
+  const convert = page.locator('[data-action=convertPrd]');
+  await convert.click();
+  await page.keyboard.press('Escape');
+  const legacyUrl = '/api/v1/projects/'+legacy+'/prd';
+  const before = await (await page.request.get(legacyUrl+'/versions')).json();
+  expect(before).toHaveLength(1);
+  expect(before[0].schema_version).toBe(1);
+  await convert.click();
+  await modal.locator('.dialog-foot .primary').click();
+  await page.locator('#auth-login-password').fill(value);
+  await page.locator('[data-auth-submit]').click();
+  await convert.click();
+  await modal.locator('.dialog-foot .primary').click();
+  await expect(source).toHaveValue('Legacy map');
+  await expect(page.locator('#work details')).toContainText('Pilots');
+  const after = await (await page.request.get(legacyUrl+'/versions')).json();
+  expect(after).toHaveLength(2);
+  expect(after[1]).toEqual(before[0]);
+  expect(after[0].approved_at).toBeNull();
+  expect(after[0].digest).not.toBe(before[0].digest);
+  expect(after[0].sections.security_requirements).toBe('Offline');
+  expect(after[0].preserved).toEqual({users:'Pilots'});
 });

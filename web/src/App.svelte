@@ -33,6 +33,17 @@
   import { newDraft, type Draft } from './projects';
   import Overview from './Overview.svelte';
   import Shell from './Shell.svelte';
+  import PrdStudio from './PrdStudio.svelte';
+  const prdDrafts = new Map<string,{base:string;fields:Record<string,string>}>();
+  let pendingPrd: {project:string; base:string; fields:Record<string,string>} | undefined;
+  function resumePrd(project:string,base:string,fields?:Record<string,string>) {
+    if (selectedProject?.id !== project || activeRoute !== 'PRD Studio') return;
+    pendingPrd = fields ? {project,base,fields} : undefined;
+    clearProject();
+    projects = [];
+    view = 'login';
+    error = locale === 'en' ? 'Sign in again and review the draft before submitting.' : 'Login kembali dan tinjau draf sebelum mengirim.';
+  }
   import Icon from './Icon.svelte';
   import { groups } from './navigation';
 
@@ -247,13 +258,15 @@
     selectedProject = project;
     localStorage.setItem('crewbit.selectedProject', project.id);
     const results = await Promise.allSettled([
-      getPrd(project.id), listPrdVersions(project.id), listWiki(project.id),
+      getPrd(project.id).then(async doc => ({doc,versions:await listPrdVersions(project.id)})), listWiki(project.id),
       listRoadmapTasks(project.id), getScmConnection(project.id), listPrototypePages(project.id)
     ]);
     if (revision !== documentRevision) return;
-    const [doc, versions, entries, tasks, scm, pages] = results;
-    if (doc.status === 'fulfilled') prd = doc.value;
-    if (versions.status === 'fulfilled') prdVersions = versions.value;
+    const [doc, entries, tasks, scm, pages] = results;
+    if (doc.status === 'fulfilled') {
+      prd = doc.value.doc;
+      prdVersions = doc.value.versions;
+    }
     if (entries.status === 'fulfilled') wiki = entries.value;
     taskState = tasks.status === 'fulfilled' ? 'ready' : 'error';
     if (tasks.status === 'fulfilled') roadmapTasks = tasks.value;
@@ -263,6 +276,8 @@
   }
 
   async function signOut(): Promise<void> {
+    prdDrafts.clear();
+    pendingPrd = undefined;
     taskDraft = undefined;
     error = '';
     busy = true;
@@ -293,7 +308,7 @@
       cancel={() => { draft = undefined; error = ''; }} />
   {/if}
   <main id="work" class="frame" tabindex="-1">
-    {#if activeRoute !== 'Overview' && activeRoute !== 'Projects' && activeRoute !== 'Kanban'}
+    {#if activeRoute !== 'Overview' && activeRoute !== 'Projects' && activeRoute !== 'Kanban' && activeRoute !== 'PRD Studio'}
       <div class="page-heading od-row between wrap g16">
         <h1 tabindex="-1">{label(activeRoute)}</h1>
         <div class="od-cluster g12">
@@ -332,7 +347,20 @@
       {:else}
         <Overview {browseStage} {startProject} {projects} project={selectedProject} {locale} {navigate} {switchProject} {scmConnection} />
       {/if}
-    {:else if activeRoute === 'PRD Studio'}<section class="module-grid"><article class="surface"><p class="eyebrow">PRD Studio</p><h2>{prd?.title ?? 'Product requirements'}</h2><p class="muted">{prd?.status ?? (prdProblem || 'Select a project to load its local PRD.')}</p></article><article class="surface"><h3>Versions</h3>{#if prdVersions.length}<ul>{#each prdVersions as version (version.version_no)}<li>v{version.version_no} · {version.created_at}</li>{/each}</ul>{:else}<p class="muted">No verified versions yet.</p>{/if}</article></section>
+    {:else if activeRoute === 'PRD Studio'}
+      {#if !selectedProject}
+        <div class="panel studio-placeholder"><div class="empty"><h3>{locale === 'en' ? 'Select a project' : 'Pilih proyek'}</h3><button class="btn primary" on:click={() => navigate('projects')}>{locale === 'en' ? 'Projects' : 'Proyek'}</button></div></div>
+      {:else if !prd}
+        <p role="status">{prdProblem || (locale === 'en' ? 'Loading…' : 'Memuat…')}</p>
+      {:else}
+        {#key prd.id}
+          <PrdStudio drafts={prdDrafts} project={selectedProject} {locale} {navigate} {resumePrd} pending={pendingPrd} consume={() => pendingPrd = undefined}
+            versions={prdVersions} tasks={taskState === 'ready' ? roadmapTasks.length : undefined}
+            saved={version => {
+              if (prd?.id === version.document_id) prdVersions = [version,...prdVersions.filter(v => v.id !== version.id)];
+            }} />
+        {/key}
+      {/if}
     {:else if activeRoute === 'Wiki Codebase'}<section class="surface"><p class="eyebrow">Knowledge</p><h2>Wiki Codebase</h2>{#if wiki.length}<div class="stack-list">{#each wiki as item (item.id)}<article><h3>{item.title}</h3><p class="muted">{item.slug}</p></article>{/each}</div>{:else}<p class="muted">No wiki entries for the selected project.</p>{/if}</section>
     {:else if activeRoute === 'Kanban'}
       {#if taskDraft && selectedProject && taskDraft.projectId === selectedProject.id}

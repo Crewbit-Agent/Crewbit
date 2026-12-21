@@ -1045,6 +1045,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/prd/convert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Convert the current legacy snapshot to a new unapproved OpenDesign draft */
+        post: operations["convertPrdVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1159,10 +1176,19 @@ export interface components {
             source: string;
             approved_at?: number | null;
             created_at: number;
+            /** @enum {integer} */
+            schema_version: 1 | 2;
+            legacy_id: string | null;
+            preserved: {
+                [key: string]: string;
+            };
         };
         PrdVersionRequest: {
-            sections: Record<string, never>;
+            sections: {
+                [key: string]: string;
+            };
             source?: string;
+            base_version_id?: string;
         };
         PrdApproveRequest: {
             version_id: string;
@@ -1339,6 +1365,10 @@ export interface components {
                 branch: string;
                 time: number;
             }[];
+        };
+        PrdConvertRequest: {
+            base_version_id: string;
+            confirmed: boolean;
         };
     };
     responses: {
@@ -1907,6 +1937,36 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["KnowledgeVersion"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    convertPrdVersion: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Synchronizer token issued at login/setup */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PrdConvertRequest"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrdVersion"];
                 };
             };
             default: components["responses"]["Problem"];

@@ -8,7 +8,7 @@ const source = '/Users/muhammadabid/Project/Crewbit/sc/docs/design-reference/Cre
 async function geometry(page: Page, populated:boolean,route:string) {
   return page.evaluate(async ({populated,route}) => {
     await document.fonts.ready;
-    return ['#shell','.top-line','.brand','.project-picker','.primary-nav','.tools','.under-line','.context-tabs','.page-heading',...(document.querySelector('dialog[open] #field-title') ? ['dialog[open]','#field-title','#field-description','#field-criteria','#field-level','#dep-list','.drawer .dialog-foot'] :
+    return ['#shell','.top-line','.brand','.project-picker','.primary-nav','.tools','.under-line','.context-tabs',route === 'prd' ? '.studio-head' : '.page-heading',...(route === 'prd' ? ['.studio-bar','.document-layout','.doc-tree','.document-main','.doc-toolbar','.doc-inner','#md-output','.doc-bottom','.doc-meta'] :document.querySelector('dialog[open] #field-title') ? ['dialog[open]','#field-title','#field-description','#field-criteria','#field-level','#dep-list','.drawer .dialog-foot'] :
       document.querySelector('dialog[open].task-detail') ? ['dialog[open]','.task-summary','.task-detail .context-tabs','.detail-panel',document.querySelector('.detail-panel .timeline:not(:empty)') ? '.detail-panel .timeline:not(:empty)' : document.querySelector('.detail-panel .gate') ? '.detail-panel .gate' : document.querySelector('.detail-panel .empty') ? '.detail-panel .empty' : '.criteria'] :
       document.querySelector('dialog[open] #field-level') ? ['dialog[open]','#field-level','#field-sort','dialog[open] .dialog-foot'] :
       route === 'kanban' ? ['.board-page','.board-meta','.toolbar','#board-q','.board-grid','.lane','.task-card'] : route === 'wizard' ? ['dialog[open]','dialog[open] .dialog-head','dialog[open] .dialog-body',...(document.querySelector('#field-name') ? ['#field-name','#field-goal','#field-output'] :
@@ -29,8 +29,11 @@ export async function compareShell(app: Page,populated=false,route='overview') {
   await reference.goto(pathToFileURL(source).href+'?preview=1#/'+(route === 'wizard' ? 'projects' : route));
   await reference.locator('#shell .brand').waitFor({timeout:5000});
   const results = [];
-  for (const width of [390,1440]) {
-    for (const page of [app,reference]) await page.setViewportSize({width,height:900});
+  const sizes = route === 'prd'
+    ? [[1920,1080],[1440,900],[1280,720],[1024,768],[768,1024],[390,844],[360,800]] as const
+    : [[390,900],[1440,900]] as const;
+  for (const [width,height] of sizes) {
+    for (const page of [app,reference]) await page.setViewportSize({width,height});
     for (const theme of ['light','dark']) for (const lang of ['en','id']) {
       await reference.evaluate(({theme,lang,populated,route}) => {
         const cb = Reflect.get(window,'CB');
@@ -48,6 +51,18 @@ export async function compareShell(app: Page,populated=false,route='overview') {
             level:i === 1 ? 'critical' : 'high',description:'Route <b>draft</b>',checks:['Local check'],events:[],met:0,deps:[],revisions:[],tries:0,cost:0
           }));
         }
+        if (route === 'prd') {
+          const p = cb.db.projects[0];
+          p.name = 'Map 10';
+          p.studio = null;
+          cb.S.pid = p.id;
+          cb.S.route = 'prd';
+          const doc = cb.studio(p).prd;
+          doc.version = doc.approved = '2';
+          doc.content = Array.from({length:11},(_,i) => '## Item '+i+'\n**Safe** <img src=x onerror=alert(1)>');
+          cb.ui(p).prd.tab = 'documents';
+          cb.ui(p).prd.section = 0;
+        }
         cb.pref.theme = theme;
         cb.pref.lang = lang;
         document.documentElement.dataset.theme = theme;
@@ -59,7 +74,7 @@ export async function compareShell(app: Page,populated=false,route='overview') {
         localStorage.setItem('crewbit.locale',lang);
       },{theme,lang});
       await app.reload();
-      await app.locator(route === 'kanban' ? '.task-card:first-of-type' : route !== 'overview' ? '.project-card' : populated ? '#work .attention .empty' : '#work .empty').first().waitFor();
+      await app.locator(route === 'prd' ? '#md-output' : route === 'kanban' ? '.task-card:first-of-type' : route !== 'overview' ? '.project-card' : populated ? '#work .attention .empty' : '#work .empty').first().waitFor();
       if (route === 'wizard') {
         for (const page of [app,reference]) {
           await page.locator('.page-heading [data-action="createProject"]').click({timeout:3000});
@@ -97,7 +112,7 @@ export async function compareShell(app: Page,populated=false,route='overview') {
             if (step === 3) await page.locator('input[value=defer]').check();
           }
         }
-        const key = (route === 'kanban' ? 'kanban-'+step+'-' : route === 'wizard' ? 'wizard-'+step+'-' : route === 'projects' ? 'projects-' : populated ? "atlas-" : "")+[width,theme,lang].join('-');
+        const key = (route === 'prd' ? 'prd-' : route === 'kanban' ? 'kanban-'+step+'-' : route === 'wizard' ? 'wizard-'+step+'-' : route === 'projects' ? 'projects-' : populated ? "atlas-" : "")+[width,theme,lang].join('-');
         const [original,actual] = await Promise.all([geometry(reference,populated,route),geometry(app,populated,route)]);
         const [a,b] = await Promise.all([reference,app].map(async (page,i) => {
           const bytes = await page.screenshot({path:directory+'/'+key+'-'+i+'.png',animations:'disabled'});
@@ -144,6 +159,6 @@ export async function compareShell(app: Page,populated=false,route='overview') {
       }
     }
   }
-  await writeFile(directory+(route === 'kanban' ? '/kanban-report.json' : route === 'wizard' ? '/wizard-report.json' : route === 'projects' ? '/projects-report.json' : populated ? '/atlas-report.json' : '/report.json'),JSON.stringify(results,null,2));
+  await writeFile(directory+(route === 'prd' ? '/prd-report.json' : route === 'kanban' ? '/kanban-report.json' : route === 'wizard' ? '/wizard-report.json' : route === 'projects' ? '/projects-report.json' : populated ? '/atlas-report.json' : '/report.json'),JSON.stringify(results,null,2));
   await reference.close();
 }

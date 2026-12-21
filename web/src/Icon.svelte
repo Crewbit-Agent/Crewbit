@@ -12,6 +12,11 @@
   {:else if name === 'git-commit-horizontal'}<circle cx="12" cy="12" r="3" /><line x1="3" x2="9" y1="12" y2="12" /><line x1="15" x2="21" y1="12" y2="12" />
   {:else if name === 'eye'}<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" /><circle cx="12" cy="12" r="3" />
   {:else if name === 'git-merge'}<circle cx="18" cy="18" r="3" /><circle cx="6" cy="6" r="3" /><path d="M6 21V9a9 9 0 0 0 9 9" />
+  {:else if name === 'code-xml'}<path d="m18 16 4-4-4-4" /><path d="m6 8-4 4 4 4" /><path d="m14.5 4-5 16" />
+  {:else if name === 'check-check'}<path d="M18 6 7 17l-5-5" /><path d="m22 10-7.5 7.5L13 16" />
+  {:else if name === 'download'}<path d="M12 15V3" /><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m7 10 5 5 5-5" />
+  {:else if name === 'wand-sparkles'}<path d="m3 18 12-12a2 2 0 1 1 3 3L6 21a2 2 0 0 1-3-3zm9-9 3 3m3 4v5m-2.5-2.5h5M6 3v5M3.5 5.5h5" />
+  {:else if name === 'panel-left'}<rect width="18" height="18" x="3" y="3" rx="2" /><path d="M9 3v18" />
   {:else if name === 'info'}<circle cx="12" cy="12" r="10" /><path d="M12 16v-4" /><path d="M12 8h.01" />
   {:else if name === 'bell'}<path d="M10.268 21a2 2 0 0 0 3.464 0" /><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326" />
   {:else if name === 'book-open'}<path d="M12 5v16" /><path d="M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z" />
