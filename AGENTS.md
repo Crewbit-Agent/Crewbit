@@ -73,3 +73,6 @@ For every T00–T25 lifecycle transition, synchronize the Crewbit Development Gi
 - **Failed/blocked:** preserve the actual state, record Blocked Reason and Retry Count, and never mark incomplete work `Done`.
 
 After every Project mutation, read back the item through the GitHub API, compare every intended field, report partial synchronization failures, retry transient failures with bounded retries, and persist the verified snapshot in ignored `.internal-state/`. Before starting another task, reconcile the previous issue, PR, CI, dependency, and Project fields from current remote evidence. This rule does not authorize changing workflows, rulesets, or reopening an issue; request owner authorization for those actions.
+
+## Development runner mode
+The owner-default `make dev` workflow runs only Rust Axum and serves the compiled SPA on loopback port 8080; it never requires or manages Vite port 5173. Use `make dev-hot` explicitly for HMR. Agent worktrees must isolate runtime state and ports with `CREWBIT_RUNTIME_DIR`, `CREWBIT_BACKEND_PORT`, and `CREWBIT_FRONTEND_PORT`, and must stop managed services after testing.
