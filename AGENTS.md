@@ -64,7 +64,7 @@ PLAN → issue/branch → bounded implementation → test → inspect diff → p
 - Record trailer/linked association, default reachability, Contributors API and owner-observed sidebar separately. No guaranteed avatar listing, false evidence or dummy commits to alter counts. Real App-free attribution acceptance required for official claim; separate scoped automation and optional App tests, official account unavailable if unverified. Live test repos/credentials only with explicit owner authorization.
 
 ## Mandatory GitHub Project lifecycle synchronization (reconciliation v1)
-For every T00–T25 lifecycle transition, synchronize the Crewbit Development GitHub Project explicitly; issue closure or PR merge alone is never sufficient evidence.
+For every repository issue lifecycle transition (including T00–T25 roadmap tasks, bug fixes, corrective work, documentation, developer-experience, security, and governance issues), synchronize the Crewbit Development GitHub Project explicitly; issue closure or PR merge alone is never sufficient evidence.
 
 - **Started:** set Status `In Progress`, Execution State `Running`, Started At to the actual observed start date, and evidence-based Progress.
 - **Implementation/testing:** keep Status `In Progress`; record evidence-based Progress, actual Execution State, and the verified CI result for the exact head SHA.
