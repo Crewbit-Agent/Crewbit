@@ -10,7 +10,7 @@
   let error = '';
   let notice = '';
   let busy = false;
-  let showPassword = false;
+  import AuthView from './AuthView.svelte';
   let projects: Project[] = [];
   let projectName = '';
   let projectSlug = '';
@@ -46,7 +46,7 @@
   function toggleTheme(): void { theme = theme === 'dark' ? 'light' : 'dark'; applyPreferences(); }
   function toggleLocale(): void { locale = locale === 'en' ? 'id' : 'en'; applyPreferences(); }
   function label(name: string): string { if (locale === 'en') return name; const labels: Record<string,string> = { Overview:'Ringkasan', Projects:'Proyek', 'PRD Studio':'Studio PRD', 'Prototype Studio':'Studio Prototipe', Kanban:'Kanban', Roadmap:'Peta Jalan', 'Wiki Codebase':'Wiki Kode', Repository:'Repositori', Issues:'Isu', Branches:'Cabang', 'Pull Requests':'Pull Request', 'CI/CD':'CI/CD', Releases:'Rilis', 'Template Library':'Pustaka Template', 'Knowledge Base':'Basis Pengetahuan', 'Project History':'Riwayat Proyek', Agents:'Agen', Skills:'Keahlian', Workflows:'Alur Kerja', 'Agent Health':'Kesehatan Agen', 'Recovery Center':'Pusat Pemulihan', 'Execution Logs':'Log Eksekusi', 'Token & Cost Usage':'Penggunaan Token & Biaya', 'Resource Monitor':'Monitor Sumber Daya', Integrations:'Integrasi', Notifications:'Notifikasi', Settings:'Pengaturan' }; return labels[name] ?? name; }
-  void showPassword; void agentRegistry; void prd; void prdVersions; void wiki; void prdProblem; void roadmapTasks; void scmConnection; void prototypePages; void editorZoom; void updatePassword;
+  void agentRegistry; void prd; void prdVersions; void wiki; void prdProblem; void roadmapTasks; void scmConnection; void prototypePages; void editorZoom; void updatePassword;
 
   $: if (!projectSlugEdited && projectName) projectSlug = slugify(projectName);
 
@@ -107,7 +107,7 @@
     } catch (errorValue) {
       error = messageFor(errorValue);
       if (errorValue instanceof AuthApiError && errorValue.problem?.code === 'CONFLICT') view = 'login';
-    } finally { busy = false; }
+    } finally { password = ''; busy = false; }
   }
 
   async function addProject(): Promise<void> {
@@ -155,12 +155,12 @@
     finally { busy = false; }
   }
 </script>
-<main id="work" class:frame={view === 'workspace'} class:cb-auth-page={view !== 'workspace'}>
-  {#if view === 'workspace'}<header id="shell" class="top-line topbar"><div class="brand-group od-row"><img class="brand-logo" src="/assets/crewbit-logo-compact.png" alt="Crewbit" /></div>
+{#if view === 'workspace'}
+<main id="work" class="frame" tabindex="-1">
+  <header id="shell" class="top-line topbar"><div class="brand-group od-row"><img class="brand-logo" src="/assets/crewbit-logo-compact.png" alt="Crewbit" /></div>
     {#if view === 'workspace'}<button class="project-picker secondary" on:click={() => selectRoute('Projects')} aria-label="Project selector">{selectedProject?.name ?? (locale === 'en' ? 'All projects' : 'Semua proyek')}⌄</button><nav class="primary-nav pill-nav" aria-label="Primary navigation">{#each modules as group (group[0])}<button class:active={group[0] === activeRoute} on:click={() => selectRoute(group[1][0] ?? group[0])}>{group[0]}</button>{/each}</nav><div class="tools top-actions od-row"><button class="secondary" aria-label="Search" on:click={() => selectRoute('Overview')}>⌕</button><button class="secondary" aria-label="Notifications" on:click={() => selectRoute('Notifications')}>◌</button><button class="secondary" aria-label="Toggle theme" on:click={toggleTheme} aria-pressed={theme === 'light'}>{theme === 'dark' ? '☼' : '☾'}</button><button class="secondary" on:click={toggleLocale} aria-label="Language">{locale.toUpperCase()}</button><button class="secondary" on:click={signOut}>Logout</button></div>{/if}
-  </header>{/if}
-  {#if view === 'loading'}<section class="surface"><p aria-busy="true">Memeriksa sesi…</p></section>
-  {:else if view === 'workspace'}
+  </header>
+
     <div class="under-line context-nav od-row">{#each (modules.find((g) => g[1].includes(activeRoute))?.[1] ?? modules[0]?.[1] ?? []) as item (item)}<button class:active={item === activeRoute} on:click={() => selectRoute(item)}>{label(item)}</button>{/each}</div>
     <section class="page-heading od-row-top"><div><p class="eyebrow">{locale === 'en' ? 'Workspace' : 'Ruang Kerja'}</p><h1>{label(activeRoute)}</h1><p class="muted">{selectedProject ? `Project: ${selectedProject.name}` : 'All projects'}</p></div><button on:click={() => selectRoute('Projects')}>Create project</button></section>
     {#if notice}<p class="notice" role="status">{notice}</p>{/if}{#if error}<p class="error" role="alert">{error}</p>{/if}
@@ -172,5 +172,10 @@
     {:else if activeRoute === 'Prototype Studio'}<section class="surface"><p class="eyebrow">Prototype Studio</p><h2>Prototype pages</h2>{#if prototypePages.length}<div class="project-grid">{#each prototypePages as page (page.id)}<article class="project-card"><strong>{page.title}</strong><span>{page.slug}</span></article>{/each}</div>{:else}<p class="muted">No prototype pages for the selected project.</p>{/if}</section>
     {:else if activeRoute === 'Repository'}<section class="surface"><p class="eyebrow">Source control</p><h2>Repository</h2>{#if scmConnection}<p>{scmConnection.repository_owner}/{scmConnection.repository_name} · {scmConnection.integration_branch}</p>{:else}<p class="muted">No repository integration configured. Local-first mode remains available.</p>{/if}</section>
     {:else}<section class="surface module-shell"><p class="eyebrow">{label(activeRoute)}</p><h2>{label(activeRoute)}</h2><p class="muted">{locale === 'en' ? 'This capability is unavailable or has no verified data yet. The approved layout remains available without simulated content.' : 'Kapabilitas ini belum tersedia atau belum memiliki data terverifikasi. Tata letak tetap tersedia tanpa konten simulasi.'}</p><div class="empty-state">—</div></section>{/if}
-  {:else}<section class="surface auth-card" aria-labelledby="auth-title"><p class="eyebrow">Owner access</p><div class="auth-tools"><button class="secondary" on:click={toggleLocale}>{locale.toUpperCase()}</button><button class="secondary" on:click={toggleTheme}>{theme === 'dark' ? '☼' : '☾'}</button></div><h1 id="auth-title">{view === 'setup' ? (locale === 'en' ? 'Set up Crewbit' : 'Siapkan Crewbit') : (locale === 'en' ? 'Sign in to Crewbit' : 'Login ke Crewbit')}</h1><p class="muted">{view === 'setup' ? (locale === 'en' ? 'Create an owner passphrase to start your local workspace.' : 'Buat passphrase owner untuk memulai workspace lokal.') : (locale === 'en' ? 'Enter the workspace owner passphrase to continue.' : 'Masukkan passphrase owner Anda.')}</p>{#if notice}<p class="notice" role="status">{notice}</p>{/if}{#if error}<p class="error" role="alert">{error}</p>{/if}<form on:submit|preventDefault={() => submitAuth(view === 'setup' ? 'setup' : 'login')}><label for="password">{locale === 'en' ? 'Password' : 'Passphrase'}</label><input id="password" type="password" aria-label="Passphrase" minlength={view === 'setup' ? 15 : undefined} bind:value={password} required /><button type="submit" disabled={busy}>{busy ? (locale === 'en' ? 'Processing…' : 'Memproses…') : view === 'setup' ? (locale === 'en' ? 'Start setup' : 'Mulai setup') : (locale === 'en' ? 'Sign in' : 'Login')}</button></form></section>{/if}
 </main>
+{:else if view === 'loading'}
+  <main id="auth-view" class="cb-auth-page" aria-busy="true">Memeriksa sesi…</main>
+{:else}
+  <AuthView kind={view} {locale} {theme} {toggleLocale} {toggleTheme} {busy} {notice} {error}
+    submit={(value) => { password = value; return submitAuth(view === 'setup' ? 'setup' : 'login'); }} />
+{/if}

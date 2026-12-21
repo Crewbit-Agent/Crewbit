@@ -33,15 +33,42 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       }
     });
     await page.goto('/');
-    await expect(page.getByRole('heading', { name: 'Crewbit' })).toBeVisible();
-    await expect(page.getByRole('textbox', { name: 'Passphrase' })).toBeVisible();
-    await expect(page.getByRole('button', { name: /setup|login/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Set a new password' })).toBeVisible();
+    await expect(page.getByLabel('New password', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Save password' })).toBeVisible();
     await expect(page.locator('main')).toHaveCount(1);
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.goto('/projects/client-route');
-    await expect(page.getByRole('heading', { name: 'Crewbit' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Set a new password' })).toBeVisible();
     expect(external).toEqual([]);
     expect(failures).toEqual([]);
   });
 }
+
+test('owner setup, session persistence and sign-in on mobile', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  const value = crypto.randomUUID();
+  await page.getByRole('button', { name: 'Light', exact: true }).click();
+  await page.getByRole('button', { name: 'ID', exact: true }).click();
+  await expect(page.locator('#auth-heading')).toHaveText('Atur password baru');
+  await page.getByRole('button', { name: 'EN', exact: true }).click();
+  await page.locator('#auth-setup-next').fill(value);
+  const confirm = page.locator('#auth-setup-confirm');
+  await confirm.fill(crypto.randomUUID());
+  await page.locator('[data-auth-submit]').click();
+  await expect(confirm).toHaveAttribute('aria-invalid', 'true');
+  await confirm.fill(value);
+  await page.locator('[data-auth-submit]').click();
+  await expect(page.locator('#shell')).toBeVisible();
+  await page.reload();
+  await expect(page.locator('#shell')).toBeVisible();
+  await page.getByRole('button', { name: 'Logout' }).click();
+  await expect(page.locator('#auth-heading')).toHaveText('Sign in to Crewbit');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.locator('#auth-login-password').fill(value);
+  await page.locator('[data-auth-submit]').click();
+  await expect(page.locator('#shell')).toBeVisible();
+});
