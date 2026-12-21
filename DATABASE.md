@@ -148,3 +148,12 @@ Migration `0007_prototypes.sql` adds stable project-scoped prototype pages, muta
 ### 0008 — PRD schema metadata
 
 SQLx runs the idempotent metadata table creation transactionally. No historical rows or hashes are rewritten. Absence of metadata denotes schema 1. New immutable versions, schema-2 metadata (source legacy ID and retained JSON) and current draft pointer commit together. The new content digest covers the schema-2 domain, canonical sections JSON and preserved JSON. Approval updates the exact snapshot and document atomically. Back up before upgrades; retain the side table on rollback and do not allow a legacy writer to modify schema-2 documents.
+
+### 0009 — Roadmap publication
+
+Existing milestone IDs and task links remain canonical. Optional roadmap_details
+adds scheduling, owner label, predecessor, requirement and acceptance fields.
+roadmap_publications stores immutable per-project snapshots (including task
+IDs) linked to approved PRD versions. Single-writer transactions validate the
+current plan before editing. Back up first; retain both tables and stop legacy
+writers on rollback. Existing milestones require details before publication.

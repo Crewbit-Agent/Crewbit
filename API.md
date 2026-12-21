@@ -164,3 +164,15 @@ T19 logs are append-only with secret redaction and level filtering; usage metric
 Read `schema_version` on each snapshot. Version 1 is historical and read-only in the editor. New writes use schema 2: overview, requirements, core_features, user_flow, architecture, database_schema, tech_stack, acceptance_criteria, security_requirements, performance_budget, testing_strategy. Missing draft sections become empty strings. Approval requires all eleven nonblank, exact current version ID and a new owner action. Send `base_version_id` when updating a draft. Stale versions conflict.
 
 Only an authenticated CSRF-protected `POST /api/v1/projects/{project_id}/prd/convert` with `{"base_version_id":"<current legacy id>","confirmed":true}` converts a legacy head. Maps problem → overview, requirements → requirements, flows → user_flow, security → security_requirements. Other fields remain verbatim in `preserved` and follow subsequent drafts. No ordinal mapping. Returns 201 with an unapproved draft and `legacy_id`. A repeat against the stale head conflicts; no second conversion. Old approvals are never transferred.
+
+### Roadmap revisions
+
+GET /api/v1/projects/{project_id}/roadmap returns current phases, latest
+approved PRD ID, newest-first publications, draft flag and opaque token.
+PATCH the same resource with that token and action edit (phase, empty id for
+creation, tasks replaces the milestone assignment set), move (id and up),
+or publish (snapshot the reviewed plan). Requires owner, CSRF and an approved
+PRD. A stale plan or changed approval returns conflict. Dates are both blank
+or ordered ISO dates in 2020–2045. Predecessors must be in-project and acyclic.
+Owner labels do not dispatch work. Assignment updates are immediate; lane
+membership is not verified progress.
