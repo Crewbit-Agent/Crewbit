@@ -116,6 +116,9 @@ Authenticated owner routes are project-scoped and require the existing CSRF head
 
 - `GET/POST /api/v1/projects/{project_id}/roadmap/milestones`
 - `GET/POST /api/v1/projects/{project_id}/tasks` (optional `lane` filter)
+- `GET /api/v1/projects/{project_id}/tasks/{task_id}/history` lists task revisions and recorded PR heads, newest first. Local edits record an applied revision in the same transaction. PR state alone is not proof of checks.
+- Task creation accepts optional `dependencies` (up to 256 same-project task IDs); task and edges commit atomically.
+- `PUT /api/v1/projects/{project_id}/tasks/{task_id}` replaces local unlinked planned/backlog draft fields using `row_version`; conflict on stale or ineligible draft. Dependencies are preserved.
 - `GET/POST /api/v1/projects/{project_id}/tasks/{task_id}/dependencies`
 
 Dependency insertion rejects self-edges and transitive cycles. Provisioning retries use the durable `provision_operations.operation_key` ledger so an issue/branch retry is idempotent.

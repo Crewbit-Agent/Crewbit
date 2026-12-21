@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { AuthApiError, changePassword, createProject, createRoadmapTask, getAuthStatus, getPrd, listAgentAdapters, listPrdVersions, listProjects, listWiki, listRoadmapTasks, getScmConnection, listPrototypePages, login, logout, setup, type AgentRegistry, type Project, type PrdDocument, type PrdVersion, type WikiItem, type RoadmapTask, type ScmConnection, type PrototypePage } from './lib/api/auth';
+  import { AuthApiError, changePassword, createProject, createRoadmapTask, editRoadmapTask, type DraftEdit, getAuthStatus, getPrd, listAgentAdapters, listPrdVersions, listProjects, listWiki, listRoadmapTasks, getScmConnection, listPrototypePages, login, logout, setup, type AgentRegistry, type Project, type PrdDocument, type PrdVersion, type WikiItem, type RoadmapTask, type ScmConnection, type PrototypePage } from './lib/api/auth';
 
   type View = 'loading' | 'setup' | 'login' | 'workspace';
   let view: View = 'loading';
@@ -89,13 +89,16 @@
   $: if (activeRoute !== 'Projects') projectStage = '';
 
   import TaskDrawer from './TaskDrawer.svelte';
-  let taskDraft: {projectId:string; title:string; description:string; criteria:string; level:string} | undefined;
+  let taskDraft: {projectId:string; original?:RoadmapTask; dependencies:string[]; title:string; description:string; criteria:string; level:DraftEdit['priority']} | undefined;
   let taskError = '';
   let boardVersion = 0;
-  function startTask() {
+  function startTask(original?:RoadmapTask, dependencies:string[] = []) {
     if (!selectedProject || busy || taskState !== 'ready') return;
     taskError = '';
-    taskDraft = {projectId:selectedProject.id,title:'',description:'',criteria:'',level:'medium'};
+    const level = original?.priority ?? 'medium';
+    if (level !== 'critical' && level !== 'high' && level !== 'medium' && level !== 'low') return;
+    taskDraft = {projectId:selectedProject.id,original,dependencies,title:original?.title ?? '',
+      description:original?.description ?? '',criteria:original?.acceptance.join('\n') ?? '',level};
   }
 
   async function saveTask() {
@@ -105,12 +108,15 @@
     busy = true;
     taskError = '';
     try {
-      const created = await createRoadmapTask(input.projectId, {
+      const fields = {
         title:input.title.trim(), description:input.description.trim(), priority:input.level,
         acceptance:input.criteria.split('\n').map(line => line.trim()).filter(Boolean)
-      });
+      };
+      const created = input.original
+        ? await editRoadmapTask(input.projectId,input.original.id,{...fields,row_version:input.original.row_version})
+        : await createRoadmapTask(input.projectId,{...fields,dependencies:input.dependencies});
       if (revision !== documentRevision || taskDraft !== input) return;
-      roadmapTasks = [created,...roadmapTasks];
+      roadmapTasks = [created,...roadmapTasks.filter(task => task.id !== created.id)];
       taskDraft = undefined;
       boardVersion++;
     } catch (cause) {

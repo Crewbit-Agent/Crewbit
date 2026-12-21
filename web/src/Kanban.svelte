@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import Icon from './Icon.svelte';
+  import { taskDependencies, taskHistory, type TaskHistory } from './lib/api/auth';
   import type { Project, RoadmapTask } from './lib/api/auth';
 
   export let theme: 'light' | 'dark';
@@ -10,7 +11,7 @@
   export let tasks: RoadmapTask[];
   export let taskState: 'loading' | 'ready' | 'error';
   export let locale: 'en' | 'id';
-  export let startTask: () => void;
+  export let startTask: (task?:RoadmapTask,dependencies?:string[]) => void;
   export let creating: boolean;
   export let navigate: (key:string) => void;
 
@@ -58,9 +59,34 @@
     }
     return result;
   }
+  let records: TaskHistory | undefined;
+  let historyFailed = false;
+  $: events = records ? [
+    ...records.revisions.map(r => ({time:r.time,text:'revision v'+r.version+' · '+r.state})),
+    ...records.pulls.map(r => ({time:r.time,text:'PR · '+r.head+' · '+r.state}))
+  ].sort((a,b) => a.time-b.time) : [];
+  let tab = 0;
+  let edges: string[] | undefined;
+  let edgeError = false;
+  let requestId = 0;
+  const tabs = ['overview','activity','evidence','revisions','logs'];
   async function open(task?:RoadmapTask) {
     draft = {...applied};
     detail = task;
+    tab = 0;
+    records = undefined;
+    historyFailed = false;
+    edges = undefined;
+    edgeError = false;
+    const id = ++requestId;
+    if (task) {
+      void taskHistory(task.project_id,task.id).then(data => {
+        if (id === requestId) records = data;
+      }).catch(() => { if (id === requestId) historyFailed = true; });
+      void taskDependencies(task.project_id,task.id).then(rows => {
+        if (id === requestId) edges = rows.map(row => row.depends_on_id);
+      }).catch(() => { if (id === requestId) edgeError = true; });
+    }
     expanded = false;
     await tick();
     dialog.showModal();
@@ -125,7 +151,7 @@
   <div class="board-page">
     <div class="page-heading od-row between wrap g16">
       <h1 tabindex="-1">Kanban</h1>
-      <div class="od-cluster g12"><button type="button" class="btn primary" data-action="newTask" disabled={!ready} on:click={startTask}><Icon name="plus" /><span>{add}</span></button></div>
+      <div class="od-cluster g12"><button type="button" class="btn primary" data-action="newTask" disabled={!ready} on:click={() => startTask()}><Icon name="plus" /><span>{add}</span></button></div>
     </div>
     <div class="od-cluster board-meta">
       <button type="button" class="project-link" on:click={() => document.querySelector<HTMLButtonElement>('.project-picker')?.click()}>
@@ -226,7 +252,7 @@
                 {/each}
                 {@render pager(lane.tone,page,Math.ceil(items.length/12))}
                 {#if lane.tone === 'planned' && project.status === 'active'}
-                  <button type="button" class="btn quiet full" data-action="newTask" disabled={!ready} on:click={startTask}><Icon name="plus" /><span>{add}</span></button>
+                  <button type="button" class="btn quiet full" data-action="newTask" disabled={!ready} on:click={() => startTask()}><Icon name="plus" /><span>{add}</span></button>
                 {/if}
               </section>
             {/if}
@@ -236,6 +262,10 @@
     </div>
   </div>
 {/if}
+
+{#snippet gate(label:string,source:string)}
+  <div class="od-row g12 gate"><span class="od-field od-fill"><span>{label}</span><small>{source}</small></span><span class="pill neutral">—</span></div>
+{/snippet}
 
 {#snippet pair(label:string, value?:string|null)}
   <div class="pair"><dt>{label}</dt><dd>{value || '—'}</dd></div>
@@ -273,10 +303,60 @@
       </div>
       <nav class="context-tabs" aria-label={en ? 'View' : 'Tampilan'}>
         {#each (en ? ['Overview','Activity','Evidence','Revisions','Logs'] : ['Ringkasan','Aktivitas','Bukti','Revisi','Log']) as label,i (label)}
-          <button type="button" disabled={i !== 0} aria-current={i === 0 ? 'page' : undefined}><span>{label}</span></button>
+          <button type="button" data-action="detailTab" data-value={tabs[i]} on:click={event => {
+            tab = i;
+            dialog.querySelector('.dialog-body')?.scrollTo(0,0);
+            event.currentTarget.scrollIntoView({block:'nearest',inline:'nearest'});
+          }} aria-current={i === tab ? 'page' : undefined}><span>{label}</span></button>
         {/each}
       </nav>
       <div class="detail-panel">
+        {#if tab === 1}
+          <ol class="timeline">
+            {#each [[en ? 'Created' : 'Dibuat',task.created_at],[en ? 'Last activity' : 'Aktivitas terakhir',task.updated_at]] as [label,time] (label)}
+              <li class="od-row-top g12"><span class="tile-icon mint"><Icon name="activity" size={16} /></span><div class="od-field od-fill g4"><span>{label}</span><small>{task.title}</small></div><span class="meta">{new Date(Number(time)).toLocaleString(locale)}</span></li>
+            {/each}
+          </ol>
+          <h3 class="flow-title">{en ? 'Task' : 'Tugas'} #{task.external_issue_key || task.id.slice(-8)}</h3>
+          <ol class="timeline">
+            {#each [['hash',task.external_issue_key || 'Issue'],['git-branch',task.external_branch_key || 'Branch'],['boxes','Worktree'],['bot','Agent'],['play',en ? 'Operation' : 'Operasi'],['git-commit-horizontal','Checkpoint'],['git-pull-request','PR → development'],['shield-check',en ? 'Verification' : 'Verifikasi'],['eye',en ? 'Reviewer' : 'Peninjau'],['git-merge','Merge'],['circle-check',en ? 'Close managed issue' : 'Tutup issue terkelola']] as [glyph,title] (glyph)}
+              <li class="od-row-top g12"><span class="tile-icon neutral"><Icon name={glyph ?? 'activity'} size={16} /></span><div class="od-field od-fill g4"><span>{title}</span><small>—</small></div></li>
+            {/each}
+          </ol>
+        {:else if tab === 2}
+          <div class="od-stack g16">
+            <div class="notice info od-row-top"><Icon name="shield-check" size={18} /><div class="od-fill">{en ? 'Completion requires verified checks and a merge into development.' : 'Penyelesaian perlu pemeriksaan terverifikasi dan merge ke development.'}</div></div>
+            <h3>{en ? 'Verification' : 'Verifikasi'}</h3><small>{en ? 'Last checked' : 'Terakhir diperiksa'} · —</small>
+            <div>
+              {#each (en ? ['Acceptance criteria','Current commit','Build · Lint','Required tests','Security & benchmark','Reviewer','Current head & conflicts','Branch','Documentation','Merge target'] : ['Kriteria penerimaan','Commit saat ini','Build · Lint','Pengujian wajib','Keamanan dan tolok ukur','Peninjau','Head saat ini dan konflik','Branch','Dokumentasi','Target merge']) as label,i (label)}
+                {@render gate(label,i === 7 ? task.external_branch_key || '—' : i === 1 ? records?.pulls[0]?.head || '—' : '—')}
+              {/each}
+            </div>
+            <hr /><h3>{en ? 'Verification source' : 'Sumber verifikasi'}</h3>
+            <div>{#each checks as check,i (i)}{@render gate('AC-'+String(i+1).padStart(2,'0')+' · '+(typeof check === 'string' ? check : '—'),en ? 'No evidence available' : 'Bukti tidak tersedia')}{/each}</div>
+          </div>
+        {:else if tab !== 0 && !records}
+          <p role="status">{historyFailed ? (en ? 'History unavailable' : 'Riwayat tidak tersedia') : (en ? 'Loading…' : 'Memuat…')}</p>
+        {:else if tab === 3 && records?.revisions.length}
+          <div class="od-stack g16">
+            {#each records.revisions as r (r.id)}
+              <article class="revision-record od-stack g12">
+                <div class="od-row between wrap"><h3>v{r.version} · {r.reason === 'local_draft_edit' ? (en ? 'Local draft edit' : 'Edit draf lokal') : r.reason}</h3><span class="pill" class:success={r.state === 'applied'} class:warning={r.state !== 'applied'}>{r.state}</span></div>
+                <small>{new Date(r.time).toLocaleString(locale)}</small>
+              </article>
+            {/each}
+          </div>
+        {:else if tab === 4 && events.length}
+          <div class="od-stack g12"><h3>{en ? 'Work log' : 'Log pekerjaan'}</h3><small>UTC · {en ? 'Local data' : 'Data lokal'}</small>
+            <!-- svelte-ignore a11y_no_noninteractive_tabindex (keyboard access to scrollable log) -->
+            <pre class="console" tabindex="0">{#each events.slice(-50) as event,i (i)}<span class="muted">{new Date(event.time).toISOString()}</span> <span class="tone success">INFO</span> {event.text+'\n'}{/each}</pre>
+          </div>
+        {:else if tab === 3 || tab === 4}
+          <div class="empty"><span class="tile-icon neutral"><Icon name={tab === 3 ? 'history' : 'logs'} size={22} /></span>
+            <h3>{tab === 3 ? (en ? 'No revisions yet' : 'Belum ada revisi') : (en ? 'No execution records yet' : 'Belum ada catatan eksekusi')}</h3>
+            <p>{tab === 3 ? (en ? 'Corrections and their evidence will appear here.' : 'Koreksi dan buktinya akan muncul di sini.') : (en ? 'Start the task to record execution events.' : 'Mulai tugas untuk mencatat peristiwa eksekusi.')}</p>
+          </div>
+        {:else}
         <div class="od-stack g20">
           <section class="od-stack g8"><h3>{en ? 'Description' : 'Deskripsi'}</h3><p class="secondary-text multiline">{task.description || '—'}</p></section>
           <section class="od-stack g12">
@@ -309,10 +389,11 @@
               {@render pair('Issue',task.external_issue_key)}{@render pair('Branch',task.external_branch_key)}
               {@render pair(en ? 'Isolated worktree' : 'Worktree terisolasi')}{@render pair('PR')}
               {@render pair(en ? 'Requirement' : 'Persyaratan')}{@render pair('PRD')}
-              {@render pair(en ? 'Prototype' : 'Prototipe')}{@render pair(en ? 'Dependencies' : 'Dependensi')}
+              {@render pair(en ? 'Prototype' : 'Prototipe')}{@render pair(en ? 'Dependencies' : 'Dependensi',edgeError ? (en ? 'Unavailable' : 'Tidak tersedia') : edges ? edges.map(id => tasks.find(t => t.id === id)?.title ?? id).join(', ') || (en ? 'None' : 'Tidak ada') : '…')}
             </dl>
           </section>
         </div>
+        {/if}
       </div>
     {:else}
       <div class="od-grid two g16">
@@ -347,6 +428,9 @@
   </div>
   <div class="dialog-foot">
     {#if detail}
+      {#if detail.status === 'draft' && ['planned','backlog'].includes(detail.lane) && !detail.external_issue_key && !detail.external_branch_key && Array.isArray(detail.acceptance) && detail.acceptance.every(c => typeof c === 'string')}
+        <button type="button" class="btn secondary" data-action="editTask" disabled={!edges} on:click={() => { if (detail && edges) { dialog.close(); startTask(detail,edges); } }}><Icon name="pencil" /><span>Edit</span></button>
+      {/if}
       <button type="button" class="btn secondary" on:click={() => dialog.close()}><span>{en ? 'Close' : 'Tutup'}</span></button>
     {:else}
       <button type="button" class="btn quiet" on:click={clearFilters}><Icon name="rotate-ccw" /><span>{en ? 'Reset' : 'Atur ulang'}</span></button>

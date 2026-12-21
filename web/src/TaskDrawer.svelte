@@ -9,7 +9,7 @@
   export let toggleLocale: () => void;
   export let project: Project;
   export let tasks: RoadmapTask[];
-  export let draft: {title:string; description:string; criteria:string; level:string};
+  export let draft: {original?:RoadmapTask; dependencies:string[]; title:string; description:string; criteria:string; level:string};
   export let taskState: 'loading' | 'ready' | 'error';
   export let busy: boolean;
   export let error: string;
@@ -61,7 +61,7 @@
     if (e.key === 'Enter' && e.target instanceof HTMLInputElement && !e.isComposing) { e.preventDefault(); save(); }
   }}>
   <div class="dialog-head">
-    <h2 id="create-title" tabindex="-1">{en ? 'New task' : 'Tugas baru'}</h2>
+    <h2 id="create-title" tabindex="-1">{draft.original ? (en ? 'Edit task' : 'Edit tugas') : en ? 'New task' : 'Tugas baru'}</h2>
     <button type="button" class="ib" aria-label={en ? 'Switch theme' : 'Ganti tema'} on:click={toggleTheme}><Icon name={theme === 'dark' ? 'sun' : 'moon'} size={19} /></button>
     <button type="button" class="lang-direct" aria-label={en ? 'EN · Switch to Bahasa Indonesia' : 'ID · Ganti ke English'} on:click={toggleLocale}><Icon name="globe" size={16} />{locale.toUpperCase()}</button>
     <button type="button" class="ib" aria-label={en ? 'Close' : 'Tutup'} disabled={busy} on:click={close}><Icon name="x" size={19} /></button>
@@ -97,8 +97,8 @@
       </div>
       <details id="dep-list"><summary>{en ? 'Dependencies' : 'Dependensi'}</summary>
         <div class="od-stack g12">
-          {#each tasks as task (task.id)}
-            <label><input type="checkbox" disabled /><span>#{task.external_issue_key || task.id.slice(-8)} · {task.title}</span></label>
+          {#each tasks.filter(item => item.id !== draft.original?.id) as task (task.id)}
+            <label><input type="checkbox" name={'dep'+task.id} disabled={busy || !!draft.original} value={task.id} bind:group={draft.dependencies} /><span>#{task.external_issue_key || task.id.slice(-8)} · {task.title}</span></label>
           {:else}{en ? 'No dependencies' : 'Tanpa dependensi'}{/each}
         </div>
       </details>
@@ -114,6 +114,6 @@
   </div>
   <div class="dialog-foot">
     <button type="button" class="btn secondary" disabled={busy} on:click={close}><span>{en ? 'Cancel' : 'Batal'}</span></button>
-    <button type="button" class="btn primary" disabled={busy || taskState !== 'ready'} on:click={save}><Icon name="plus" /><span>{en ? 'Create task' : 'Buat tugas'}</span></button>
+    <button type="button" class="btn primary" disabled={busy || taskState !== 'ready'} on:click={save}><Icon name={draft.original ? 'check' : 'plus'} /><span>{draft.original ? (en ? 'Save' : 'Simpan') : en ? 'Create task' : 'Buat tugas'}</span></button>
   </div>
 </dialog>

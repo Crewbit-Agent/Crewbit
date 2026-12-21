@@ -1360,6 +1360,74 @@
           }
         }
       }
+    },
+    "/api/v1/projects/{project_id}/tasks/{task_id}": {
+      "put": {
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          },
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DraftEdit"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated local draft",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoadmapTask"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project_id}/tasks/{task_id}/history": {
+      "get": {
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          },
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Project task history",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskHistory"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2297,6 +2365,13 @@
           "acceptance": {
             "type": "array",
             "items": {}
+          },
+          "dependencies": {
+            "type": "array",
+            "maxItems": 256,
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -2651,6 +2726,107 @@
           },
           "tree": {
             "type": "object"
+          }
+        }
+      },
+      "DraftEdit": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "title",
+          "priority",
+          "acceptance",
+          "row_version"
+        ],
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "critical",
+              "high",
+              "medium",
+              "low"
+            ]
+          },
+          "acceptance": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "row_version": {
+            "type": "integer"
+          }
+        }
+      },
+      "TaskHistory": {
+        "type": "object",
+        "required": [
+          "revisions",
+          "pulls"
+        ],
+        "properties": {
+          "revisions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "reason",
+                "version",
+                "state",
+                "time"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "version": {
+                  "type": "integer"
+                },
+                "state": {
+                  "type": "string"
+                },
+                "time": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "pulls": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "head",
+                "state",
+                "branch",
+                "time"
+              ],
+              "properties": {
+                "head": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": "string"
+                },
+                "branch": {
+                  "type": "string"
+                },
+                "time": {
+                  "type": "integer"
+                }
+              }
+            }
           }
         }
       }
