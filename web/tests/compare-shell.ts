@@ -8,7 +8,9 @@ const source = '/Users/muhammadabid/Project/Crewbit/sc/docs/design-reference/Cre
 async function geometry(page: Page, populated:boolean,route:string) {
   return page.evaluate(async ({populated,route}) => {
     await document.fonts.ready;
-    return ['#shell','.top-line','.brand','.project-picker','.primary-nav','.tools','.under-line','.context-tabs','.page-heading',...(route === 'kanban' ? ['.board-page','.board-meta','.toolbar','#board-q','.board-grid','.lane','.task-card'] : route === 'wizard' ? ['dialog[open]','dialog[open] .dialog-head','dialog[open] .dialog-body',...(document.querySelector('#field-name') ? ['#field-name','#field-goal','#field-output'] :
+    return ['#shell','.top-line','.brand','.project-picker','.primary-nav','.tools','.under-line','.context-tabs','.page-heading',...(document.querySelector('dialog[open].task-detail') ? ['dialog[open]','.task-summary','.task-detail .context-tabs','.detail-panel','.criteria'] :
+      document.querySelector('dialog[open] #field-level') ? ['dialog[open]','#field-level','#field-sort','dialog[open] .dialog-foot'] :
+      route === 'kanban' ? ['.board-page','.board-meta','.toolbar','#board-q','.board-grid','.lane','.task-card'] : route === 'wizard' ? ['dialog[open]','dialog[open] .dialog-head','dialog[open] .dialog-body',...(document.querySelector('#field-name') ? ['#field-name','#field-goal','#field-output'] :
       document.querySelector('#field-knowledgeId') ? ['#field-knowledgeId'] :
       document.querySelector('#field-repo') ? ['#field-owner','#field-repo'] : ['dialog[open] dl']),'dialog[open] .dialog-foot'] : route === 'projects' ? ['.toolbar','#projects-q','.project-grid','.project-card','.project-title','.proj-meta'] : populated ? ['.overview-grid','.metrics','.stat-tile','.attention','.recent'] : ['.empty'])].map(selector => {
       const el = document.querySelector(selector)!;
@@ -42,7 +44,7 @@ export async function compareShell(app: Page,populated=false,route='overview') {
           project.approved = true;
           project.tasks = ['ready','coding','merged','blocked'].map((state,i) => ({
             id:i+1,state,title:'Map '+['planned','review','done','blocked'][i],
-            level:'high',checks:['Local check'],events:[],met:0
+            level:i === 1 ? 'critical' : 'high',description:'Route <b>draft</b>',checks:['Local check'],events:[],met:0,deps:[],revisions:[],tries:0,cost:0
           }));
         }
         cb.pref.theme = theme;
@@ -64,9 +66,16 @@ export async function compareShell(app: Page,populated=false,route='overview') {
           await page.evaluate(() => Promise.all(document.getAnimations().filter(a=>a.effect?.getTiming().iterations !== Infinity).map(a=>a.finished.catch(()=>{}))));
         }
       }
-      const steps = route === 'wizard' ? 4 : 1;
+      const steps = route === 'wizard' ? 4 : route === 'kanban' ? 3 : 1;
       for (let step = 1; step <= steps; step++) {
-        if (step > 1) {
+        if (route === 'kanban' && step > 1) {
+          for (const page of [app,reference]) {
+            if (step === 3) await page.keyboard.press('Escape');
+            await page.locator(step === 2 ? '[data-action=filterTasks]' : '.task-title').first().click({timeout:4000});
+            await page.locator(step === 2 ? 'dialog[open] #field-level' : 'dialog[open] .criteria').waitFor({timeout:4000});
+            await page.evaluate(() => Promise.all(document.getAnimations().filter(a=>a.effect?.getTiming().iterations !== Infinity).map(a=>a.finished.catch(()=>{}))));
+          }
+        } else if (step > 1) {
           for (const page of [app,reference]) {
             if (step === 2) {
               await page.locator('#field-name').fill('Borealis');
@@ -77,7 +86,7 @@ export async function compareShell(app: Page,populated=false,route='overview') {
             if (step === 3) await page.locator('input[value=defer]').check();
           }
         }
-        const key = (route === 'kanban' ? 'kanban-' : route === 'wizard' ? 'wizard-'+step+'-' : route === 'projects' ? 'projects-' : populated ? "atlas-" : "")+[width,theme,lang].join('-');
+        const key = (route === 'kanban' ? 'kanban-'+step+'-' : route === 'wizard' ? 'wizard-'+step+'-' : route === 'projects' ? 'projects-' : populated ? "atlas-" : "")+[width,theme,lang].join('-');
         const [original,actual] = await Promise.all([geometry(reference,populated,route),geometry(app,populated,route)]);
         const [a,b] = await Promise.all([reference,app].map(async (page,i) => {
           const bytes = await page.screenshot({path:directory+'/'+key+'-'+i+'.png',animations:'disabled'});
@@ -113,6 +122,9 @@ export async function compareShell(app: Page,populated=false,route='overview') {
         results.push({key,original,actual,differences,headerPixels:comparison.header,fullPixels:comparison.full});
         console.log(key,differences,comparison.header,comparison.full);
         expect(await app.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      }
+      if (route === 'kanban') {
+        for (const page of [app,reference]) await page.keyboard.press('Escape');
       }
       if (route === 'wizard') {
         await app.keyboard.press('Escape');
