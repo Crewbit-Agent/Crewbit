@@ -21,3 +21,5 @@ A Playwright smoke matrix executed all 756 combinations (27 routes Ã— 2 themes Ã
 
 
 Issue #71 checkpoint: Playwright executed all 756 route/theme/locale/viewport combinations on the Rust-hosted SPA with zero page errors. Foundation E2E passed 3/3; module data panels now consume real project APIs with honest empty states. Pixel-diff and full authenticated module acceptance remain unverified.
+
+Latest checkpoint: preferences persist across reload (theme and EN/ID locale), route labels localize, and the 756-case matrix was rerun on head 1a2f6df with zero page errors. Authenticated module-level visual diff remains unverified.
