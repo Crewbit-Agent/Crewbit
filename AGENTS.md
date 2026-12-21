@@ -79,3 +79,6 @@ The owner-default `make dev` workflow runs only Rust Axum and serves the compile
 
 ## UI acceptance and design conformance
 UI-related tasks require actual browser verification against the approved OpenDesign baseline, including documented routes, responsive behavior, themes, locales, accessibility, and real backend integration. CI success or compilation alone is insufficient. Temporary scaffolds do not satisfy production UI acceptance. Backend-only tasks may be marked complete only when their issue explicitly limits scope to backend work. Unverified acceptance criteria must remain explicitly unverified, and every lifecycle transition requires truthful GitHub Project synchronization.
+
+## Strict OpenDesign implementation contract
+`docs/design-reference/Crewbit-Design-Source/` is the authoritative visual and interaction source. UI work must convert its approved structure, tokens, components, assets, navigation, themes, locales and responsive behavior faithfully into native Svelte components. Unauthorized redesign, simplification, replacement, removal, or prototype-demo impersonation fails acceptance. Every UI PR must include source mapping, actual Rust-hosted browser screenshots, visual comparison, functional/API evidence, and explicit unverified limitations; green CI never overrides visual failure.
