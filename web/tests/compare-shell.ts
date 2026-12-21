@@ -5,20 +5,20 @@ import { mkdir, writeFile } from 'node:fs/promises';
 const directory = '../.internal-state/shell-evidence';
 const source = '/Users/muhammadabid/Project/Crewbit/sc/docs/design-reference/Crewbit-Design-Source/index.html';
 
-async function geometry(page: Page) {
-  return page.evaluate(async () => {
+async function geometry(page: Page, populated:boolean) {
+  return page.evaluate(async populated => {
     await document.fonts.ready;
-    return ['#shell','.top-line','.brand','.project-picker','.primary-nav','.tools','.under-line','.context-tabs','.page-heading','.empty'].map(selector => {
+    return ['#shell','.top-line','.brand','.project-picker','.primary-nav','.tools','.under-line','.context-tabs','.page-heading',...(populated ? ['.overview-grid','.metrics','.stat-tile','.attention','.recent'] : ['.empty'])].map(selector => {
       const el = document.querySelector(selector)!;
       const {x,y,width,height} = el.getBoundingClientRect();
       const {fontFamily,fontSize,color,backgroundColor,display,gap,padding} = getComputedStyle(el);
       return {selector,tag:el.tagName,parent:el.parentElement?.className,x,y,width,height,fontFamily,fontSize,color,backgroundColor,display,gap,padding};
     });
-  });
+  },populated);
 }
 
 // Local opt-in: the immutable export and screenshots never enter the production bundle.
-export async function compareShell(app: Page) {
+export async function compareShell(app: Page,populated=false) {
   await mkdir(directory, {recursive:true});
   const reference = await app.context().newPage();
   await reference.goto(pathToFileURL(source).href+'?preview=1#/overview');
@@ -27,24 +27,24 @@ export async function compareShell(app: Page) {
   for (const width of [390,1440]) {
     for (const page of [app,reference]) await page.setViewportSize({width,height:900});
     for (const theme of ['light','dark']) for (const lang of ['en','id']) {
-      await reference.evaluate(({theme,lang}) => {
+      await reference.evaluate(({theme,lang,populated}) => {
         const cb = Reflect.get(window,'CB');
-        cb.db.projects = [];
+        cb.db.projects = populated ? [{...cb.db.projects[0],id:'atlas',name:'Atlas',stage:'draft',tasks:[],updated:'2026-12-01'}] : [];
         cb.S.pid = 'all';
         cb.pref.theme = theme;
         cb.pref.lang = lang;
         document.documentElement.dataset.theme = theme;
         document.documentElement.lang = lang;
         cb.render(false);
-      },{theme,lang});
+      },{theme,lang,populated});
       await app.evaluate(({theme,lang}) => {
         localStorage.setItem('crewbit.theme',theme);
         localStorage.setItem('crewbit.locale',lang);
       },{theme,lang});
       await app.reload();
-      await app.locator('#work .empty').waitFor();
-      const key = [width,theme,lang].join('-');
-      const [original,actual] = await Promise.all([geometry(reference),geometry(app)]);
+      await app.locator(populated ? '#work .attention .empty' : '#work .empty').waitFor();
+      const key = (populated ? "atlas-" : "")+[width,theme,lang].join('-');
+      const [original,actual] = await Promise.all([geometry(reference,populated),geometry(app,populated)]);
       const [a,b] = await Promise.all([reference,app].map(async (page,i) => {
         const bytes = await page.screenshot({path:directory+'/'+key+'-'+i+'.png',animations:'disabled'});
         return bytes.toString('base64');
@@ -81,6 +81,6 @@ export async function compareShell(app: Page) {
       expect(await app.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     }
   }
-  await writeFile(directory+'/report.json',JSON.stringify(results,null,2));
+  await writeFile(directory+(populated ? '/atlas-report.json' : '/report.json'),JSON.stringify(results,null,2));
   await reference.close();
 }

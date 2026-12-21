@@ -1,8 +1,9 @@
 <script lang="ts">
   export let name: string;
+  export let tone = '';
   export let size = 17;
 </script>
-<svg class="od-icon" style:--od-icon-size={size+'px'} viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+<svg class={tone ? "od-icon "+tone : "od-icon"} style:--od-icon-size={size+'px'} viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
   {#if name === 'activity'}<path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2" />
   {:else if name === 'arrow-up-right'}<path d="M7 7h10v10" /><path d="M7 17 17 7" />
   {:else if name === 'bell'}<path d="M10.268 21a2 2 0 0 0 3.464 0" /><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326" />
@@ -47,5 +48,14 @@
   {:else if name === 'wallet'}<path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1" /><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4" />
   {:else if name === 'workflow'}<rect width="8" height="8" x="3" y="3" rx="2" /><path d="M7 11v4a2 2 0 0 0 2 2h4" /><rect width="8" height="8" x="13" y="13" rx="2" />
   {:else if name === 'x'}<path d="M18 6 6 18" /><path d="m6 6 12 12" />
+  {:else if name === 'circle-check-big'}<path d="M21.801 10A10 10 0 1 1 17 3.335" /><path d="m9 11 3 3L22 4" />
+  {:else if name === 'clock-3'}<circle cx="12" cy="12" r="10" /><path d="M12 6v6h4" />
+  {:else if name === 'pencil'}<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" /><path d="m15 5 4 4" />
+  {:else if name === 'archive'}<rect width="20" height="5" x="2" y="3" rx="1" /><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8" /><path d="M10 12h4" />
+  {:else if name === 'loader-circle'}<path d="M21 12a9 9 0 1 1-6.219-8.56" />
+  {:else if name === 'flag'}<path d="M4 22V4a1 1 0 0 1 .4-.8A6 6 0 0 1 8 2c3 0 5 2 7.333 2q2 0 3.067-.8A1 1 0 0 1 20 4v10a1 1 0 0 1-.4.8A6 6 0 0 1 16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.528" />
+  {:else if name === 'circle-check'}<circle cx="12" cy="12" r="10" /><path d="m16 9-5.5 5.5L8 12" />
+  {:else if name === 'circle-x'}<circle cx="12" cy="12" r="10" /><path d="m15 9-6 6" /><path d="m9 9 6 6" />
+  {:else if name === 'arrow-right'}<path d="M5 12h14" /><path d="m12 5 7 7-7 7" />
   {/if}
 </svg>

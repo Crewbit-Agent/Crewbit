@@ -99,4 +99,32 @@ test('owner setup, session persistence and sign-in on mobile', async ({ page }) 
     test.setTimeout(90000);
     await (await import('./compare-shell')).compareShell(page);
   }
+  await page.setViewportSize({width:390,height:900});
+  await page.evaluate(() => localStorage.setItem('crewbit.locale','en'));
+  await page.reload();
+  await page.locator('.empty [data-action="createProject"]').click();
+  await page.locator('#project-name').fill('Atlas');
+  await page.locator('#project-name').press('Enter');
+  await expect(page.locator('#auth-login-password')).toBeVisible();
+  await page.locator('#auth-login-password').fill(value);
+  await page.locator('[data-auth-submit]').click();
+  await expect(page.locator('#project-name')).toHaveValue('Atlas');
+  await page.locator('#project-name').press('Enter');
+  await expect(page.locator('.project-card')).toContainText('Atlas');
+  await page.locator('.logo-btn').click();
+  await expect(page.locator('.metrics .stat-tile')).toHaveCount(4);
+  await expect(page.locator('.attention .count')).toHaveText('0');
+  await expect(page.locator('.overview .pill.planned').last()).toContainText('Draft');
+  expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
+  if (process.env.CREWBIT_COMPARE_SHELL === '1') {
+    await (await import('./compare-shell')).compareShell(page,true);
+  }
+  await page.locator('.overview .left').click();
+  await expect(page.locator('.health .repo-text')).toHaveText('not_configured');
+  await page.reload();
+  await expect(page.locator('.project-picker')).toContainText('Atlas');
+  await expect(page.locator('.health-row')).toHaveCount(3);
+  await page.locator('.project-picker').click();
+  await page.locator('.menu-item').filter({hasText:/All projects|Semua proyek/}).click();
+  await expect(page.locator('.overview .left')).toContainText('Atlas');
 });
