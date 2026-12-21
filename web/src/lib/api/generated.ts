@@ -965,6 +965,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/tasks/{task_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    project_id: components["parameters"]["ProjectId"];
+                    task_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["DraftEdit"];
+                };
+            };
+            responses: {
+                /** @description Updated local draft */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RoadmapTask"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/tasks/{task_id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    project_id: components["parameters"]["ProjectId"];
+                    task_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Project task history */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TaskHistory"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1146,6 +1226,7 @@ export interface components {
             lane?: string;
             priority?: string;
             acceptance?: unknown[];
+            dependencies?: string[];
         };
         DependencyInput: {
             depends_on_id: string;
@@ -1235,6 +1316,29 @@ export interface components {
         PrototypeDraftInput: {
             base_revision: number;
             tree: Record<string, never>;
+        };
+        DraftEdit: {
+            title: string;
+            description?: string;
+            /** @enum {string} */
+            priority: "critical" | "high" | "medium" | "low";
+            acceptance: string[];
+            row_version: number;
+        };
+        TaskHistory: {
+            revisions: {
+                id: string;
+                reason: string;
+                version: number;
+                state: string;
+                time: number;
+            }[];
+            pulls: {
+                head: string;
+                state: string;
+                branch: string;
+                time: number;
+            }[];
         };
     };
     responses: {

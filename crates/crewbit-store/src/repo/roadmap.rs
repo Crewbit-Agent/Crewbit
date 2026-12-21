@@ -91,6 +91,17 @@ impl RoadmapRepository {
         {
             return Err(StoreError::Invalid("invalid task lane or priority".into()));
         }
+        if let Some(mid) = milestone {
+            let exists: Option<i64> =
+                sqlx::query_scalar("SELECT 1 FROM roadmap_milestones WHERE id=? AND project_id=?")
+                    .bind(mid)
+                    .bind(project)
+                    .fetch_optional(&mut *c)
+                    .await?;
+            if exists.is_none() {
+                return Err(StoreError::NotFound("milestone".into()));
+            }
+        }
         let a =
             serde_json::to_string(acceptance).map_err(|e| StoreError::Invalid(e.to_string()))?;
         sqlx::query("INSERT INTO roadmap_tasks(id,project_id,milestone_id,title,description,lane,priority,acceptance_json,status,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,'draft',?9,?9)").bind(id).bind(project).bind(milestone).bind(title).bind(description).bind(lane).bind(priority).bind(a).bind(now).execute(&mut *c).await?;
@@ -132,20 +143,73 @@ impl RoadmapRepository {
             row_version: r.row_version,
         }
     }
+    pub async fn edit_draft(
+        &self,
+        c: &mut SqliteConnection,
+        project: &str,
+        id: &str,
+        version: i64,
+        title: &str,
+        description: Option<&str>,
+        priority: &str,
+        acceptance: &serde_json::Value,
+        now: i64,
+    ) -> Result<RoadmapTask> {
+        if !["low", "medium", "high", "critical"].contains(&priority)
+            || title.trim().is_empty()
+            || title.len() > 300
+            || !acceptance.is_array()
+        {
+            return Err(StoreError::Invalid("invalid draft".into()));
+        }
+        let result=sqlx::query("UPDATE roadmap_tasks SET title=?,description=?,priority=?,acceptance_json=?,updated_at=?,row_version=row_version+1 WHERE project_id=? AND id=? AND row_version=? AND status='draft' AND lane IN ('planned','backlog') AND external_issue_key IS NULL AND external_branch_key IS NULL AND NOT EXISTS (SELECT 1 FROM scm_pull_requests WHERE task_id=roadmap_tasks.id)")
+            .bind(title.trim()).bind(description).bind(priority).bind(acceptance.to_string()).bind(now).bind(project).bind(id).bind(version).execute(&mut *c).await?;
+        if result.rows_affected() != 1 {
+            return Err(StoreError::Conflict("draft changed or unavailable".into()));
+        }
+        sqlx::query("INSERT INTO task_revisions(id,task_id,reason,base_row_version,state,created_at) VALUES(?,?,'local_draft_edit',?,'applied',?)").bind(uuid::Uuid::new_v4().to_string()).bind(id).bind(version).bind(now).execute(&mut *c).await?;
+        self.task(c, id).await
+    }
+    pub async fn history(
+        &self,
+        c: &mut SqliteConnection,
+        project: &str,
+        id: &str,
+    ) -> Result<serde_json::Value> {
+        let exists: Option<i64> =
+            sqlx::query_scalar("SELECT 1 FROM roadmap_tasks WHERE project_id=? AND id=?")
+                .bind(project)
+                .bind(id)
+                .fetch_optional(&mut *c)
+                .await?;
+        if exists.is_none() {
+            return Err(StoreError::NotFound("task".into()));
+        }
+        let revisions:Vec<(String,String,i64,String,i64)>=sqlx::query_as("SELECT r.id,r.reason,r.base_row_version,r.state,r.created_at FROM task_revisions r JOIN roadmap_tasks t ON t.id=r.task_id WHERE t.project_id=? AND t.id=? ORDER BY r.created_at DESC,r.id DESC").bind(project).bind(id).fetch_all(&mut *c).await?;
+        let pulls:Vec<(String,String,String,i64)>=sqlx::query_as("SELECT head_sha,state,branch_name,updated_at FROM scm_pull_requests WHERE project_id=? AND task_id=? ORDER BY updated_at DESC,id DESC").bind(project).bind(id).fetch_all(&mut *c).await?;
+        Ok(serde_json::json!({
+            "revisions":revisions.into_iter().map(|(id,reason,version,state,time)|serde_json::json!({"id":id,"reason":reason,"version":version,"state":state,"time":time})).collect::<Vec<_>>(),
+            "pulls":pulls.into_iter().map(|(head,state,branch,time)|serde_json::json!({"head":head,"state":state,"branch":branch,"time":time})).collect::<Vec<_>>()
+        }))
+    }
     pub async fn add_dependency(
         &self,
         c: &mut SqliteConnection,
+        project: &str,
         task: &str,
         depends: &str,
     ) -> Result<()> {
+        use sqlx::Connection;
+        let mut tx = c.begin().await?;
+        let c = &mut *tx;
         if task == depends {
             return Err(StoreError::Conflict("task cannot depend on itself".into()));
         }
-        let exists:Option<(String,)>=sqlx::query_as("SELECT id FROM roadmap_tasks WHERE id IN (?1,?2) GROUP BY project_id HAVING COUNT(*)=2").bind(task).bind(depends).fetch_optional(&mut *c).await?;
+        let exists:Option<(String,)>=sqlx::query_as("SELECT id FROM roadmap_tasks WHERE id IN (?1,?2) AND project_id=?3 GROUP BY project_id HAVING COUNT(*)=2").bind(task).bind(depends).bind(project).fetch_optional(&mut *c).await?;
         if exists.is_none() {
             return Err(StoreError::NotFound("task dependency".into()));
         }
-        let cycle:Option<(i64,)>=sqlx::query_as("WITH RECURSIVE reach(id) AS (SELECT depends_on_id FROM task_dependencies WHERE task_id=?1 UNION ALL SELECT d.depends_on_id FROM task_dependencies d JOIN reach r ON d.task_id=r.id) SELECT 1 FROM reach WHERE id=?2 LIMIT 1").bind(depends).bind(task).fetch_optional(&mut *c).await?;
+        let cycle:Option<(i64,)>=sqlx::query_as("WITH RECURSIVE reach(id) AS (SELECT depends_on_id FROM task_dependencies WHERE task_id=?1 UNION SELECT d.depends_on_id FROM task_dependencies d JOIN reach r ON d.task_id=r.id) SELECT 1 FROM reach WHERE id=?2 LIMIT 1").bind(depends).bind(task).fetch_optional(&mut *c).await?;
         if cycle.is_some() {
             return Err(StoreError::Conflict("dependency cycle rejected".into()));
         }
@@ -154,16 +218,27 @@ impl RoadmapRepository {
             .bind(depends)
             .execute(&mut *c)
             .await?;
+        tx.commit().await?;
         Ok(())
     }
     pub async fn dependencies(
         &self,
         c: &mut SqliteConnection,
+        project: &str,
         task: &str,
     ) -> Result<Vec<TaskDependency>> {
-        Ok(
-            sqlx::query_as("SELECT task_id,depends_on_id FROM task_dependencies WHERE task_id=?1")
+        let exists: Option<i64> =
+            sqlx::query_scalar("SELECT 1 FROM roadmap_tasks WHERE id=? AND project_id=?")
                 .bind(task)
+                .bind(project)
+                .fetch_optional(&mut *c)
+                .await?;
+        if exists.is_none() {
+            return Err(StoreError::NotFound("task".into()));
+        }
+        Ok(
+            sqlx::query_as("SELECT task_id,depends_on_id FROM task_dependencies JOIN roadmap_tasks ON id=depends_on_id WHERE task_id=?1 AND project_id=?2")
+                .bind(task).bind(project)
                 .fetch_all(&mut *c)
                 .await?,
         )
@@ -249,11 +324,26 @@ mod tests {
         )
         .await
         .expect("task b");
-        repo.add_dependency(&mut conn, "b", "a")
+        repo.add_dependency(&mut conn, "p1", "b", "a")
             .await
             .expect("first edge");
+        assert!(matches!(
+            repo.dependencies(&mut conn, "other", "b").await,
+            Err(StoreError::NotFound(_))
+        ));
+        assert!(matches!(
+            repo.add_dependency(&mut conn, "other", "b", "a").await,
+            Err(StoreError::NotFound(_))
+        ));
+        assert_eq!(
+            repo.dependencies(&mut conn, "p1", "b")
+                .await
+                .expect("edges")
+                .len(),
+            1
+        );
         let cycle = repo
-            .add_dependency(&mut conn, "a", "b")
+            .add_dependency(&mut conn, "p1", "a", "b")
             .await
             .expect_err("cycle");
         assert!(matches!(cycle, crate::StoreError::Conflict(message) if message.contains("cycle")));

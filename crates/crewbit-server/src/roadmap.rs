@@ -36,6 +36,8 @@ pub struct TaskIn {
     pub priority: String,
     #[serde(default)]
     pub acceptance: serde_json::Value,
+    #[serde(default)]
+    pub dependencies: Vec<String>,
 }
 #[derive(Debug, Deserialize)]
 pub struct DependencyIn {
@@ -64,6 +66,14 @@ pub fn routes(state: RoadmapState) -> Router {
         .route(
             "/api/v1/projects/{project_id}/tasks/{task_id}/dependencies",
             axum::routing::get(dependencies).post(add_dependency),
+        )
+        .route(
+            "/api/v1/projects/{project_id}/tasks/{task_id}",
+            axum::routing::put(edit_task),
+        )
+        .route(
+            "/api/v1/projects/{project_id}/tasks/{task_id}/history",
+            axum::routing::get(history),
         )
         .with_state(state)
 }
@@ -189,13 +199,16 @@ async fn create_task(
     if b.title.trim().is_empty() || b.title.len() > 300 {
         return problem_response(AuthProblem::new(ErrorCode::InvalidRequest, &r.0));
     }
-    let Ok(mut c) = s.auth.pool().acquire().await else {
+    if b.dependencies.len() > 256 {
+        return problem_response(AuthProblem::new(ErrorCode::InvalidRequest, &r.0));
+    }
+    let id = format!("task_{}", uuid::Uuid::new_v4().simple());
+    let Ok(mut tx) = s.auth.pool().begin().await else {
         return problem_response(AuthProblem::new(ErrorCode::InternalError, &r.0));
     };
-    let id = format!("task_{}", uuid::Uuid::new_v4().simple());
     match RoadmapRepository
         .create_task(
-            &mut c,
+            &mut tx,
             &id,
             &p,
             b.milestone_id.as_deref(),
@@ -208,7 +221,20 @@ async fn create_task(
         )
         .await
     {
-        Ok(v) => (StatusCode::CREATED, Json(v)).into_response(),
+        Ok(v) => {
+            for dep in &b.dependencies {
+                if let Err(e) = RoadmapRepository
+                    .add_dependency(&mut tx, &p, &id, dep)
+                    .await
+                {
+                    return map(&e, &r.0);
+                }
+            }
+            if tx.commit().await.is_err() {
+                return problem_response(AuthProblem::new(ErrorCode::InternalError, &r.0));
+            }
+            (StatusCode::CREATED, Json(v)).into_response()
+        }
         Err(e) => map(&e, &r.0),
     }
 }
@@ -216,7 +242,7 @@ async fn dependencies(
     State(s): State<RoadmapState>,
     Extension(r): Extension<RequestId>,
     h: HeaderMap,
-    Path((_p, t)): Path<(String, String)>,
+    Path((p, t)): Path<(String, String)>,
 ) -> Response {
     if let Err(x) = guard(&s, &h, &r.0, false).await {
         return x;
@@ -224,7 +250,7 @@ async fn dependencies(
     let Ok(mut c) = s.auth.pool().acquire().await else {
         return problem_response(AuthProblem::new(ErrorCode::InternalError, &r.0));
     };
-    match RoadmapRepository.dependencies(&mut c, &t).await {
+    match RoadmapRepository.dependencies(&mut c, &p, &t).await {
         Ok(v) => Json(v).into_response(),
         Err(e) => map(&e, &r.0),
     }
@@ -233,7 +259,7 @@ async fn add_dependency(
     State(s): State<RoadmapState>,
     Extension(r): Extension<RequestId>,
     h: HeaderMap,
-    Path((_p, t)): Path<(String, String)>,
+    Path((p, t)): Path<(String, String)>,
     Json(b): Json<DependencyIn>,
 ) -> Response {
     if let Err(x) = guard(&s, &h, &r.0, true).await {
@@ -243,10 +269,74 @@ async fn add_dependency(
         return problem_response(AuthProblem::new(ErrorCode::InternalError, &r.0));
     };
     match RoadmapRepository
-        .add_dependency(&mut c, &t, &b.depends_on_id)
+        .add_dependency(&mut c, &p, &t, &b.depends_on_id)
         .await
     {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => map(&e, &r.0),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DraftEdit {
+    title: String,
+    description: Option<String>,
+    priority: String,
+    acceptance: Vec<String>,
+    row_version: i64,
+}
+async fn edit_task(
+    State(s): State<RoadmapState>,
+    Extension(r): Extension<RequestId>,
+    h: HeaderMap,
+    Path((p, t)): Path<(String, String)>,
+    Json(b): Json<DraftEdit>,
+) -> Response {
+    if let Err(x) = guard(&s, &h, &r.0, true).await {
+        return x;
+    }
+    let Ok(mut tx) = s.auth.pool().begin().await else {
+        return problem_response(AuthProblem::new(ErrorCode::InternalError, &r.0));
+    };
+    let result = RoadmapRepository
+        .edit_draft(
+            &mut tx,
+            &p,
+            &t,
+            b.row_version,
+            &b.title,
+            b.description.as_deref(),
+            &b.priority,
+            &serde_json::json!(b.acceptance),
+            now_ms(),
+        )
+        .await;
+    match result {
+        Ok(task) => {
+            if tx.commit().await.is_err() {
+                return problem_response(AuthProblem::new(ErrorCode::InternalError, &r.0));
+            }
+            Json(task).into_response()
+        }
+        Err(e) => map(&e, &r.0),
+    }
+}
+
+async fn history(
+    State(s): State<RoadmapState>,
+    Extension(r): Extension<RequestId>,
+    h: HeaderMap,
+    Path((p, t)): Path<(String, String)>,
+) -> Response {
+    if let Err(x) = guard(&s, &h, &r.0, false).await {
+        return x;
+    }
+    let Ok(mut conn) = s.auth.pool().acquire().await else {
+        return problem_response(AuthProblem::new(ErrorCode::InternalError, &r.0));
+    };
+    match RoadmapRepository.history(&mut conn, &p, &t).await {
+        Ok(data) => Json(data).into_response(),
         Err(e) => map(&e, &r.0),
     }
 }

@@ -100,6 +100,18 @@ export async function listWiki(projectId: string): Promise<WikiItem[]> { return 
 export type Milestone = components['schemas']['Milestone'];
 export type RoadmapTask = components['schemas']['RoadmapTask'];
 export type TaskDependency = components['schemas']['TaskDependency'];
+export type DraftEdit = components['schemas']['DraftEdit'];
+
+export function editRoadmapTask(projectId:string, taskId:string, input:DraftEdit) {
+  return request<RoadmapTask>(`/api/v1/projects/${encodeURIComponent(projectId)}/tasks/${encodeURIComponent(taskId)}`, {
+    method:'PUT', body:JSON.stringify(input)
+  });
+}
+
+export function taskDependencies(projectId:string, taskId:string) {
+  return request<components['schemas']['TaskDependency'][]>(`/api/v1/projects/${encodeURIComponent(projectId)}/tasks/${encodeURIComponent(taskId)}/dependencies`);
+}
+
 export function createRoadmapTask(projectId: string, input: components['schemas']['TaskInput']) {
   return request<RoadmapTask>(`/api/v1/projects/${encodeURIComponent(projectId)}/tasks`, {
     method: 'POST', body: JSON.stringify(input)
@@ -128,3 +140,8 @@ export async function getPrototypeDraft(projectId: string, pageId: string): Prom
 
 export async function updatePrototypeDraft(projectId: string, pageId: string, baseRevision: number, tree: unknown): Promise<PrototypeDraft> { return request<PrototypeDraft>(`/api/v1/projects/${encodeURIComponent(projectId)}/prototypes/${encodeURIComponent(pageId)}/draft`, { method: 'PATCH', body: JSON.stringify({ base_revision: baseRevision, tree }) }); }
 export async function listPrototypeVersions(projectId: string, pageId: string): Promise<PrototypeVersion[]> { return request<PrototypeVersion[]>(`/api/v1/projects/${encodeURIComponent(projectId)}/prototypes/${encodeURIComponent(pageId)}/versions`); }
+
+export type TaskHistory = components['schemas']['TaskHistory'];
+export function taskHistory(projectId:string, taskId:string) {
+  return request<TaskHistory>(`/api/v1/projects/${encodeURIComponent(projectId)}/tasks/${encodeURIComponent(taskId)}/history`);
+}

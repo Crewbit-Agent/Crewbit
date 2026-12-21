@@ -201,12 +201,23 @@ test('owner setup, session persistence and sign-in on mobile', async ({ page }) 
   await expect(page.locator('#board-results .empty')).toBeVisible();
   const path = new URL(page.url()).hash.split('/');
   expect(path.at(-1)).toBe('kanban');
+  const taskUrl = '/api/v1/projects/'+path[2]+'/tasks';
+  const rejected = await page.request.post(taskUrl,{headers,data:{title:'Must roll back',dependencies:['missing']}});
+  expect(rejected.status()).toBe(404);
+  expect(await (await page.request.get(taskUrl)).json()).toEqual([]);
   for (const lane of ['planned','review','done','blocked']) {
     const result = await page.request.post('/api/v1/projects/'+path[2]+'/tasks',{
       headers,data:{title:'Map '+lane,lane,priority:lane === 'review' ? 'critical' : 'high',description:'Route <b>draft</b>',acceptance:['Local check']}
     });
     expect(result.ok()).toBe(true);
   }
+  const [first,second] = await (await page.request.get(taskUrl)).json();
+  const wrong = '/api/v1/projects/other/tasks/'+first.id+'/dependencies';
+  expect((await page.request.get(wrong)).status()).toBe(404);
+  expect((await page.request.post(wrong,{headers,data:{depends_on_id:second.id}})).status()).toBe(404);
+  expect((await page.request.put(taskUrl+'/'+first.id,{headers,data:{
+    title:'Stale',priority:'low',acceptance:[],row_version:first.row_version+1
+  }})).status()).toBe(409);
   await page.reload();
   await expect(page.locator('.lane-head .count')).toHaveText(['2','1','1','0']);
   await expect(page.locator('.task-card .pill.warning')).toHaveCount(1);
@@ -239,6 +250,10 @@ test('owner setup, session persistence and sign-in on mobile', async ({ page }) 
   await expect(modal.locator('.task-summary h2')).toHaveText('Map review');
   await expect(modal.locator('.multiline')).toHaveText('Route <b>draft</b>');
   await expect(modal.locator('.criteria')).toContainText('Local check');
+  for (const [tab,selector] of [['activity','.timeline'],['evidence','.gate'],['revisions','.empty'],['logs','.empty'],['overview','.criteria']]) {
+    await modal.locator('[data-value='+tab+']').click();
+    await expect(modal.locator('.detail-panel '+selector).first()).toBeVisible();
+  }
   await modal.locator('.dialog-head .ib').first().click();
   await expect(modal).toHaveClass(/expanded/);
   await modal.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)).then(() => true));
@@ -265,6 +280,8 @@ test('owner setup, session persistence and sign-in on mobile', async ({ page }) 
   await create.click();
   await expect(modal.locator('.form-error')).toBeVisible();
   await page.locator('#field-title').fill('Local route');
+  await page.locator('#dep-list summary').click();
+  await page.locator('#dep-list label').filter({hasText:'Map planned'}).locator('input').check();
   await page.locator('#field-description').fill('Plan <b>only</b>');
   await page.locator('#field-criteria').fill('First check\n  \nSecond check');
   await page.locator('#field-level').selectOption('high');
@@ -274,6 +291,7 @@ test('owner setup, session persistence and sign-in on mobile', async ({ page }) 
   await page.locator('#auth-login-password').fill(value);
   await page.locator('[data-auth-submit]').click();
   await expect(page.locator('#field-title')).toHaveValue('Local route');
+  await expect(page.locator('#dep-list input:checked')).toHaveCount(1);
   await expect(page.locator('#field-level')).toHaveValue('high');
   await create.click();
   const local = page.locator('.task-title').filter({hasText:'Local route'});
@@ -283,6 +301,22 @@ test('owner setup, session persistence and sign-in on mobile', async ({ page }) 
   await expect(modal.locator('.multiline')).toHaveText('Plan <b>only</b>');
   await expect(modal.locator('.criteria')).toContainText('First check');
   await expect(modal.locator('.criteria')).toContainText('Second check');
+  await expect(modal.locator('dl').last()).toContainText('Map planned');
+  await modal.locator('[data-action=editTask]').click();
+  await page.locator('#field-title').fill('Edited route');
+  await create.click();
+  await page.locator('#auth-login-password').fill(value);
+  await page.locator('[data-auth-submit]').click();
+  await expect(page.locator('#field-title')).toHaveValue('Edited route');
+  await create.click();
+  await expect(page.locator('.task-title').filter({hasText:'Edited route'})).toHaveCount(1);
+  await page.reload();
+  await page.locator('.task-title').filter({hasText:'Edited route'}).click();
+  await expect(modal.locator('dl').last()).toContainText('Map planned');
+  await modal.locator('[data-value=revisions]').click();
+  await expect(modal.locator('.revision-record')).toHaveCount(1);
+  await modal.locator('[data-value=logs]').click();
+  await expect(modal.locator('.console')).toContainText('revision v1');
   await page.keyboard.press('Escape');
   await page.locator('.project-link').click();
   await page.locator('#switch-search').fill('Map 10');
