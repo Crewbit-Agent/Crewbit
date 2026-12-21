@@ -39,8 +39,8 @@
     ['overview','Overview'],['projects','Projects'],['prd','PRD Studio'],['prototype','Prototype Studio'],['kanban','Kanban'],['roadmap','Roadmap'],['wiki','Wiki Codebase'],['repository','Repository'],['issues','Issues'],['branches','Branches'],['pull-requests','Pull Requests'],['ci','CI/CD'],['releases','Releases'],['templates','Template Library'],['knowledge','Knowledge Base'],['history','Project History'],['agents','Agents'],['skills','Skills'],['workflows','Workflows'],['health','Agent Health'],['recovery','Recovery Center'],['logs','Execution Logs'],['usage','Token & Cost Usage'],['resources','Resource Monitor'],['integrations','Integrations'],['notifications','Notifications'],['settings','Settings']
   ]);
   function routeFor(name: string): string { const key = [...routeNames.entries()].find(([, label]) => label === name)?.[0] ?? name.toLowerCase().replaceAll(' ', '-'); return key; }
-  function selectRoute(name: string): void { activeRoute = name; location.hash = `#/${routeFor(name)}`; }
-  function readHash(): void { const key = location.hash.replace(/^#\/?/, '').split('/').pop() ?? 'overview'; activeRoute = routeNames.get(key) ?? 'Overview'; }
+  function selectRoute(name: string): void { activeRoute = name; const key = routeFor(name); location.hash = selectedProject && !['Overview','Projects'].includes(name) ? `#/p/${selectedProject.id}/${key}` : `#/${key}`; }
+  function readHash(): void { const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean); const key = parts.at(-1) ?? 'overview'; activeRoute = routeNames.get(key) ?? 'Overview'; if (parts[0] === 'p' && parts[1]) { const project = projects.find((item) => item.id === parts[1]); if (project) selectedProject = project; } }
   onMount(() => { readHash(); const handler = () => readHash(); window.addEventListener('hashchange', handler); return () => window.removeEventListener('hashchange', handler); });
   function toggleTheme(): void { theme = theme === 'dark' ? 'light' : 'dark'; document.documentElement.dataset.theme = theme; }
   function toggleLocale(): void { locale = locale === 'en' ? 'id' : 'en'; document.documentElement.lang = locale; }
