@@ -10,6 +10,7 @@
   export let toggleTheme: () => void;
   export let toggleLocale: () => void;
   export let projects: Project[];
+  export let startProject: () => void;
   export let selectedProject: Project | undefined;
   export let switchProject: (p?: Project) => void;
   export let navigate: (key: string, p?: Project) => void;
@@ -120,12 +121,12 @@
       <button type="button" class="category more" data-action="menu" data-value="more" aria-expanded={menu === 'more'} on:click={e => openMenu('more',e.currentTarget)}>{en ? 'More' : 'Lainnya'}<Icon name="chevron-down" size={14} /></button>
     </nav>
     <div class="od-row tools">
-      <button type="button" class="cmd-btn" data-action="command" aria-label={commands} title={(en ? 'Search' : 'Cari')+' (Ctrl / ⌘ K)'} on:click={() => show('command')}><Icon name="search" size={20} /><kbd>⌘ K</kbd></button>
+      <button type="button" class="cmd-btn" data-action="command" aria-label={commands+' · ⌘ K'} title={(en ? 'Search' : 'Cari')+' (Ctrl / ⌘ K)'} on:click={() => show('command')}><Icon name="search" size={20} /><kbd>⌘ K</kbd></button>
       <button type="button" class="ib bell" aria-label={en ? 'Notifications' : 'Notifikasi'} title={en ? 'Notifications' : 'Notifikasi'} data-action="menu" data-value="bell" aria-expanded={menu === 'bell'} on:click={e => openMenu('bell',e.currentTarget)}><Icon name="bell" size={20} /></button>
       <i class="divider"></i>
       <div class="od-row quick">
         <button type="button" class="ib" data-action="theme" title={themeLabel} aria-label={themeLabel} on:click={toggleTheme}><Icon name={theme === 'dark' ? 'sun' : 'moon'} size={19} /></button>
-        <button type="button" data-action="menu" data-value="language" class="lang-direct" aria-label={en ? 'Language' : 'Bahasa'} title={en ? 'Language' : 'Bahasa'} aria-expanded={menu === 'language'} on:click={e => openMenu('language',e.currentTarget)}><Icon name="globe" />{locale.toUpperCase()}<Icon name="chevron-down" size={13} /></button>
+        <button type="button" data-action="menu" data-value="language" class="lang-direct" aria-label={en ? 'EN · Language' : 'ID · Bahasa'} title={en ? 'Language' : 'Bahasa'} aria-expanded={menu === 'language'} on:click={e => openMenu('language',e.currentTarget)}><Icon name="globe" />{locale.toUpperCase()}<Icon name="chevron-down" size={13} /></button>
       </div>
       <button type="button" class="user" data-action="menu" data-value="prefs" aria-label={preferences} title={preferences} aria-expanded={menu === 'prefs'} on:click={e => openMenu('prefs',e.currentTarget)}><span>{en ? 'O' : 'P'}</span></button>
       <button type="button" class="ib hamburger" data-action="mobileNav" aria-label="Menu" title="Menu" on:click={() => show('nav')}><Icon name="menu" size={22} /></button>
@@ -185,7 +186,7 @@
       {/each}
     </div>
     <hr />
-    {@render row(en ? 'Create project' : 'Buat proyek','plus',() => go('projects'))}
+    {@render row(en ? 'Create project' : 'Buat proyek','plus',() => { closeMenu(); dialog.close(); startProject(); })}
   {:else if menu === 'more'}
     {#each groups.filter(g => hiddenGroups.includes(g.key)) as g (g.key)}
       {@render row(g.label[lang],g.icon,() => go(g.home),group === g)}

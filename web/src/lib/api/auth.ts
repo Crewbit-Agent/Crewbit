@@ -80,7 +80,7 @@ export async function listProjects(): Promise<Project[]> {
   return result.items;
 }
 
-export async function createProject(input: { name: string; slug: string; description?: string }): Promise<Project> {
+export async function createProject(input: { name: string; slug: string; description?: string; output_locale?: string }): Promise<Project> {
   return request<Project>('/api/v1/projects', { method: 'POST', body: JSON.stringify(input) });
 }
 
