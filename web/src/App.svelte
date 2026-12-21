@@ -26,7 +26,6 @@
   let editorZoom = 100;
   let projectSlugEdited = false;
 
-  function markSlugEdited(): void { projectSlugEdited = true; }
   $: if (!projectSlugEdited && projectName) projectSlug = slugify(projectName);
 
   function slugify(value: string): string {
