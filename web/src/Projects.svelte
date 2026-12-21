@@ -11,7 +11,8 @@
   export let switchProject: (project:Project) => void;
   export let startProject: () => void;
 
-  let query = '', stage = '', sort = 'recent', list = false, page = 1;
+  export let stage: Project['status'] | '' = '';
+  let query = '', sort = 'recent', list = false, page = 1;
   let menu: Project | undefined;
   let trigger: HTMLButtonElement;
   let pop: HTMLDivElement;

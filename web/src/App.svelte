@@ -79,6 +79,13 @@
   void agentRegistry; void prd; void prdVersions; void wiki; void prdProblem; void roadmapTasks; void scmConnection; void prototypePages; void editorZoom; void updatePassword;
 
 
+  let projectStage: Project['status'] | '' = '';
+  function browseStage(status: Project['status']) {
+    projectStage = status;
+    navigate('projects');
+  }
+  $: if (activeRoute !== 'Projects') projectStage = '';
+
   let draft: Draft | undefined;
   function startProject() {
     notice = error = '';
@@ -147,6 +154,7 @@
       const brief = [description.trim(), (locale === 'en' ? 'Objective: ' : 'Tujuan: ') + goal.trim(),
         constraints.trim() && (locale === 'en' ? 'Constraints: ' : 'Batasan: ') + constraints.trim()];
       const created = await createProject({ name: name.trim(), slug, description: brief.filter(Boolean).join('\n\n'), output_locale: output });
+      projectStage = '';
       projects = [created, ...projects];
       draft = undefined;
       navigate('projects');
@@ -247,7 +255,7 @@
     {#if notice}<p class="notice" role="status">{notice}</p>{/if}{#if error && !draft}<p class="error" role="alert">{error}</p>{/if}
     {#if activeRoute === 'Projects'}
       {#key projects}
-        <Projects {projects} {locale} {navigate} {switchProject} {startProject} />
+        <Projects stage={projectStage} {projects} {locale} {navigate} {switchProject} {startProject} />
       {/key}
     {:else if activeRoute === 'Overview'}
       {#if !projects.length}
@@ -271,7 +279,7 @@
           </button>
         </div>
       {:else}
-        <Overview {startProject} {projects} project={selectedProject} {locale} {navigate} {switchProject} {scmConnection} />
+        <Overview {browseStage} {startProject} {projects} project={selectedProject} {locale} {navigate} {switchProject} {scmConnection} />
       {/if}
     {:else if activeRoute === 'PRD Studio'}<section class="module-grid"><article class="surface"><p class="eyebrow">PRD Studio</p><h2>{prd?.title ?? 'Product requirements'}</h2><p class="muted">{prd?.status ?? (prdProblem || 'Select a project to load its local PRD.')}</p></article><article class="surface"><h3>Versions</h3>{#if prdVersions.length}<ul>{#each prdVersions as version (version.version_no)}<li>v{version.version_no} · {version.created_at}</li>{/each}</ul>{:else}<p class="muted">No verified versions yet.</p>{/if}</article></section>
     {:else if activeRoute === 'Wiki Codebase'}<section class="surface"><p class="eyebrow">Knowledge</p><h2>Wiki Codebase</h2>{#if wiki.length}<div class="stack-list">{#each wiki as item (item.id)}<article><h3>{item.title}</h3><p class="muted">{item.slug}</p></article>{/each}</div>{:else}<p class="muted">No wiki entries for the selected project.</p>{/if}</section>

@@ -98,7 +98,7 @@
           {#each [0,1,2,3] as i (i)}<i class:done={i <= draft.step}></i>{/each}
         </div>
       </div>
-      <div class="od-stack g16">
+      <div class="od-stack {draft.step === 1 ? 'g12' : 'g16'}">
         {#if draft.step === 0}
           <div class="od-field field">
             <label for="field-name">{name} <span class="required">*</span></label>
@@ -119,6 +119,10 @@
           {@render pick('origin','blank',blank,en ? 'Start with a clean workspace.' : 'Mulai dengan ruang kerja kosong.',true)}
           {@render pick('origin','template','Template',en ? 'Unavailable' : 'Tidak tersedia')}
           {@render pick('origin','history',en ? 'Previous project' : 'Proyek terdahulu',en ? 'Source project' : 'Proyek sumber')}
+          <div class="od-field field">
+            <label for="field-knowledgeId">{en ? 'Validated global note' : 'Catatan global tervalidasi'}</label>
+            <select id="field-knowledgeId" name="knowledgeId" disabled><option value="">{en ? 'None' : 'Tidak ada'}</option></select>
+          </div>
         {:else if draft.step === 2}
           {@render pick('mode','new',en ? 'New private repository' : 'Repositori privat baru','main · development')}
           {@render pick('mode','existing',en ? 'Connect an existing repository' : 'Hubungkan repositori yang ada',en ? 'Unavailable' : 'Tidak tersedia')}

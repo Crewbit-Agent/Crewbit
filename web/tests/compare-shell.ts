@@ -8,7 +8,9 @@ const source = '/Users/muhammadabid/Project/Crewbit/sc/docs/design-reference/Cre
 async function geometry(page: Page, populated:boolean,route:string) {
   return page.evaluate(async ({populated,route}) => {
     await document.fonts.ready;
-    return ['#shell','.top-line','.brand','.project-picker','.primary-nav','.tools','.under-line','.context-tabs','.page-heading',...(route === 'wizard' ? ['dialog[open]','dialog[open] .dialog-head','dialog[open] .dialog-body','#field-name','#field-goal','#field-output','dialog[open] .dialog-foot'] : route === 'projects' ? ['.toolbar','#projects-q','.project-grid','.project-card','.project-title','.proj-meta'] : populated ? ['.overview-grid','.metrics','.stat-tile','.attention','.recent'] : ['.empty'])].map(selector => {
+    return ['#shell','.top-line','.brand','.project-picker','.primary-nav','.tools','.under-line','.context-tabs','.page-heading',...(route === 'wizard' ? ['dialog[open]','dialog[open] .dialog-head','dialog[open] .dialog-body',...(document.querySelector('#field-name') ? ['#field-name','#field-goal','#field-output'] :
+      document.querySelector('#field-knowledgeId') ? ['#field-knowledgeId'] :
+      document.querySelector('#field-repo') ? ['#field-owner','#field-repo'] : ['dialog[open] dl']),'dialog[open] .dialog-foot'] : route === 'projects' ? ['.toolbar','#projects-q','.project-grid','.project-card','.project-title','.proj-meta'] : populated ? ['.overview-grid','.metrics','.stat-tile','.attention','.recent'] : ['.empty'])].map(selector => {
       const el = document.querySelector(selector)!;
       const {x,y,width,height} = el.getBoundingClientRect();
       const {fontFamily,fontSize,color,backgroundColor,display,gap,padding} = getComputedStyle(el);
@@ -50,48 +52,61 @@ export async function compareShell(app: Page,populated=false,route='overview') {
           await page.evaluate(() => Promise.all(document.getAnimations().filter(a=>a.effect?.getTiming().iterations !== Infinity).map(a=>a.finished.catch(()=>{}))));
         }
       }
-      const key = (route === 'wizard' ? 'wizard-' : route === 'projects' ? 'projects-' : populated ? "atlas-" : "")+[width,theme,lang].join('-');
-      const [original,actual] = await Promise.all([geometry(reference,populated,route),geometry(app,populated,route)]);
-      const [a,b] = await Promise.all([reference,app].map(async (page,i) => {
-        const bytes = await page.screenshot({path:directory+'/'+key+'-'+i+'.png',animations:'disabled'});
-        return bytes.toString('base64');
-      }));
-      const comparison = await reference.evaluate(async ([a,b]) => {
-        const [left,right] = await Promise.all([a,b].map(async data => {
-          const img = new Image();
-          img.src = 'data:image/png;base64,'+data;
-          await img.decode();
-          return img;
-        }));
-        const canvas = document.createElement('canvas');
-        canvas.width = innerWidth*2;
-        canvas.height = innerHeight;
-        const ctx = canvas.getContext('2d')!;
-        ctx.drawImage(left!,0,0);
-        ctx.drawImage(right!,innerWidth,0);
-        const pair = canvas.toDataURL();
-        const l = ctx.getImageData(0,0,innerWidth,innerHeight).data;
-        const r = ctx.getImageData(innerWidth,0,innerWidth,innerHeight).data;
-        const count = (height:number) => {
-          let n=0;
-          for(let i=0;i<innerWidth*height*4;i+=4) {
-            if(l[i]!==r[i] || l[i+1]!==r[i+1] || l[i+2]!==r[i+2]) n++;
+      const steps = route === 'wizard' ? 4 : 1;
+      for (let step = 1; step <= steps; step++) {
+        if (step > 1) {
+          for (const page of [app,reference]) {
+            if (step === 2) {
+              await page.locator('#field-name').fill('Borealis');
+              await page.locator('#field-goal').fill('Plan a local map');
+            }
+            await page.locator('dialog[open] .dialog-foot .primary').click({timeout:3000});
+            await page.locator(['','','#field-knowledgeId','#field-repo','dialog[open] dl'][step]!).waitFor({timeout:3000});
+            if (step === 3) await page.locator('input[value=defer]').check();
           }
-          return n;
-        };
-        return {pair,header:count(document.querySelector('#shell')!.clientHeight),full:count(innerHeight)};
-      },[a,b]);
-      await writeFile(directory+'/'+key+'-pair.png',Buffer.from(comparison.pair.split(',')[1]!,'base64'));
-      const differences = original.filter((row,i) => JSON.stringify(row)!==JSON.stringify(actual[i])).map(row=>row.selector);
-      results.push({key,original,actual,differences,headerPixels:comparison.header,fullPixels:comparison.full});
-      if (route === 'wizard') {
-        for (const page of [app,reference]) {
-          await page.keyboard.press('Escape');
-          await page.locator('#field-name').waitFor({state:'hidden',timeout:3000});
         }
+        const key = (route === 'wizard' ? 'wizard-'+step+'-' : route === 'projects' ? 'projects-' : populated ? "atlas-" : "")+[width,theme,lang].join('-');
+        const [original,actual] = await Promise.all([geometry(reference,populated,route),geometry(app,populated,route)]);
+        const [a,b] = await Promise.all([reference,app].map(async (page,i) => {
+          const bytes = await page.screenshot({path:directory+'/'+key+'-'+i+'.png',animations:'disabled'});
+          return bytes.toString('base64');
+        }));
+        const comparison = await reference.evaluate(async ([a,b]) => {
+          const [left,right] = await Promise.all([a,b].map(async data => {
+            const img = new Image();
+            img.src = 'data:image/png;base64,'+data;
+            await img.decode();
+            return img;
+          }));
+          const canvas = document.createElement('canvas');
+          canvas.width = innerWidth*2;
+          canvas.height = innerHeight;
+          const ctx = canvas.getContext('2d')!;
+          ctx.drawImage(left!,0,0);
+          ctx.drawImage(right!,innerWidth,0);
+          const pair = canvas.toDataURL();
+          const l = ctx.getImageData(0,0,innerWidth,innerHeight).data;
+          const r = ctx.getImageData(innerWidth,0,innerWidth,innerHeight).data;
+          const count = (height:number) => {
+            let n=0;
+            for(let i=0;i<innerWidth*height*4;i+=4) {
+              if(l[i]!==r[i] || l[i+1]!==r[i+1] || l[i+2]!==r[i+2]) n++;
+            }
+            return n;
+          };
+          return {pair,header:count(document.querySelector('#shell')!.clientHeight),full:count(innerHeight)};
+        },[a,b]);
+        await writeFile(directory+'/'+key+'-pair.png',Buffer.from(comparison.pair.split(',')[1]!,'base64'));
+        const differences = original.filter((row,i) => JSON.stringify(row)!==JSON.stringify(actual[i])).map(row=>row.selector);
+        results.push({key,original,actual,differences,headerPixels:comparison.header,fullPixels:comparison.full});
+        console.log(key,differences,comparison.header,comparison.full);
+        expect(await app.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       }
-      console.log(key,differences,comparison.header,comparison.full);
-      expect(await app.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      if (route === 'wizard') {
+        await app.keyboard.press('Escape');
+        await reference.reload();
+        await reference.locator('#shell .brand').waitFor({timeout:5000});
+      }
     }
   }
   await writeFile(directory+(route === 'wizard' ? '/wizard-report.json' : route === 'projects' ? '/projects-report.json' : populated ? '/atlas-report.json' : '/report.json'),JSON.stringify(results,null,2));

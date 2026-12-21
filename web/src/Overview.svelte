@@ -3,6 +3,7 @@
   import Icon from './Icon.svelte';
   import { listMilestones, listRoadmapTasks, type Project, type ScmConnection, type RoadmapTask } from './lib/api/auth';
 
+  export let browseStage: (status: Project['status']) => void;
   export let startProject: () => void;
   export let projects: Project[];
   export let project: Project | undefined;
@@ -193,7 +194,7 @@
         {#each stages as [key] (key)}
           {@const count = projects.filter(item => item.status === key).length}
           {#if key !== 'provisioning' || count}
-            <button class="od-row between" type="button" on:click={() => navigate('projects')}>
+            <button class="od-row between" type="button" data-action="browseStage" data-value={key} on:click={() => browseStage(key)}>
               <ProjectBadge status={key} {en} /><span class="od-row">{count}<Icon name="chevron-right" size={16} /></span>
             </button>
           {/if}
