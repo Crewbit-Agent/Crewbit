@@ -56,6 +56,10 @@ fn default_priority() -> String {
 pub fn routes(state: RoadmapState) -> Router {
     Router::new()
         .route(
+            "/api/v1/projects/{project_id}/roadmap",
+            axum::routing::get(plan).patch(change_plan),
+        )
+        .route(
             "/api/v1/projects/{project_id}/roadmap/milestones",
             axum::routing::get(milestones).post(create_milestone),
         )
@@ -337,6 +341,47 @@ async fn history(
     };
     match RoadmapRepository.history(&mut conn, &p, &t).await {
         Ok(data) => Json(data).into_response(),
+        Err(e) => map(&e, &r.0),
+    }
+}
+
+use crewbit_store::repo::planning;
+async fn plan(
+    State(s): State<RoadmapState>,
+    Extension(r): Extension<RequestId>,
+    h: HeaderMap,
+    Path(p): Path<String>,
+) -> Response {
+    handle_plan(s, r, h, p, None).await
+}
+async fn change_plan(
+    State(s): State<RoadmapState>,
+    Extension(r): Extension<RequestId>,
+    h: HeaderMap,
+    Path(p): Path<String>,
+    Json(input): Json<planning::Change>,
+) -> Response {
+    handle_plan(s, r, h, p, Some(input)).await
+}
+async fn handle_plan(
+    s: RoadmapState,
+    r: RequestId,
+    h: HeaderMap,
+    p: String,
+    input: Option<planning::Change>,
+) -> Response {
+    if let Err(x) = guard(&s, &h, &r.0, input.is_some()).await {
+        return x;
+    }
+    let Ok(mut c) = s.auth.pool().acquire().await else {
+        return problem_response(AuthProblem::new(ErrorCode::InternalError, &r.0));
+    };
+    let result = match input {
+        Some(command) => planning::change(&mut c, &p, command, now_ms()).await,
+        None => planning::read(&mut c, &p).await,
+    };
+    match result {
+        Ok(v) => Json(v).into_response(),
         Err(e) => map(&e, &r.0),
     }
 }

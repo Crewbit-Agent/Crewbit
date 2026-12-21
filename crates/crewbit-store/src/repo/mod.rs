@@ -9,6 +9,7 @@ pub mod events;
 pub mod execution;
 pub mod knowledge;
 pub mod outbox;
+pub mod planning;
 pub mod prd;
 pub mod project;
 pub mod prototype;

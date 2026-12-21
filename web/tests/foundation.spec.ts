@@ -363,6 +363,38 @@ test('owner setup, session persistence and sign-in on mobile', async ({ page }) 
   await expect(page.locator('.version-row')).toHaveCount(2);
   await page.locator('.version-row').last().locator('button').click();
   await expect(page.locator('#md-output')).toHaveText('Local brief');
+  await page.evaluate(id=>{location.hash='#/p/'+id+'/roadmap';},projectId);
+  const mapUrl='/api/v1/projects/'+projectId+'/roadmap';
+  await page.locator('[data-action=generateMap]').click();
+  const savePhase=modal.locator('.dialog-foot .primary');
+  await modal.locator('#field-name').fill('Plan Atlas');
+  await modal.locator('#field-goal').fill('Local maps');
+  await modal.locator('#field-req').fill('REQ-1');
+  await modal.locator('#field-criteria').fill('Works offline');
+  await modal.locator('#field-start').fill('2028-03-01');
+  await savePhase.click();
+  await expect(modal.locator('[role=alert]')).toBeVisible();
+  await modal.locator('#field-end').fill('2028-03-15');
+  await savePhase.click();
+  await expect(page.locator('.phase-bar')).toHaveCount(1);
+  await page.locator('[data-action=mapMode]').last().click();
+  await expect(page.locator('.table-mode .phase-name')).toContainText('Plan Atlas');
+  await page.locator('[data-action=publishMap]').click();
+  await savePhase.click();
+  await expect(page.locator('[data-action=taskPlan]')).toBeVisible();
+  await page.reload();
+  await expect(page.locator('.phase-name')).toContainText('Plan Atlas');
+  const published=await (await page.request.get(mapUrl)).json();
+  expect(published.draft).toBe(false);
+  expect(published.history[0].prd_id).toBe((await (await page.request.get(prdUrl+'/versions')).json())[0].id);
+  expect((await (await page.request.get('/api/v1/projects/'+path[2]+'/roadmap')).json()).phases).toEqual([]);
+  expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
+  if(process.env.CREWBIT_COMPARE_ROADMAP==='1'){
+    test.setTimeout(300000);
+    await (await import('./compare-shell')).compareShell(page,true,'roadmap');
+  }
+  await page.evaluate(id=>{location.hash='#/p/'+id+'/prd';},projectId);
+  await expect(page.locator('#md-output h3')).toHaveText('Item 0');
   await page.reload();
   await expect(page.locator('#md-output h3')).toHaveText('Item 0');
   const snapshots = await (await page.request.get(prdUrl+'/versions')).json();

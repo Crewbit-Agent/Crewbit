@@ -1477,6 +1477,56 @@
           }
         }
       }
+    },
+    "/api/v1/projects/{project_id}/roadmap": {
+      "get": {
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Project roadmap",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoadmapPlan"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Project roadmap",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoadmapPlan"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanChange"
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2923,6 +2973,200 @@
             "type": "boolean"
           }
         }
+      },
+      "PlanPhase": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "goal": {
+            "type": "string"
+          },
+          "details": {
+            "type": "object",
+            "properties": {
+              "owner": {
+                "type": "string"
+              },
+              "start": {
+                "type": "string"
+              },
+              "end": {
+                "type": "string"
+              },
+              "dep": {
+                "type": "string"
+              },
+              "requirement": {
+                "type": "string"
+              },
+              "criteria": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "owner",
+              "start",
+              "end",
+              "dep",
+              "requirement",
+              "criteria"
+            ],
+            "additionalProperties": false
+          },
+          "tasks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "goal",
+          "details",
+          "tasks"
+        ],
+        "additionalProperties": false
+      },
+      "RoadmapPlan": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string"
+          },
+          "approved": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "draft": {
+            "type": "boolean"
+          },
+          "phases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlanPhase"
+            }
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "version": {
+                  "type": "integer"
+                },
+                "prd_id": {
+                  "type": "string"
+                },
+                "published_at": {
+                  "type": "integer"
+                },
+                "phases": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PlanPhase"
+                  }
+                }
+              },
+              "required": [
+                "version",
+                "prd_id",
+                "published_at",
+                "phases"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "token",
+          "approved",
+          "draft",
+          "phases",
+          "history"
+        ],
+        "additionalProperties": false
+      },
+      "PlanChange": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "edit"
+                ]
+              },
+              "token": {
+                "type": "string"
+              },
+              "phase": {
+                "$ref": "#/components/schemas/PlanPhase"
+              }
+            },
+            "required": [
+              "action",
+              "token",
+              "phase"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "move"
+                ]
+              },
+              "token": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "up": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "action",
+              "token",
+              "id",
+              "up"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "publish"
+                ]
+              },
+              "token": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "token"
+            ],
+            "additionalProperties": false
+          }
+        ]
       }
     }
   }

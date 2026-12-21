@@ -154,3 +154,12 @@ export function writePrd(projectId:string, command:
     method:'POST',body:JSON.stringify(command.body)
   });
 }
+
+export type Plan = components['schemas']['RoadmapPlan'];
+export type Phase = components['schemas']['PlanPhase'];
+export type PlanChange = components['schemas']['PlanChange'];
+export function canWritePlan() { return !!csrfToken; }
+export function roadmap(project:string, change?:PlanChange) {
+  return request<Plan>('/api/v1/projects/'+encodeURIComponent(project)+'/roadmap',
+    change ? {method:'PATCH',body:JSON.stringify(change)} : {});
+}
