@@ -8,7 +8,8 @@ const source = '/Users/muhammadabid/Project/Crewbit/sc/docs/design-reference/Cre
 async function geometry(page: Page, populated:boolean,route:string) {
   return page.evaluate(async ({populated,route}) => {
     await document.fonts.ready;
-    return ['#shell','.top-line','.brand','.project-picker','.primary-nav','.tools','.under-line','.context-tabs','.page-heading',...(document.querySelector('dialog[open].task-detail') ? ['dialog[open]','.task-summary','.task-detail .context-tabs','.detail-panel','.criteria'] :
+    return ['#shell','.top-line','.brand','.project-picker','.primary-nav','.tools','.under-line','.context-tabs','.page-heading',...(document.querySelector('dialog[open] #field-title') ? ['dialog[open]','#field-title','#field-description','#field-criteria','#field-level','#dep-list','.drawer .dialog-foot'] :
+      document.querySelector('dialog[open].task-detail') ? ['dialog[open]','.task-summary','.task-detail .context-tabs','.detail-panel','.criteria'] :
       document.querySelector('dialog[open] #field-level') ? ['dialog[open]','#field-level','#field-sort','dialog[open] .dialog-foot'] :
       route === 'kanban' ? ['.board-page','.board-meta','.toolbar','#board-q','.board-grid','.lane','.task-card'] : route === 'wizard' ? ['dialog[open]','dialog[open] .dialog-head','dialog[open] .dialog-body',...(document.querySelector('#field-name') ? ['#field-name','#field-goal','#field-output'] :
       document.querySelector('#field-knowledgeId') ? ['#field-knowledgeId'] :
@@ -66,13 +67,13 @@ export async function compareShell(app: Page,populated=false,route='overview') {
           await page.evaluate(() => Promise.all(document.getAnimations().filter(a=>a.effect?.getTiming().iterations !== Infinity).map(a=>a.finished.catch(()=>{}))));
         }
       }
-      const steps = route === 'wizard' ? 4 : route === 'kanban' ? 3 : 1;
+      const steps = route === 'wizard' ? 4 : route === 'kanban' ? 4 : 1;
       for (let step = 1; step <= steps; step++) {
         if (route === 'kanban' && step > 1) {
           for (const page of [app,reference]) {
-            if (step === 3) await page.keyboard.press('Escape');
-            await page.locator(step === 2 ? '[data-action=filterTasks]' : '.task-title').first().click({timeout:4000});
-            await page.locator(step === 2 ? 'dialog[open] #field-level' : 'dialog[open] .criteria').waitFor({timeout:4000});
+            if (step >= 3) await page.keyboard.press('Escape');
+            await page.locator(step === 4 ? '.page-heading [data-action=newTask]' : step === 2 ? '[data-action=filterTasks]' : '.task-title').first().click({timeout:4000});
+            await page.locator(step === 4 ? 'dialog[open] #field-title' : step === 2 ? 'dialog[open] #field-level' : 'dialog[open] .criteria').waitFor({timeout:4000});
             await page.evaluate(() => Promise.all(document.getAnimations().filter(a=>a.effect?.getTiming().iterations !== Infinity).map(a=>a.finished.catch(()=>{}))));
           }
         } else if (step > 1) {
