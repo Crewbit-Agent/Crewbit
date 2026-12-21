@@ -64,11 +64,39 @@ test('owner setup, session persistence and sign-in on mobile', async ({ page }) 
   await expect(page.locator('#shell')).toBeVisible();
   await page.reload();
   await expect(page.locator('#shell')).toBeVisible();
+  await expect(page.locator('#work .empty h3')).toHaveText('Create your first project');
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await page.locator('#shell .hamburger').click();
+  await expect(page.locator('dialog .menu-item')).toHaveCount(29);
+  await page.getByRole('button', { name: 'Resource Monitor', exact: true }).click();
+  await expect(page.locator('.context-tabs [aria-current]')).toHaveText('Resource Monitor');
+  await page.keyboard.press('Control+k');
+  await page.locator('#cmd-input').fill('Overview');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('dialog')).not.toBeVisible();
+  await expect(page.locator('#work .empty')).toBeVisible();
+  await page.locator('.project-picker').click();
+  await expect(page.locator('#switch-search')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.project-picker')).toBeFocused();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.locator('#shell .hamburger').click();
+  await page.getByRole('button', { name: 'Preferences' }).click();
   await page.getByRole('button', { name: 'Logout' }).click();
   await expect(page.locator('#auth-heading')).toHaveText('Sign in to Crewbit');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.evaluate(() => document.fonts.ready.then(() => true));
+  await expect(page.locator('#auth-view .cb-auth-card')).toHaveCSS('width', '358px');
+  await expect(page.locator('#auth-view .brand')).toHaveCSS('width', '152px');
+  if (process.platform === 'darwin') {
+    await expect(page).toHaveScreenshot('accepted-login.png', { animations: 'disabled' });
+  }
   await page.locator('#auth-login-password').fill(value);
   await page.locator('[data-auth-submit]').click();
   await expect(page.locator('#shell')).toBeVisible();
+  if (process.env.CREWBIT_COMPARE_SHELL === '1') {
+    test.setTimeout(90000);
+    await (await import('./compare-shell')).compareShell(page);
+  }
 });
