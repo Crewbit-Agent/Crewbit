@@ -1330,6 +1330,51 @@
             }
           }
         }
+      },
+      "post": {
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          },
+          {
+            "name": "page_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "base_revision"
+                ],
+                "properties": {
+                  "base_revision": {
+                    "type": "integer"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved revision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrototypeVersion"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/projects/{project_id}/prototypes/{page_id}/export": {
@@ -2786,7 +2831,8 @@
             "$ref": "#/components/schemas/PrototypePage"
           },
           "tree": {
-            "type": "object"
+            "type": "object",
+            "additionalProperties": true
           },
           "revision": {
             "type": "integer"
@@ -2828,7 +2874,8 @@
         "type": "object",
         "required": [
           "title",
-          "slug"
+          "slug",
+          "tree"
         ],
         "properties": {
           "title": {
@@ -2838,7 +2885,7 @@
             "type": "string"
           },
           "tree": {
-            "type": "object"
+            "$ref": "#/components/schemas/PrototypeTree"
           }
         }
       },
@@ -2853,7 +2900,7 @@
             "type": "integer"
           },
           "tree": {
-            "type": "object"
+            "$ref": "#/components/schemas/PrototypeTree"
           }
         }
       },
@@ -3167,6 +3214,71 @@
             "additionalProperties": false
           }
         ]
+      },
+      "PrototypeTree": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "page"
+            ]
+          },
+          "children": {
+            "type": "array",
+            "maxItems": 256,
+            "items": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                    },
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "heading",
+                        "text",
+                        "button"
+                      ]
+                    },
+                    "text": {
+                      "type": "string",
+                      "pattern": "^[^<>]*$",
+                      "maxLength": 8192
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "type",
+                    "text"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "type",
+          "children"
+        ],
+        "additionalProperties": false
       }
     }
   }

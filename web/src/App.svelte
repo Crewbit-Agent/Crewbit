@@ -44,6 +44,7 @@
     view = 'login';
     error = locale === 'en' ? 'Sign in again and review the draft before submitting.' : 'Login kembali dan tinjau draf sebelum mengirim.';
   }
+  import PrototypeStudio from './PrototypeStudio.svelte';
   import Roadmap from './Roadmap.svelte';
   import Icon from './Icon.svelte';
   import { groups } from './navigation';
@@ -309,7 +310,7 @@
       cancel={() => { draft = undefined; error = ''; }} />
   {/if}
   <main id="work" class="frame" tabindex="-1">
-    {#if activeRoute !== 'Overview' && activeRoute !== 'Projects' && activeRoute !== 'Kanban' && activeRoute !== 'PRD Studio' && activeRoute !== 'Roadmap'}
+    {#if activeRoute !== 'Overview' && activeRoute !== 'Projects' && activeRoute !== 'Kanban' && activeRoute !== 'PRD Studio' && activeRoute !== 'Roadmap' && activeRoute !== 'Prototype Studio'}
       <div class="page-heading od-row between wrap g16">
         <h1 tabindex="-1">{label(activeRoute)}</h1>
         <div class="od-cluster g12">
@@ -383,7 +384,15 @@
       {:else}
         <div class="panel studio-placeholder"><div class="empty"><h3>{locale === 'en' ? 'Select a project' : 'Pilih proyek'}</h3><button class="btn primary" on:click={() => navigate('projects')}>{locale === 'en' ? 'Projects' : 'Proyek'}</button></div></div>
       {/if}
-    {:else if activeRoute === 'Prototype Studio'}<section class="surface"><p class="eyebrow">Prototype Studio</p><h2>Prototype pages</h2>{#if prototypePages.length}<div class="project-grid">{#each prototypePages as page (page.id)}<article class="project-card"><strong>{page.title}</strong><span>{page.slug}</span></article>{/each}</div>{:else}<p class="muted">No prototype pages for the selected project.</p>{/if}</section>
+    {:else if activeRoute === 'Prototype Studio'}
+      {#if selectedProject}
+        {#key selectedProject.id}
+          <PrototypeStudio project={selectedProject} {navigate} {locale} approved={!!prdVersions[0]?.approved_at}
+            reauth={()=>{clearProject();projects=[];view='login';}}/>
+        {/key}
+      {:else}
+        <button class="btn primary" on:click={()=>navigate('projects')}>{locale==='en'?'Select a project':'Pilih proyek'}</button>
+      {/if}
     {:else if activeRoute === 'Repository'}<section class="surface"><p class="eyebrow">Source control</p><h2>Repository</h2>{#if scmConnection}<p>{scmConnection.repository_owner}/{scmConnection.repository_name} · {scmConnection.integration_branch}</p>{:else}<p class="muted">No repository integration configured. Local-first mode remains available.</p>{/if}</section>
     {:else}<section class="surface module-shell"><p class="eyebrow">{label(activeRoute)}</p><h2>{label(activeRoute)}</h2><p class="muted">{locale === 'en' ? 'This capability is unavailable or has no verified data yet. The approved layout remains available without simulated content.' : 'Kapabilitas ini belum tersedia atau belum memiliki data terverifikasi. Tata letak tetap tersedia tanpa konten simulasi.'}</p><div class="empty-state">—</div></section>{/if}
 </main>

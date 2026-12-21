@@ -3,6 +3,7 @@
 use crate::error::{Result, StoreError};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use sqlx::Connection;
 use sqlx::sqlite::SqliteConnection;
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
 pub struct PrototypePage {
@@ -32,11 +33,38 @@ pub struct PrototypeVersion {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct PrototypeRepository;
 fn valid_tree(tree: &serde_json::Value) -> bool {
-    let text = tree.to_string().to_lowercase();
-    !text.contains("<script")
-        && !text.contains("javascript:")
-        && !text.contains("onload=")
-        && tree.is_object()
+    let Some(root) = tree.as_object() else {
+        return false;
+    };
+    if root.len() != 2 || tree["type"] != "page" {
+        return false;
+    }
+    let Some(nodes) = root.get("children").and_then(serde_json::Value::as_array) else {
+        return false;
+    };
+    let mut ids = std::collections::HashSet::new();
+    nodes.len() <= 256
+        && tree.to_string().len() <= 262_144
+        && nodes.iter().all(|node| {
+            let Some(obj) = node.as_object() else {
+                return false;
+            };
+            let Some(id) = node["id"].as_str() else {
+                return false;
+            };
+            !id.is_empty()
+                && id.len() <= 64
+                && id
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+                && ids.insert(id)
+                && (obj.len() == 1
+                    || (obj.len() == 3
+                        && matches!(node["type"].as_str(), Some("heading" | "text" | "button"))
+                        && node["text"]
+                            .as_str()
+                            .is_some_and(|t| t.len() <= 8192 && !t.contains(['<', '>']))))
+        })
 }
 fn digest(tree: &serde_json::Value) -> String {
     let mut h = Sha256::new();
@@ -57,9 +85,13 @@ impl PrototypeRepository {
         if title.trim().is_empty() || slug.trim().is_empty() || !valid_tree(tree) {
             return Err(StoreError::Invalid("invalid prototype page or tree".into()));
         }
+        let mut tx = c.begin_with("BEGIN IMMEDIATE").await?;
+        let c = &mut *tx;
         sqlx::query("INSERT INTO prototype_pages(id,project_id,title,slug,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,?5)").bind(id).bind(project).bind(title.trim()).bind(slug.trim()).bind(now).execute(&mut *c).await?;
         sqlx::query("INSERT INTO prototype_drafts(page_id,tree_json,revision,updated_at) VALUES(?1,?2,1,?3)").bind(id).bind(tree.to_string()).bind(now).execute(&mut *c).await?;
-        self.get_draft(c, project, id).await
+        let saved = self.get_draft(c, project, id).await?;
+        tx.commit().await?;
+        Ok(saved)
     }
     pub async fn list_pages(
         &self,
@@ -99,6 +131,8 @@ impl PrototypeRepository {
         if !valid_tree(tree) {
             return Err(StoreError::Invalid("unsafe prototype tree".into()));
         }
+        let mut tx = c.begin_with("BEGIN IMMEDIATE").await?;
+        let c = &mut *tx;
         let current:Option<(i64,)>=sqlx::query_as("SELECT revision FROM prototype_drafts d JOIN prototype_pages p ON p.id=d.page_id WHERE d.page_id=?1 AND p.project_id=?2").bind(page).bind(project).fetch_optional(&mut *c).await?;
         let Some((revision,)) = current else {
             return Err(StoreError::NotFound("prototype draft".into()));
@@ -114,7 +148,9 @@ impl PrototypeRepository {
         .bind(page)
         .execute(&mut *c)
         .await?;
-        self.get_draft(c, project, page).await
+        let saved = self.get_draft(c, project, page).await?;
+        tx.commit().await?;
+        Ok(saved)
     }
     pub async fn snapshot(
         &self,
@@ -123,11 +159,32 @@ impl PrototypeRepository {
         page: &str,
         now: i64,
     ) -> Result<PrototypeVersion> {
+        self.save_revision(c, project, page, None, now).await
+    }
+    pub async fn save_revision(
+        &self,
+        c: &mut SqliteConnection,
+        project: &str,
+        page: &str,
+        expected: Option<i64>,
+        now: i64,
+    ) -> Result<PrototypeVersion> {
+        let mut tx = c.begin_with("BEGIN IMMEDIATE").await?;
+        let c = &mut *tx;
         let d = self.get_draft(c, project, page).await?;
+        if expected.is_some_and(|r| r != d.revision) || !valid_tree(&d.tree) {
+            return Err(StoreError::Conflict("prototype revision mismatch".into()));
+        }
+        if let Some(existing)=sqlx::query_as("SELECT id,page_id,revision,tree_json,digest,created_at FROM prototype_versions WHERE page_id=? AND revision=?").bind(page).bind(d.revision).fetch_optional(&mut *c).await?{
+            tx.commit().await?;
+            return Ok(existing);
+        }
         let id = format!("pv_{}", uuid::Uuid::new_v4().simple());
         let raw = d.tree.to_string();
         sqlx::query("INSERT INTO prototype_versions(id,page_id,revision,tree_json,digest,created_at) VALUES(?1,?2,?3,?4,?5,?6)").bind(&id).bind(page).bind(d.revision).bind(raw).bind(digest(&d.tree)).bind(now).execute(&mut *c).await?;
-        Ok(sqlx::query_as("SELECT id,page_id,revision,tree_json,digest,created_at FROM prototype_versions WHERE id=?1").bind(id).fetch_one(&mut *c).await?)
+        let saved=sqlx::query_as("SELECT id,page_id,revision,tree_json,digest,created_at FROM prototype_versions WHERE id=?1").bind(id).fetch_one(&mut *c).await?;
+        tx.commit().await?;
+        Ok(saved)
     }
     pub async fn versions(
         &self,
@@ -190,5 +247,38 @@ mod tests {
             .await
             .expect("snapshot");
         assert_eq!(version.revision, 2);
+        assert!(matches!(
+            r.save_revision(&mut c, "p1", "page1", Some(1), 6).await,
+            Err(StoreError::Conflict(_))
+        ));
+        assert!(matches!(
+            r.save_revision(&mut c, "other", "page1", Some(2), 7).await,
+            Err(StoreError::NotFound(_))
+        ));
+        assert_eq!(
+            version.id,
+            r.save_revision(&mut c, "p1", "page1", Some(2), 8)
+                .await
+                .unwrap()
+                .id
+        );
     }
+}
+
+#[test]
+fn only_unique_inert_layers_are_renderable() {
+    use serde_json::json;
+    for child in [
+        json!({"id":"a","type":"image","src":"https://invalid.test"}),
+        json!({"id":"a","type":"text","text":"<img>"}),
+        json!({"id":"a","type":"button","text":"ok","style":"url(x)"}),
+    ] {
+        assert!(!valid_tree(&json!({"type":"page","children":[child]})));
+    }
+    assert!(!valid_tree(
+        &json!({"type":"page","children":[{"id":"a"},{"id":"a"}]})
+    ));
+    assert!(valid_tree(
+        &json!({"type":"page","children":[{"id":"a","type":"text","text":"Hello"}]})
+    ));
 }
