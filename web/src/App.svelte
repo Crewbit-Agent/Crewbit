@@ -25,6 +25,14 @@
   let prototypePages: PrototypePage[] = [];
   let editorZoom = 100;
   let projectSlugEdited = false;
+  let activeRoute = 'overview';
+  const modules: Array<[string, string[]]> = [
+    ['Workspace',['Overview','Projects']], ['Development',['PRD Studio','Prototype Studio','Kanban','Roadmap','Wiki Codebase']],
+    ['Source Control',['Repository','Issues','Branches','Pull Requests','CI/CD','Releases']], ['Knowledge',['Template Library','Knowledge Base','Project History']],
+    ['Automation',['Agents','Skills','Workflows']], ['Monitoring',['Agent Health','Recovery Center','Execution Logs','Token & Cost Usage','Resource Monitor']],
+    ['System',['Integrations','Notifications','Settings']]
+  ];
+  function selectRoute(name: string): void { activeRoute = name; }
 
   $: if (!projectSlugEdited && projectName) projectSlug = slugify(projectName);
 
@@ -131,55 +139,17 @@
     finally { busy = false; }
   }
 </script>
-
-<main class="shell">
-  <header class="brand"><span class="mark" aria-hidden="true">C</span><span>Crewbit</span></header>
-  {#if view === 'loading'}
-    <section class="card" aria-busy="true"><p>Memeriksa sesi…</p></section>
+<main class="app-shell">
+  <header class="topbar"><div class="brand"><span class="mark">C</span><span>Crewbit</span></div>
+    {#if view === 'workspace'}<nav class="pill-nav" aria-label="Primary navigation">{#each modules as group}<button class:active={group[0] === activeRoute} on:click={() => selectRoute(group[1][0] ?? group[0])}>{group[0]}</button>{/each}</nav><div class="top-actions"><button class="secondary" aria-label="Toggle theme" on:click={() => document.documentElement.classList.toggle('light')}>◐</button><button class="secondary" on:click={signOut}>Logout</button></div>{/if}
+  </header>
+  {#if view === 'loading'}<section class="surface"><p aria-busy="true">Memeriksa sesi…</p></section>
   {:else if view === 'workspace'}
-    <section class="card" aria-labelledby="welcome-title">
-      <p class="eyebrow">Workspace lokal</p><h1 id="welcome-title">Selamat datang di Crewbit</h1>
-      {#if notice}<p class="notice" role="status">{notice}</p>{/if}
-      {#if error}<p class="error" role="alert">{error}</p>{/if}
-      <div class="project-section">
-        <h2>Proyek lokal</h2>
-        {#if projects.length === 0}<p class="muted">Belum ada proyek. Buat proyek pertama Anda.</p>
-        {:else}<ul class="project-list">{#each projects as project (project.id)}<li><button class="project-link" type="button" on:click={() => openDocuments(project)}><strong>{project.name}</strong><span>{project.slug} · {project.local_storage_state}</span></button></li>{/each}</ul>{/if}
-        <details class="password-panel"><summary>Buat proyek</summary>
-          <form on:submit|preventDefault={addProject}>
-            <label for="project-name">Nama proyek</label><input id="project-name" bind:value={projectName} required maxlength="200" />
-            <label for="project-slug">Slug</label><input id="project-slug" bind:value={projectSlug} required />
-            <label for="project-description">Deskripsi (opsional)</label><textarea id="project-description" bind:value={projectDescription} maxlength="1000"></textarea>
-            <button type="submit" disabled={busy}>{busy ? 'Membuat…' : 'Buat proyek lokal'}</button>
-          </form>
-        </details>
-      </div>
-      {#if selectedProject}<div class="project-section" aria-live="polite"><h2>PRD Studio · {selectedProject.name}</h2>{#if prdProblem}<p class="error">{prdProblem}</p>{:else}<p class="muted">Status PRD: {prd?.status ?? 'draft'} · versi {prdVersions[0]?.version_no ?? '—'}</p><p class="muted">{wiki.length} catatan Wiki Codebase tersimpan.</p><h3>GitHub Development Workflow</h3><p class="muted">{scmConnection ? `${scmConnection.repository_owner}/${scmConnection.repository_name} · actor ${scmConnection.actor_login} · base ${scmConnection.integration_branch}` : 'SCM belum terhubung; mode lokal tetap aktif.'}</p><h3>Prototype editor</h3><div class="editor-toolbar" role="toolbar" aria-label="Prototype editor controls"><button class="secondary" type="button" on:click={() => editorZoom = Math.max(25, editorZoom - 10)} aria-label="Zoom out">−</button><span>{editorZoom}%</span><button class="secondary" type="button" on:click={() => editorZoom = Math.min(400, editorZoom + 10)} aria-label="Zoom in">+</button><button class="secondary" type="button" on:click={() => editorZoom = 100}>Reset</button></div><p class="muted">{prototypePages.length} halaman tersimpan; draf aman dengan ID stabil dan versi.</p><h3>Kanban</h3><div class="kanban" aria-label="Roadmap Kanban">{#each ['backlog', 'planned', 'in_progress', 'review', 'done'] as lane (lane)}<section class="kanban-lane"><h4>{lane}</h4>{#each roadmapTasks.filter((task) => task.lane === lane) as task (task.id)}<article class="kanban-card"><strong>{task.title}</strong><span>{task.priority} · {task.status}</span></article>{/each}</section>{/each}</div>{#if prdVersions[0]}<details><summary>Versi terbaru</summary><pre class="document-preview">{JSON.stringify(prdVersions[0].sections, null, 2)}</pre></details>{/if}{/if}</div>{/if}
-      {#if agentRegistry}<div class="project-section"><h2>Agent runtime</h2><p class="muted">Mode manual aktif. Runtime eksternal opsional dan belum dikonfigurasi.</p><ul class="project-list">{#each agentRegistry.supported as adapter (adapter.kind)}<li><strong>{adapter.kind}</strong><span>{adapter.health} · tidak aktif</span></li>{/each}</ul></div>{/if}
-      <details class="password-panel"><summary>Ganti passphrase</summary>
-        <form on:submit|preventDefault={updatePassword}>
-          <label for="current-password">Passphrase saat ini</label>
-          <input id="current-password" type="password" autocomplete="current-password" bind:value={currentPassword} required />
-          <label for="new-password">Passphrase baru</label>
-          <input id="new-password" type="password" autocomplete="new-password" minlength="15" bind:value={newPassword} required />
-          <button type="submit" disabled={busy}>{busy ? 'Menyimpan…' : 'Ubah passphrase'}</button>
-        </form>
-      </details>
-      <button class="secondary" type="button" on:click={signOut} disabled={busy}>Logout</button>
-    </section>
-  {:else}
-    <section class="card" aria-labelledby="auth-title">
-      <p class="eyebrow">Owner access</p>
-      <h1 id="auth-title">{view === 'setup' ? 'Siapkan Crewbit' : 'Login ke Crewbit'}</h1>
-      <p class="muted">{view === 'setup' ? 'Buat passphrase owner untuk memulai workspace lokal.' : 'Masukkan passphrase owner Anda.'}</p>
-      {#if notice}<p class="notice" role="status">{notice}</p>{/if}
-      {#if error}<p class="error" role="alert">{error}</p>{/if}
-      <form on:submit|preventDefault={() => submitAuth(view === 'setup' ? 'setup' : 'login')}>
-        <label for="password">Passphrase</label>
-        <div class="password-input"><input id="password" type={showPassword ? 'text' : 'password'} autocomplete={view === 'setup' ? 'new-password' : 'current-password'} minlength={view === 'setup' ? 15 : undefined} bind:value={password} required /><button class="toggle" type="button" on:click={() => showPassword = !showPassword} aria-label={showPassword ? 'Sembunyikan passphrase' : 'Tampilkan passphrase'}>{showPassword ? 'Sembunyikan' : 'Tampilkan'}</button></div>
-        <button type="submit" disabled={busy}>{busy ? 'Memproses…' : view === 'setup' ? 'Mulai setup' : 'Login'}</button>
-      </form>
-      {#if view === 'setup'}<p class="help">Setup hanya tersedia dari mesin lokal dan hanya sekali.</p>{/if}
-    </section>
-  {/if}
+    <div class="context-nav">{#each (modules.find((g) => g[1].includes(activeRoute)) ?? modules[0])[1] ?? [] as item}<button class:active={item === activeRoute} on:click={() => selectRoute(item)}>{item}</button>{/each}</div>
+    <section class="page-heading"><div><p class="eyebrow">Workspace</p><h1>{activeRoute}</h1><p class="muted">{selectedProject ? `Project: ${selectedProject.name}` : 'All projects'}</p></div><button on:click={() => selectRoute('Projects')}>Create project</button></section>
+    {#if notice}<p class="notice" role="status">{notice}</p>{/if}{#if error}<p class="error" role="alert">{error}</p>{/if}
+    {#if activeRoute === 'Projects'}<section class="surface"><h2>Projects</h2>{#if projects.length === 0}<p class="muted">Belum ada proyek. Buat proyek pertama Anda.</p>{:else}<div class="project-grid">{#each projects as project (project.id)}<button class="project-card" on:click={() => { selectedProject = project; selectRoute('PRD Studio'); openDocuments(project); }}><strong>{project.name}</strong><span>{project.slug}</span><small>{project.local_storage_state}</small></button>{/each}</div>{/if}<details open><summary>Buat proyek</summary><form on:submit|preventDefault={addProject}><label for="project-name">Nama proyek</label><input id="project-name" bind:value={projectName} required maxlength="200" /><label for="project-slug">Slug</label><input id="project-slug" bind:value={projectSlug} required /><label for="project-description">Deskripsi (opsional)</label><textarea id="project-description" bind:value={projectDescription}></textarea><button type="submit" disabled={busy}>{busy ? 'Membuat…' : 'Buat proyek lokal'}</button></form></details></section>
+    {:else if activeRoute === 'Overview'}<section class="overview-grid"><article class="surface"><p class="eyebrow">Workspace Overview</p><h2>Selamat datang di Crewbit</h2><p class="muted">Pilih proyek untuk membuka workspace pengembangan.</p><button on:click={() => selectRoute('Projects')}>Open Projects</button></article><article class="surface"><h3>Readiness</h3><p>{projects.length} local project(s)</p><p class="muted">External integrations remain optional.</p></article></section>
+    {:else}<section class="surface"><p class="eyebrow">{activeRoute}</p><h2>{activeRoute}</h2><p class="muted">Modul ini tersedia sebagai route shell. Integrasi backend akan ditampilkan saat capability tersedia; tidak ada operasi simulasi.</p></section>{/if}
+  {:else}<section class="surface auth-card" aria-labelledby="auth-title"><p class="eyebrow">Owner access</p><h1 id="auth-title">{view === 'setup' ? 'Siapkan Crewbit' : 'Login ke Crewbit'}</h1><p class="muted">{view === 'setup' ? 'Buat passphrase owner untuk memulai workspace lokal.' : 'Masukkan passphrase owner Anda.'}</p>{#if notice}<p class="notice" role="status">{notice}</p>{/if}{#if error}<p class="error" role="alert">{error}</p>{/if}<form on:submit|preventDefault={() => submitAuth(view === 'setup' ? 'setup' : 'login')}><label for="password">Passphrase</label><input id="password" type="password" minlength={view === 'setup' ? 15 : undefined} bind:value={password} required /><button type="submit" disabled={busy}>{busy ? 'Memproses…' : view === 'setup' ? 'Mulai setup' : 'Login'}</button></form></section>{/if}
 </main>
