@@ -1,0 +1,43 @@
+.context-tabs{display:flex;align-items:stretch;gap:26px;overflow:auto;scrollbar-width:none;min-width:0}
+.context-tabs button{display:flex;flex:none;gap:8px;border-bottom:2px solid transparent;color:var(--muted);font-size:var(--body);font-weight:650;padding:11px 2px;min-height:46px;white-space:nowrap}
+.context-tabs button[aria-current]{color:var(--primary);border-color:var(--primary)}
+.context-tabs button:focus-visible{outline-offset:-3px}
+.stat-tile{display:flex;min-width:0;flex-direction:column;justify-content:space-between;gap:18px;padding:20px var(--pad);text-align:left}
+.stat-label{color:var(--secondary);font-size:var(--body);font-weight:600;--od-gap:10px}
+.stat-number{font-size:var(--value);letter-spacing:-.045em;line-height:1.2;font-weight:700;white-space:nowrap}
+.stat-number .unit{font-size:.62em;color:var(--muted);font-weight:550;letter-spacing:-.03em;margin-left:6px}
+.stat-bottom{gap:12px;flex-wrap:wrap}
+.timeline{padding:0;list-style:none}
+.timeline li{position:relative;padding:10px 0;font-size:var(--body);font-weight:600;min-height:48px}
+.timeline li:not(:last-child):before{position:absolute;content:'';top:44px;bottom:-8px;left:16px;border-left:1px solid var(--border)}
+.timeline .tile-icon{width:33px;height:33px;border-radius:50%}
+.timeline small{font-weight:500}
+.timeline .meta{padding-top:2px;white-space:nowrap;font-weight:550}
+.event-title{justify-content:flex-start;text-align:left;overflow-wrap:anywhere}
+.pair{display:grid;grid-template-columns:minmax(106px,32%) minmax(0,1fr);gap:12px;padding:9px 0;font-size:var(--sm)}
+.pair dt{color:var(--muted)}.pair dd{font-weight:650}
+.gate{font-size:var(--sm);padding:10px 0}.gate+.gate{border-top:1px solid var(--line)}
+.gate small{font-size:var(--micro)}
+.diff span{display:inline-block;min-width:100%;background:color-mix(in srgb,var(--tone) 7%,transparent)}
+.diff,.console{font-size:var(--micro);line-height:1.85}
+.lane-head{padding:0 2px;min-height:36px}
+.lane-head h3{font-weight:700}.lane-head .count{margin-left:2px}
+.task-card{position:relative;padding:16px;border-radius:16px;gap:12px;font-size:var(--sm)}
+.task-title{justify-content:flex-start;align-self:center;text-align:left;line-height:1.45;font-size:var(--label);font-weight:700;letter-spacing:-.015em}
+.task-title:after{content:'';position:absolute;inset:0;border-radius:inherit}
+.task-title:active:not(:disabled){transform:none}
+.task-card .ib{position:relative;z-index:1}
+.task-card .od-cluster{gap:8px}.task-card .pill{font-size:var(--micro);padding:4px 8px}
+.task-foot{border-top:1px solid var(--line);padding-top:12px;gap:8px}
+.task-foot .meta{font-weight:600}.task-foot .meta.od-row{flex:none}
+.priority .small{color:inherit}
+@media(hover:hover){
+ .task-card:has(.task-title:hover),.stat-tile[data-action]:hover{border-color:var(--input);background:color-mix(in srgb,var(--surface) 90%,var(--primary))}
+ .event-title:hover,.context-tabs button:not([aria-current]):hover{color:var(--primary);text-decoration:underline;text-underline-offset:4px}
+}
+@media(max-width:767px){
+ .stat-tile{padding:16px;gap:12px}.stat-number{font-size:1.625rem}.stat-label{--od-gap:7px;font-size:var(--sm)}
+ .timeline li{display:grid;grid-template-columns:34px minmax(0,1fr);gap:3px 12px}
+ .timeline .meta{grid-column:2;white-space:normal}
+ .context-tabs{gap:20px}.pair{grid-template-columns:1fr;gap:4px}
+}

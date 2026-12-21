@@ -85,3 +85,7 @@ UI-related tasks require actual browser verification against the approved OpenDe
 
 ## Full OpenDesign UI/UX Implementation Contract
 The complete `docs/design-reference/Crewbit-Design-Source/` directory is the binding UI/UX specification for the entire application. Contributors must directly port its approved HTML structure, class names, CSS selectors/tokens, assets, JavaScript interactions, responsive breakpoints, dialogs, overlays, themes, locales, loading/empty/error states and keyboard behavior into native Svelte/TypeScript. No redesign, simplification, generic placeholder, iframe, arbitrary token, or component-library substitution is permitted. Every approved screen and interaction outside the 27 modules is in scope. Production data must come from Rust APIs/SQLite; unavailable capabilities retain the approved interface with honest state. Completion requires source mapping, authenticated Rust-hosted browser evidence, side-by-side screenshots, DOM/CSS geometry comparison, accessibility and functional tests, and the 756-case matrix; compilation or CI alone never establishes conformance. Any intentional deviation requires explicit owner approval.
+
+
+### Absolute OpenDesign source resolution
+When working in a worktree, resolve the authoritative source exclusively from `/Users/muhammadabid/Project/Crewbit/sc/docs/design-reference/Crewbit-Design-Source`; ignored design directories may be absent from worktrees. Do not infer source availability from the worktree.
