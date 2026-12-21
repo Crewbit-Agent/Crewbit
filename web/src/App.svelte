@@ -155,10 +155,10 @@
     finally { busy = false; }
   }
 </script>
-<main id="work" class="frame app-shell">
-  <header id="shell" class="top-line topbar"><div class="brand-group od-row"><img class="brand-logo" src="/assets/crewbit-logo-compact.png" alt="Crewbit" /></div>
+<main id="work" class:frame={view === 'workspace'} class:cb-auth-page={view !== 'workspace'}>
+  {#if view === 'workspace'}<header id="shell" class="top-line topbar"><div class="brand-group od-row"><img class="brand-logo" src="/assets/crewbit-logo-compact.png" alt="Crewbit" /></div>
     {#if view === 'workspace'}<button class="project-picker secondary" on:click={() => selectRoute('Projects')} aria-label="Project selector">{selectedProject?.name ?? (locale === 'en' ? 'All projects' : 'Semua proyek')}⌄</button><nav class="primary-nav pill-nav" aria-label="Primary navigation">{#each modules as group (group[0])}<button class:active={group[0] === activeRoute} on:click={() => selectRoute(group[1][0] ?? group[0])}>{group[0]}</button>{/each}</nav><div class="tools top-actions od-row"><button class="secondary" aria-label="Search" on:click={() => selectRoute('Overview')}>⌕</button><button class="secondary" aria-label="Notifications" on:click={() => selectRoute('Notifications')}>◌</button><button class="secondary" aria-label="Toggle theme" on:click={toggleTheme} aria-pressed={theme === 'light'}>{theme === 'dark' ? '☼' : '☾'}</button><button class="secondary" on:click={toggleLocale} aria-label="Language">{locale.toUpperCase()}</button><button class="secondary" on:click={signOut}>Logout</button></div>{/if}
-  </header>
+  </header>{/if}
   {#if view === 'loading'}<section class="surface"><p aria-busy="true">Memeriksa sesi…</p></section>
   {:else if view === 'workspace'}
     <div class="under-line context-nav od-row">{#each (modules.find((g) => g[1].includes(activeRoute))?.[1] ?? modules[0]?.[1] ?? []) as item (item)}<button class:active={item === activeRoute} on:click={() => selectRoute(item)}>{label(item)}</button>{/each}</div>
