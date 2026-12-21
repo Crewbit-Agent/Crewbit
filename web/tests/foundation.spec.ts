@@ -195,4 +195,37 @@ test('owner setup, session persistence and sign-in on mobile', async ({ page }) 
   await expect(page.locator('.project-card')).toHaveCount(10);
   await page.locator('#projects-q').clear();
   await expect(page.locator('.project-title').first()).toHaveText('Atlas');
+
+  await page.locator('.project-title').first().click();
+  await page.locator('.overview .page-heading .primary').click();
+  await expect(page.locator('#board-results .empty')).toBeVisible();
+  const path = new URL(page.url()).hash.split('/');
+  expect(path.at(-1)).toBe('kanban');
+  for (const lane of ['planned','review','done','blocked']) {
+    const result = await page.request.post('/api/v1/projects/'+path[2]+'/tasks',{
+      headers,data:{title:'Map '+lane,lane,priority:'high',acceptance:['Local check']}
+    });
+    expect(result.ok()).toBe(true);
+  }
+  await page.reload();
+  await expect(page.locator('.lane-head .count')).toHaveText(['2','1','1','0']);
+  await expect(page.locator('.task-card .pill.warning')).toHaveCount(1);
+  await page.locator('#board-q').fill('missing');
+  await page.locator('#board-results .empty button').click();
+  await page.locator('#board-lane').selectOption('info');
+  await expect(page.locator('.board-grid.single .task-title')).toHaveText('Map review');
+  await page.locator('.board-page .segments button').last().click();
+  await expect(page.locator('button.line-task')).toHaveCount(1);
+  await page.locator('#board-lane').selectOption('');
+  await expect(page.locator('button.line-task')).toHaveCount(4);
+  await page.locator('.board-page .segments button').first().click();
+  expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
+  if (process.env.CREWBIT_COMPARE_SHELL === '1') {
+    await (await import('./compare-shell')).compareShell(page,true,'kanban');
+  }
+  await page.locator('.project-link').click();
+  await page.locator('#switch-search').fill('Map 10');
+  await page.locator('.menu-item').filter({hasText:'Map 10'}).click();
+  await expect(page.locator('.project-link')).toHaveText('Map 10');
+  await expect(page.locator('#board-results .empty')).toBeVisible();
 });

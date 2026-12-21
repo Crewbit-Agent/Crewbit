@@ -18,6 +18,7 @@
   let prdVersions: PrdVersion[] = [];
   let wiki: WikiItem[] = [];
   let prdProblem = '';
+  let taskState: 'loading' | 'ready' | 'error' = 'loading';
   let roadmapTasks: RoadmapTask[] = [];
   let scmConnection: ScmConnection | null = null;
   let prototypePages: PrototypePage[] = [];
@@ -26,6 +27,7 @@
   let locale: 'en' | 'id' = 'en';
   $: period = new Intl.DateTimeFormat(locale, {month:'long', year:'numeric'}).format(new Date());
   let theme: 'dark' | 'light' = 'dark';
+  import Kanban from './Kanban.svelte';
   import Projects from './Projects.svelte';
   import ProjectWizard from './ProjectWizard.svelte';
   import { newDraft, type Draft } from './projects';
@@ -177,6 +179,7 @@
     prd = undefined;
     prdVersions = [];
     wiki = [];
+    taskState = 'loading';
     roadmapTasks = [];
     scmConnection = null;
     prototypePages = [];
@@ -206,6 +209,7 @@
     if (doc.status === 'fulfilled') prd = doc.value;
     if (versions.status === 'fulfilled') prdVersions = versions.value;
     if (entries.status === 'fulfilled') wiki = entries.value;
+    taskState = tasks.status === 'fulfilled' ? 'ready' : 'error';
     if (tasks.status === 'fulfilled') roadmapTasks = tasks.value;
     if (scm.status === 'fulfilled') scmConnection = scm.value;
     if (pages.status === 'fulfilled') prototypePages = pages.value;
@@ -242,7 +246,7 @@
       cancel={() => { draft = undefined; error = ''; }} />
   {/if}
   <main id="work" class="frame" tabindex="-1">
-    {#if activeRoute !== 'Overview' && activeRoute !== 'Projects'}
+    {#if activeRoute !== 'Overview' && activeRoute !== 'Projects' && activeRoute !== 'Kanban'}
       <div class="page-heading od-row between wrap g16">
         <h1 tabindex="-1">{label(activeRoute)}</h1>
         <div class="od-cluster g12">
@@ -283,6 +287,10 @@
       {/if}
     {:else if activeRoute === 'PRD Studio'}<section class="module-grid"><article class="surface"><p class="eyebrow">PRD Studio</p><h2>{prd?.title ?? 'Product requirements'}</h2><p class="muted">{prd?.status ?? (prdProblem || 'Select a project to load its local PRD.')}</p></article><article class="surface"><h3>Versions</h3>{#if prdVersions.length}<ul>{#each prdVersions as version (version.version_no)}<li>v{version.version_no} · {version.created_at}</li>{/each}</ul>{:else}<p class="muted">No verified versions yet.</p>{/if}</article></section>
     {:else if activeRoute === 'Wiki Codebase'}<section class="surface"><p class="eyebrow">Knowledge</p><h2>Wiki Codebase</h2>{#if wiki.length}<div class="stack-list">{#each wiki as item (item.id)}<article><h3>{item.title}</h3><p class="muted">{item.slug}</p></article>{/each}</div>{:else}<p class="muted">No wiki entries for the selected project.</p>{/if}</section>
+    {:else if activeRoute === 'Kanban'}
+      {#key selectedProject?.id}
+        <Kanban project={selectedProject} tasks={roadmapTasks} {taskState} {locale} {navigate} />
+      {/key}
     {:else if activeRoute === 'Roadmap'}<section class="surface"><p class="eyebrow">Planning</p><h2>Roadmap</h2>{#if roadmapTasks.length}<div class="stack-list">{#each roadmapTasks as task (task.id)}<article><strong>{task.title}</strong><span class="muted">{task.status}</span></article>{/each}</div>{:else}<p class="muted">No roadmap tasks available.</p>{/if}</section>
     {:else if activeRoute === 'Prototype Studio'}<section class="surface"><p class="eyebrow">Prototype Studio</p><h2>Prototype pages</h2>{#if prototypePages.length}<div class="project-grid">{#each prototypePages as page (page.id)}<article class="project-card"><strong>{page.title}</strong><span>{page.slug}</span></article>{/each}</div>{:else}<p class="muted">No prototype pages for the selected project.</p>{/if}</section>
     {:else if activeRoute === 'Repository'}<section class="surface"><p class="eyebrow">Source control</p><h2>Repository</h2>{#if scmConnection}<p>{scmConnection.repository_owner}/{scmConnection.repository_name} · {scmConnection.integration_branch}</p>{:else}<p class="muted">No repository integration configured. Local-first mode remains available.</p>{/if}</section>
