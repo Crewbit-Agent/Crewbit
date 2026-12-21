@@ -1,0 +1,44 @@
+// shell.js groups and contextual routes, in source order.
+export const groups = [
+  { "key": "workspace", "home": "overview", "icon": "layout-dashboard", "label": ["Workspace", "Ruang Kerja"], items: [
+    {"route": "overview", "label": ["Overview", "Ringkasan"], "icon": "layout-dashboard"},
+    {"route": "projects", "label": ["Projects", "Proyek"], "icon": "folder-closed"},
+  ] },
+  { "key": "development", "home": "kanban", "icon": "kanban", "label": ["Development", "Pengembangan"], items: [
+    {"route": "prd", "label": ["PRD Studio", "Studio PRD"], "icon": "file-text"},
+    {"route": "prototype", "label": ["Prototype Studio", "Studio Prototipe"], "icon": "monitor"},
+    {"route": "kanban", "label": ["Kanban", "Kanban"], "icon": "kanban"},
+    {"route": "roadmap", "label": ["Roadmap", "Peta Jalan"], "icon": "route"},
+    {"route": "wiki", "label": ["Wiki Codebase", "Wiki Codebase"], "icon": "book-open"},
+  ] },
+  { "key": "source", "home": "repository", "icon": "git-branch", "label": ["Source Control", "Kontrol Versi"], items: [
+    {"route": "repository", "label": ["Repository", "Repositori"], "icon": "folder-git-2"},
+    {"route": "issues", "label": ["Issues", "Issue"], "icon": "circle-dot"},
+    {"route": "branches", "label": ["Branches", "Branch"], "icon": "git-branch"},
+    {"route": "pull-requests", "label": ["Pull Requests", "Pull Request"], "icon": "git-pull-request"},
+    {"route": "ci", "label": ["CI/CD", "CI/CD"], "icon": "workflow"},
+    {"route": "releases", "label": ["Releases", "Rilis"], "icon": "tag"},
+  ] },
+  { "key": "knowledge", "home": "templates", "icon": "book-open", "label": ["Knowledge", "Pengetahuan"], items: [
+    {"route": "templates", "label": ["Template Library", "Pustaka Template"], "icon": "layout-grid"},
+    {"route": "knowledge", "label": ["Knowledge Base", "Basis Pengetahuan"], "icon": "book-open"},
+    {"route": "history", "label": ["Project History", "Riwayat Proyek"], "icon": "history"},
+  ] },
+  { "key": "automation", "home": "agents", "icon": "workflow", "label": ["Automation", "Otomasi"], items: [
+    {"route": "agents", "label": ["Agents", "Agent"], "icon": "bot"},
+    {"route": "skills", "label": ["Skills", "Skill"], "icon": "sparkles"},
+    {"route": "workflows", "label": ["Workflows", "Alur Kerja"], "icon": "workflow"},
+  ] },
+  { "key": "monitoring", "home": "health", "icon": "activity", "label": ["Monitoring", "Pemantauan"], items: [
+    {"route": "health", "label": ["Agent Health", "Kesehatan Agent"], "icon": "heart-pulse"},
+    {"route": "recovery", "label": ["Recovery Center", "Pusat Pemulihan"], "icon": "shield-alert"},
+    {"route": "logs", "label": ["Execution Logs", "Log Eksekusi"], "icon": "logs"},
+    {"route": "usage", "label": ["Token & Cost", "Token & Biaya"], "icon": "wallet"},
+    {"route": "resources", "label": ["Resource Monitor", "Monitor Resource"], "icon": "cpu"},
+  ] },
+  { "key": "system", "home": "integrations", "icon": "settings", "label": ["System", "Sistem"], items: [
+    {"route": "integrations", "label": ["Integrations", "Integrasi"], "icon": "plug"},
+    {"route": "notifications", "label": ["Notifications", "Notifikasi"], "icon": "bell"},
+    {"route": "settings", "label": ["Settings", "Pengaturan"], "icon": "settings"},
+  ] },
+] as const;

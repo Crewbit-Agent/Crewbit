@@ -1,0 +1,86 @@
+import { expect, type Page } from '@playwright/test';
+import { pathToFileURL } from 'node:url';
+import { mkdir, writeFile } from 'node:fs/promises';
+
+const directory = '../.internal-state/shell-evidence';
+const source = '/Users/muhammadabid/Project/Crewbit/sc/docs/design-reference/Crewbit-Design-Source/index.html';
+
+async function geometry(page: Page) {
+  return page.evaluate(async () => {
+    await document.fonts.ready;
+    return ['#shell','.top-line','.brand','.project-picker','.primary-nav','.tools','.under-line','.context-tabs','.page-heading','.empty'].map(selector => {
+      const el = document.querySelector(selector)!;
+      const {x,y,width,height} = el.getBoundingClientRect();
+      const {fontFamily,fontSize,color,backgroundColor,display,gap,padding} = getComputedStyle(el);
+      return {selector,tag:el.tagName,parent:el.parentElement?.className,x,y,width,height,fontFamily,fontSize,color,backgroundColor,display,gap,padding};
+    });
+  });
+}
+
+// Local opt-in: the immutable export and screenshots never enter the production bundle.
+export async function compareShell(app: Page) {
+  await mkdir(directory, {recursive:true});
+  const reference = await app.context().newPage();
+  await reference.goto(pathToFileURL(source).href+'?preview=1#/overview');
+  await reference.locator('#shell .brand').waitFor({timeout:5000});
+  const results = [];
+  for (const width of [390,1440]) {
+    for (const page of [app,reference]) await page.setViewportSize({width,height:900});
+    for (const theme of ['light','dark']) for (const lang of ['en','id']) {
+      await reference.evaluate(({theme,lang}) => {
+        const cb = Reflect.get(window,'CB');
+        cb.db.projects = [];
+        cb.S.pid = 'all';
+        cb.pref.theme = theme;
+        cb.pref.lang = lang;
+        document.documentElement.dataset.theme = theme;
+        document.documentElement.lang = lang;
+        cb.render(false);
+      },{theme,lang});
+      await app.evaluate(({theme,lang}) => {
+        localStorage.setItem('crewbit.theme',theme);
+        localStorage.setItem('crewbit.locale',lang);
+      },{theme,lang});
+      await app.reload();
+      await app.locator('#work .empty').waitFor();
+      const key = [width,theme,lang].join('-');
+      const [original,actual] = await Promise.all([geometry(reference),geometry(app)]);
+      const [a,b] = await Promise.all([reference,app].map(async (page,i) => {
+        const bytes = await page.screenshot({path:directory+'/'+key+'-'+i+'.png',animations:'disabled'});
+        return bytes.toString('base64');
+      }));
+      const comparison = await reference.evaluate(async ([a,b]) => {
+        const [left,right] = await Promise.all([a,b].map(async data => {
+          const img = new Image();
+          img.src = 'data:image/png;base64,'+data;
+          await img.decode();
+          return img;
+        }));
+        const canvas = document.createElement('canvas');
+        canvas.width = innerWidth*2;
+        canvas.height = innerHeight;
+        const ctx = canvas.getContext('2d')!;
+        ctx.drawImage(left!,0,0);
+        ctx.drawImage(right!,innerWidth,0);
+        const pair = canvas.toDataURL();
+        const l = ctx.getImageData(0,0,innerWidth,innerHeight).data;
+        const r = ctx.getImageData(innerWidth,0,innerWidth,innerHeight).data;
+        const count = (height:number) => {
+          let n=0;
+          for(let i=0;i<innerWidth*height*4;i+=4) {
+            if(l[i]!==r[i] || l[i+1]!==r[i+1] || l[i+2]!==r[i+2]) n++;
+          }
+          return n;
+        };
+        return {pair,header:count(document.querySelector('#shell')!.clientHeight),full:count(innerHeight)};
+      },[a,b]);
+      await writeFile(directory+'/'+key+'-pair.png',Buffer.from(comparison.pair.split(',')[1]!,'base64'));
+      const differences = original.filter((row,i) => JSON.stringify(row)!==JSON.stringify(actual[i])).map(row=>row.selector);
+      results.push({key,original,actual,differences,headerPixels:comparison.header,fullPixels:comparison.full});
+      console.log(key,differences,comparison.header,comparison.full);
+      expect(await app.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    }
+  }
+  await writeFile(directory+'/report.json',JSON.stringify(results,null,2));
+  await reference.close();
+}

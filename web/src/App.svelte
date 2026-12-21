@@ -28,19 +28,49 @@
   let projectSlugEdited = false;
   let activeRoute = 'Overview';
   let locale: 'en' | 'id' = 'en';
+  $: period = new Intl.DateTimeFormat(locale, {month:'long', year:'numeric'}).format(new Date());
   let theme: 'dark' | 'light' = 'dark';
-  const modules: Array<[string, string[]]> = [
-    ['Workspace',['Overview','Projects']], ['Development',['PRD Studio','Prototype Studio','Kanban','Roadmap','Wiki Codebase']],
-    ['Source Control',['Repository','Issues','Branches','Pull Requests','CI/CD','Releases']], ['Knowledge',['Template Library','Knowledge Base','Project History']],
-    ['Automation',['Agents','Skills','Workflows']], ['Monitoring',['Agent Health','Recovery Center','Execution Logs','Token & Cost Usage','Resource Monitor']],
-    ['System',['Integrations','Notifications','Settings']]
-  ];
+  import Shell from './Shell.svelte';
+  import Icon from './Icon.svelte';
+  import { groups } from './navigation';
+
+  function navigate(key: string, project = selectedProject) {
+    const local = groups.some(group => (group.key === 'development' || group.key === 'source') &&
+      group.items.some(item => item.route === key));
+    if (local) project ??= projects[0];
+    if (local && !project) key = 'projects';
+    if (selectedProject !== project) {
+      selectedProject = project;
+      if (project) void openDocuments(project);
+      else localStorage.removeItem('crewbit.selectedProject');
+    }
+    selectRoute(routeNames.get(key) ?? 'Overview');
+  }
+  function switchProject(project?: Project) {
+    const key = routeFor(activeRoute);
+    const group = groups.find(group => group.items.some(item => item.route === key));
+    const reset = group?.key === 'workspace' || (!project && (group?.key === 'development' || group?.key === 'source'));
+    if (!project) {
+      clearProject();
+      localStorage.removeItem('crewbit.selectedProject');
+    }
+    navigate(reset ? 'overview' : key, project);
+  }
   const routeNames = new Map<string, string>([
     ['overview','Overview'],['projects','Projects'],['prd','PRD Studio'],['prototype','Prototype Studio'],['kanban','Kanban'],['roadmap','Roadmap'],['wiki','Wiki Codebase'],['repository','Repository'],['issues','Issues'],['branches','Branches'],['pull-requests','Pull Requests'],['ci','CI/CD'],['releases','Releases'],['templates','Template Library'],['knowledge','Knowledge Base'],['history','Project History'],['agents','Agents'],['skills','Skills'],['workflows','Workflows'],['health','Agent Health'],['recovery','Recovery Center'],['logs','Execution Logs'],['usage','Token & Cost Usage'],['resources','Resource Monitor'],['integrations','Integrations'],['notifications','Notifications'],['settings','Settings']
   ]);
   function routeFor(name: string): string { const key = [...routeNames.entries()].find(([, label]) => label === name)?.[0] ?? name.toLowerCase().replaceAll(' ', '-'); return key; }
-  function selectRoute(name: string): void { activeRoute = name; const key = routeFor(name); location.hash = selectedProject && !['Overview','Projects'].includes(name) ? `#/p/${selectedProject.id}/${key}` : `#/${key}`; }
-  function readHash(): void { const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean); const key = parts.at(-1) ?? 'overview'; activeRoute = routeNames.get(key) ?? 'Overview'; if (parts[0] === 'p' && parts[1]) { const project = projects.find((item) => item.id === parts[1]); if (project) selectedProject = project; } }
+  function selectRoute(name: string): void { activeRoute = name; const key = routeFor(name); location.hash = selectedProject && groups.some(group => (group.key === 'development' || group.key === 'source') && group.items.some(item => item.route === key)) ? `#/p/${selectedProject.id}/${key}` : `#/${key}`; }
+  function readHash(): void {
+    const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
+    const key = parts.at(-1) ?? 'overview';
+    activeRoute = routeNames.get(key) ?? 'Overview';
+    if (parts[0] === 'p' && parts[1]) {
+      const project = projects.find(item => item.id === parts[1]);
+      if (project && project !== selectedProject) void openDocuments(project);
+      else if (!project && view === 'workspace') activeRoute = 'Projects';
+    }
+  }
   onMount(() => { theme = (localStorage.getItem('crewbit.theme') as 'dark' | 'light') || 'dark'; locale = (localStorage.getItem('crewbit.locale') as 'en' | 'id') || 'en'; applyPreferences(); readHash(); const handler = () => readHash(); window.addEventListener('hashchange', handler); return () => window.removeEventListener('hashchange', handler); });
   function applyPreferences(): void { document.documentElement.dataset.theme = theme; document.documentElement.lang = locale; localStorage.setItem('crewbit.theme', theme); localStorage.setItem('crewbit.locale', locale); }
   function toggleTheme(): void { theme = theme === 'dark' ? 'light' : 'dark'; applyPreferences(); }
@@ -80,10 +110,8 @@
       const status = await getAuthStatus();
       if (status.authenticated) {
         projects = await listProjects();
-        const savedProject = localStorage.getItem('crewbit.selectedProject');
-        selectedProject = projects.find((project) => project.id === savedProject);
         agentRegistry = await listAgentAdapters();
-        view = 'workspace';
+        enterWorkspace();
       } else view = status.initialized ? 'login' : 'setup';
     } catch (errorValue) {
       error = messageFor(errorValue);
@@ -91,7 +119,7 @@
     }
   }
 
-  refresh();
+  onMount(() => { void refresh(); });
 
   async function submitAuth(kind: 'setup' | 'login'): Promise<void> {
     error = '';
@@ -100,9 +128,9 @@
     try {
       if (kind === 'setup') await setup(password); else await login(password);
       password = '';
-      view = 'workspace';
       projects = await listProjects();
       agentRegistry = await listAgentAdapters();
+      enterWorkspace();
       notice = kind === 'setup' ? 'Setup selesai. Selamat datang di Crewbit.' : 'Login berhasil.';
     } catch (errorValue) {
       error = messageFor(errorValue);
@@ -126,11 +154,46 @@
     finally { busy = false; }
   }
 
-  async function openDocuments(project: Project): Promise<void> {
-    selectedProject = project; localStorage.setItem('crewbit.selectedProject', project.id);
+  let documentRevision = 0;
+  function clearProject() {
+    documentRevision++;
+    selectedProject = undefined;
+    prd = undefined;
+    prdVersions = [];
+    wiki = [];
+    roadmapTasks = [];
+    scmConnection = null;
+    prototypePages = [];
     prdProblem = '';
-    try { prd = await getPrd(project.id); prdVersions = await listPrdVersions(project.id); wiki = await listWiki(project.id); roadmapTasks = await listRoadmapTasks(project.id); scmConnection = await getScmConnection(project.id); prototypePages = await listPrototypePages(project.id); }
-    catch { prdProblem = 'Dokumen proyek belum dapat dimuat.'; }
+  }
+
+  function enterWorkspace() {
+    clearProject();
+    view = 'workspace';
+    readHash();
+    const saved = localStorage.getItem('crewbit.selectedProject');
+    const project = projects.find(item => item.id === saved);
+    if (!selectedProject && project && !location.hash.startsWith('#/p/')) void openDocuments(project);
+  }
+
+  async function openDocuments(project: Project): Promise<void> {
+    clearProject();
+    const revision = documentRevision;
+    selectedProject = project;
+    localStorage.setItem('crewbit.selectedProject', project.id);
+    const results = await Promise.allSettled([
+      getPrd(project.id), listPrdVersions(project.id), listWiki(project.id),
+      listRoadmapTasks(project.id), getScmConnection(project.id), listPrototypePages(project.id)
+    ]);
+    if (revision !== documentRevision) return;
+    const [doc, versions, entries, tasks, scm, pages] = results;
+    if (doc.status === 'fulfilled') prd = doc.value;
+    if (versions.status === 'fulfilled') prdVersions = versions.value;
+    if (entries.status === 'fulfilled') wiki = entries.value;
+    if (tasks.status === 'fulfilled') roadmapTasks = tasks.value;
+    if (scm.status === 'fulfilled') scmConnection = scm.value;
+    if (pages.status === 'fulfilled') prototypePages = pages.value;
+    if (results.some(r => r.status === 'rejected')) prdProblem = 'Dokumen proyek belum dapat dimuat.';
   }
 
   async function signOut(): Promise<void> {
@@ -138,7 +201,7 @@
     busy = true;
     try { await logout(); view = 'login'; notice = 'Anda telah logout.'; }
     catch (errorValue) { error = messageFor(errorValue); view = 'login'; }
-    finally { busy = false; }
+    finally { clearProject(); projects = []; busy = false; }
   }
 
   async function updatePassword(): Promise<void> {
@@ -156,16 +219,58 @@
   }
 </script>
 {#if view === 'workspace'}
-<main id="work" class="frame" tabindex="-1">
-  <header id="shell" class="top-line topbar"><div class="brand-group od-row"><img class="brand-logo" src="/assets/crewbit-logo-compact.png" alt="Crewbit" /></div>
-    {#if view === 'workspace'}<button class="project-picker secondary" on:click={() => selectRoute('Projects')} aria-label="Project selector">{selectedProject?.name ?? (locale === 'en' ? 'All projects' : 'Semua proyek')}⌄</button><nav class="primary-nav pill-nav" aria-label="Primary navigation">{#each modules as group (group[0])}<button class:active={group[0] === activeRoute} on:click={() => selectRoute(group[1][0] ?? group[0])}>{group[0]}</button>{/each}</nav><div class="tools top-actions od-row"><button class="secondary" aria-label="Search" on:click={() => selectRoute('Overview')}>⌕</button><button class="secondary" aria-label="Notifications" on:click={() => selectRoute('Notifications')}>◌</button><button class="secondary" aria-label="Toggle theme" on:click={toggleTheme} aria-pressed={theme === 'light'}>{theme === 'dark' ? '☼' : '☾'}</button><button class="secondary" on:click={toggleLocale} aria-label="Language">{locale.toUpperCase()}</button><button class="secondary" on:click={signOut}>Logout</button></div>{/if}
-  </header>
-
-    <div class="under-line context-nav od-row">{#each (modules.find((g) => g[1].includes(activeRoute))?.[1] ?? modules[0]?.[1] ?? []) as item (item)}<button class:active={item === activeRoute} on:click={() => selectRoute(item)}>{label(item)}</button>{/each}</div>
-    <section class="page-heading od-row-top"><div><p class="eyebrow">{locale === 'en' ? 'Workspace' : 'Ruang Kerja'}</p><h1>{label(activeRoute)}</h1><p class="muted">{selectedProject ? `Project: ${selectedProject.name}` : 'All projects'}</p></div><button on:click={() => selectRoute('Projects')}>Create project</button></section>
+  <Shell route={routeFor(activeRoute)} {locale} {theme} {toggleTheme} {toggleLocale} {projects}
+    {selectedProject} {navigate} {switchProject} {signOut} />
+  <main id="work" class="frame" tabindex="-1">
+    {#if activeRoute !== 'Overview' || projects.length}
+      <div class="page-heading od-row between wrap g16">
+        <h1 tabindex="-1">{label(activeRoute)}</h1>
+        <div class="od-cluster g12">
+          <button type="button" class="btn primary" data-action="createProject" on:click={() => navigate('projects')}>
+            <Icon name="plus" /><span>{locale === 'en' ? 'Create project' : 'Buat proyek'}</span>
+          </button>
+        </div>
+      </div>
+    {/if}
     {#if notice}<p class="notice" role="status">{notice}</p>{/if}{#if error}<p class="error" role="alert">{error}</p>{/if}
     {#if activeRoute === 'Projects'}<section class="surface"><h2>Projects</h2>{#if projects.length === 0}<p class="muted">Belum ada proyek. Buat proyek pertama Anda.</p>{:else}<div class="project-grid">{#each projects as project (project.id)}<button class="project-card" on:click={() => { selectedProject = project; localStorage.setItem('crewbit.selectedProject', project.id); selectRoute('PRD Studio'); openDocuments(project); }}><strong>{project.name}</strong><span>{project.slug}</span><small>{project.local_storage_state}</small></button>{/each}</div>{/if}<details open><summary>Buat proyek</summary><form on:submit|preventDefault={addProject}><label for="project-name">Nama proyek</label><input id="project-name" bind:value={projectName} required maxlength="200" /><label for="project-slug">Slug</label><input id="project-slug" bind:value={projectSlug} required /><label for="project-description">Deskripsi (opsional)</label><textarea id="project-description" bind:value={projectDescription}></textarea><button type="submit" disabled={busy}>{busy ? 'Membuat…' : 'Buat proyek lokal'}</button></form></details></section>
-    {:else if activeRoute === 'Overview'}<section class="overview-grid"><article class="surface overview-main"><div class="overview-head"><div><p class="eyebrow">Workspace Overview</p><h2>{locale === 'en' ? 'Build with confidence' : 'Bangun dengan percaya diri'}</h2><p class="muted">{locale === 'en' ? 'A verified view of your local projects and delivery health.' : 'Ringkasan proyek lokal dan kesehatan delivery terverifikasi.'}</p></div><button on:click={() => selectRoute('Kanban')}>Open Kanban</button></div><div class="metric-grid"><div><strong>{projects.length}</strong><span>Projects</span></div><div><strong>0</strong><span>Active workers</span></div><div><strong>0</strong><span>Pending approvals</span></div><div><strong>—</strong><span>Session cost</span></div></div></article><aside class="surface"><h3>Current milestone</h3><p class="muted">No verified milestone data yet.</p><h3>Needs attention</h3><p class="muted">No outstanding local alerts.</p></aside></section>
+    {:else if activeRoute === 'Overview'}
+      {#if !projects.length}
+        <div class="page-heading od-row between wrap g16">
+          <h1 tabindex="-1">{label(activeRoute)}</h1>
+          <div class="od-cluster g12">
+            <button type="button" class="btn secondary range" disabled aria-label={(locale === 'en' ? 'Date range: ' : 'Rentang tanggal: ')+period}>
+              <Icon name="calendar-days" size={16} /><span>{period}</span><Icon name="chevron-down" size={14} />
+            </button>
+            <button type="button" class="btn primary" data-action="createProject" on:click={() => navigate('projects')}>
+              <Icon name="plus" /><span>{locale === 'en' ? 'Create project' : 'Buat proyek'}</span>
+            </button>
+          </div>
+        </div>
+        <div class="empty">
+          <span class="tile-icon neutral"><Icon name="folder-plus" size={22} /></span>
+          <h3 aria-level="2">{locale === 'en' ? 'Create your first project' : 'Buat proyek pertama Anda'}</h3>
+          <p>{locale === 'en' ? 'Create a workspace to get started.' : 'Buat ruang kerja untuk memulai.'}</p>
+          <button type="button" class="btn primary" data-action="createProject" on:click={() => navigate('projects')}>
+            <Icon name="plus" /><span>{locale === 'en' ? 'New project' : 'Proyek baru'}</span>
+          </button>
+        </div>
+      {:else}
+        <div class="overview-grid">
+          <section class="panel box od-stack g16">
+            <div class="panel-head">
+              <h2>{locale === 'en' ? 'Recent projects' : 'Proyek terbaru'}</h2>
+              <button type="button" class="btn text-link" on:click={() => navigate('projects')}><Icon name="arrow-right" /><span>{locale === 'en' ? 'View all' : 'Lihat semua'}</span></button>
+            </div>
+            {#each [...projects].sort((a,b) => b.updated_at - a.updated_at).slice(0,3) as project (project.id)}
+              <div class="od-row between">
+                <button type="button" class="od-row od-fill od-truncate left" on:click={() => switchProject(project)}>{project.name}<small class="od-truncate">{project.slug}</small></button>
+                <button class="ib" type="button" aria-label={label('Repository')} on:click={() => navigate('repository',project)}><Icon name="git-branch" size={19} /></button>
+              </div>
+            {/each}
+          </section>
+        </div>
+      {/if}
     {:else if activeRoute === 'PRD Studio'}<section class="module-grid"><article class="surface"><p class="eyebrow">PRD Studio</p><h2>{prd?.title ?? 'Product requirements'}</h2><p class="muted">{prd?.status ?? (prdProblem || 'Select a project to load its local PRD.')}</p></article><article class="surface"><h3>Versions</h3>{#if prdVersions.length}<ul>{#each prdVersions as version (version.version_no)}<li>v{version.version_no} · {version.created_at}</li>{/each}</ul>{:else}<p class="muted">No verified versions yet.</p>{/if}</article></section>
     {:else if activeRoute === 'Wiki Codebase'}<section class="surface"><p class="eyebrow">Knowledge</p><h2>Wiki Codebase</h2>{#if wiki.length}<div class="stack-list">{#each wiki as item (item.id)}<article><h3>{item.title}</h3><p class="muted">{item.slug}</p></article>{/each}</div>{:else}<p class="muted">No wiki entries for the selected project.</p>{/if}</section>
     {:else if activeRoute === 'Roadmap'}<section class="surface"><p class="eyebrow">Planning</p><h2>Roadmap</h2>{#if roadmapTasks.length}<div class="stack-list">{#each roadmapTasks as task (task.id)}<article><strong>{task.title}</strong><span class="muted">{task.status}</span></article>{/each}</div>{:else}<p class="muted">No roadmap tasks available.</p>{/if}</section>
