@@ -21,3 +21,8 @@ Source: `/Users/muhammadabid/Project/Crewbit/sc/docs/design-reference/Crewbit-De
 | `/Users/muhammadabid/Project/Crewbit/sc/docs/design-reference/Crewbit-Design-Source/system.css` | `web/src/opendesign/system.css` | `6c42756cb2d807d41efe53a28a5cf3491e3955d9153b034d469d2c0cc1f6eb33` | `6c42756cb2d807d41efe53a28a5cf3491e3955d9153b034d469d2c0cc1f6eb33` | **True** |
 | `/Users/muhammadabid/Project/Crewbit/sc/docs/design-reference/Crewbit-Design-Source/work.css` | `web/src/opendesign/work.css` | `289fb26313be0739da7f92fab353f5586038405aa45e6f61ea6c8d5e5d48615d` | `289fb26313be0739da7f92fab353f5586038405aa45e6f61ea6c8d5e5d48615d` | **True** |
 | `/Users/muhammadabid/Project/Crewbit/sc/docs/design-reference/Crewbit-Design-Source/workspace-system.css` | `web/src/opendesign/workspace-system.css` | `87af86ccad09dc0dfefccaa1199f07b279adcd06adc12006b04e4f86e94f79c3` | `87af86ccad09dc0dfefccaa1199f07b279adcd06adc12006b04e4f86e94f79c3` | **True** |
+| index.html (style contents) | web/src/opendesign/layout.css | 0dc05c892eb2dbc291bb7d75b3024623505d032a9280dda0ab9ca2f87ef33ab0 | 0dc05c892eb2dbc291bb7d75b3024623505d032a9280dda0ab9ca2f87ef33ab0 | **True** |
+
+Order: layout.css → system.css → components.css → shell.css → overview.css → work.css → board.css → studio.css → prototype.css → prototype-editor.css → roadmap.css → source.css → library.css → knowledge.css → automation.css → monitoring.css → workspace-system.css → auth.css
+
+Relative assets resolve via web/src/opendesign/assets → web/public/assets. Legacy opendesign-system.css and opendesign-components.css are not imported. style.css contains imports only.

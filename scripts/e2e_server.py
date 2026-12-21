@@ -10,6 +10,8 @@ binary = root / "target/debug/crewbit-server"
 # needs no host-provisioned paths.
 data_dir = tempfile.mkdtemp(prefix="crewbit-e2e-")
 os.execve(binary, [str(binary)], {
+    "CREWBIT_BOOTSTRAP_ENABLED": "true",
+    "CREWBIT_PUBLIC_ORIGIN": "http://127.0.0.1:18080",
     "CREWBIT_BIND": "127.0.0.1:18080",
     "CREWBIT_WEB_DIR": str(root / "web/dist"),
     "CREWBIT_DATA_DIR": data_dir,

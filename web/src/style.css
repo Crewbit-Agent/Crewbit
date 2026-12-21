@@ -2,6 +2,7 @@
  * Files below are byte-for-byte copies of the authoritative source.
  * Keep import order aligned with the original export; do not add overrides.
  */
+@import './opendesign/layout.css';
 @import './opendesign/system.css';
 @import './opendesign/components.css';
 @import './opendesign/shell.css';
