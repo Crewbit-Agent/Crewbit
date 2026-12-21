@@ -30,6 +30,7 @@
   let locale: 'en' | 'id' = 'en';
   $: period = new Intl.DateTimeFormat(locale, {month:'long', year:'numeric'}).format(new Date());
   let theme: 'dark' | 'light' = 'dark';
+  import Overview from './Overview.svelte';
   import Shell from './Shell.svelte';
   import Icon from './Icon.svelte';
   import { groups } from './navigation';
@@ -150,7 +151,15 @@
       projectDescription = '';
       projects = await listProjects();
       notice = 'Proyek lokal dibuat.';
-    } catch (errorValue) { error = messageFor(errorValue, 'project'); }
+    } catch (errorValue) {
+      error = messageFor(errorValue, 'project');
+      if (errorValue instanceof AuthApiError && errorValue.problem?.code === 'CSRF_FAILURE') {
+        clearProject();
+        projects = [];
+        view = 'login';
+        error = locale === 'en' ? 'Sign in again to submit your project.' : 'Login kembali untuk mengirim proyek.';
+      }
+    }
     finally { busy = false; }
   }
 
@@ -222,7 +231,7 @@
   <Shell route={routeFor(activeRoute)} {locale} {theme} {toggleTheme} {toggleLocale} {projects}
     {selectedProject} {navigate} {switchProject} {signOut} />
   <main id="work" class="frame" tabindex="-1">
-    {#if activeRoute !== 'Overview' || projects.length}
+    {#if activeRoute !== 'Overview'}
       <div class="page-heading od-row between wrap g16">
         <h1 tabindex="-1">{label(activeRoute)}</h1>
         <div class="od-cluster g12">
@@ -256,20 +265,7 @@
           </button>
         </div>
       {:else}
-        <div class="overview-grid">
-          <section class="panel box od-stack g16">
-            <div class="panel-head">
-              <h2>{locale === 'en' ? 'Recent projects' : 'Proyek terbaru'}</h2>
-              <button type="button" class="btn text-link" on:click={() => navigate('projects')}><Icon name="arrow-right" /><span>{locale === 'en' ? 'View all' : 'Lihat semua'}</span></button>
-            </div>
-            {#each [...projects].sort((a,b) => b.updated_at - a.updated_at).slice(0,3) as project (project.id)}
-              <div class="od-row between">
-                <button type="button" class="od-row od-fill od-truncate left" on:click={() => switchProject(project)}>{project.name}<small class="od-truncate">{project.slug}</small></button>
-                <button class="ib" type="button" aria-label={label('Repository')} on:click={() => navigate('repository',project)}><Icon name="git-branch" size={19} /></button>
-              </div>
-            {/each}
-          </section>
-        </div>
+        <Overview {projects} project={selectedProject} {locale} {navigate} {switchProject} {scmConnection} />
       {/if}
     {:else if activeRoute === 'PRD Studio'}<section class="module-grid"><article class="surface"><p class="eyebrow">PRD Studio</p><h2>{prd?.title ?? 'Product requirements'}</h2><p class="muted">{prd?.status ?? (prdProblem || 'Select a project to load its local PRD.')}</p></article><article class="surface"><h3>Versions</h3>{#if prdVersions.length}<ul>{#each prdVersions as version (version.version_no)}<li>v{version.version_no} · {version.created_at}</li>{/each}</ul>{:else}<p class="muted">No verified versions yet.</p>{/if}</article></section>
     {:else if activeRoute === 'Wiki Codebase'}<section class="surface"><p class="eyebrow">Knowledge</p><h2>Wiki Codebase</h2>{#if wiki.length}<div class="stack-list">{#each wiki as item (item.id)}<article><h3>{item.title}</h3><p class="muted">{item.slug}</p></article>{/each}</div>{:else}<p class="muted">No wiki entries for the selected project.</p>{/if}</section>
