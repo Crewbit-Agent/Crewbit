@@ -1,7 +1,11 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import Icon from './Icon.svelte';
   import type { Project, RoadmapTask } from './lib/api/auth';
 
+  export let theme: 'light' | 'dark';
+  export let toggleTheme: () => void;
+  export let toggleLocale: () => void;
   export let project: Project | undefined;
   export let tasks: RoadmapTask[];
   export let taskState: 'loading' | 'ready' | 'error';
@@ -27,8 +31,46 @@
   $: search = en ? 'Search tasks' : 'Cari tugas';
   $: status = en ? 'Task status' : 'Status tugas';
   $: add = en ? 'New task' : 'Tugas baru';
-  $: visible = tasks.filter(t => (!filter || lanes.find(l => l.tone === filter)?.keys.includes(t.lane)) &&
-    [t.id,t.title,t.description,t.external_issue_key].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
+  const defaults = { level:'', issue:'', sort:'defaultSort' };
+  let applied = {...defaults}, draft = {...defaults};
+  let dialog: HTMLDialogElement;
+  let detail: RoadmapTask | undefined;
+  let expanded = false;
+  $: issues = [...new Set(tasks.map(t => t.external_issue_key).filter((v): v is string => !!v))];
+  $: active = [applied.level,applied.issue].filter(Boolean).length;
+  $: visible = selectTasks(tasks,filter,query,applied);
+
+  function selectTasks(rows:RoadmapTask[], lane:string, text:string, options:typeof defaults) {
+    const keys = lanes.find(l => l.tone === lane)?.keys;
+    const term = text.trim().toLowerCase();
+    const result = rows.filter(t => (!keys || keys.includes(t.lane)) &&
+      (!options.level || t.priority === options.level) &&
+      (!options.issue || t.external_issue_key === options.issue) &&
+      [t.id,t.title,t.description,t.external_issue_key].join(' ').toLowerCase().includes(term));
+    if (options.sort === 'byPriority') {
+      const rank = (t:RoadmapTask) => priorities.findIndex(([key]) => key === t.priority);
+      result.sort((a,b) => rank(a)-rank(b));
+    } else if (options.sort === 'byIssue') {
+      const order = new Intl.Collator('en',{numeric:true});
+      result.sort((a,b) => order.compare(a.external_issue_key || '￿',b.external_issue_key || '￿'));
+    }
+    return result;
+  }
+  async function open(task?:RoadmapTask) {
+    draft = {...applied};
+    detail = task;
+    expanded = false;
+    await tick();
+    dialog.showModal();
+    dialog.querySelector('.dialog-body')?.scrollTo(0,0);
+    dialog.querySelector<HTMLElement>(task ? 'h2' : '#field-level')?.focus();
+  }
+  function clearFilters() {
+    query = filter = '';
+    applied = {...defaults};
+    reset();
+    dialog.close();
+  }
   $: ready = taskState === 'ready';
   $: listPage = pages.list ?? 1;
   function reset() { pages = {}; }
@@ -43,11 +85,11 @@
     </div>
   {/if}
 {/snippet}
-{#snippet priority(task:RoadmapTask)}
+{#snippet priority(task:RoadmapTask, full = list)}
   {#each priorities as [key,tone,icon,english,indonesian] (key)}
     {#if task.priority === key}
       <span class="priority od-row g4 tone {tone}" title={(en ? 'Priority: ' : 'Prioritas: ')+(en ? english : indonesian)}>
-        <Icon name={icon} /><span class={list ? 'small' : 'sr'}>{en ? english : indonesian}</span>
+        <Icon name={icon} /><span class={full ? 'small' : 'sr'}>{en ? english : indonesian}</span>
       </span>
     {/if}
   {/each}
@@ -94,7 +136,7 @@
     {/if}
     <div class="toolbar od-cluster g12">
       <label class="search"><Icon name="search" /><span class="sr">{search}</span><input type="search" id="board-q" placeholder={search} autocomplete="off" bind:value={query} on:input={reset} /></label>
-      <button type="button" class="btn secondary" disabled><Icon name="sliders-horizontal" /><span>Filter</span></button>
+      <button type="button" class="btn secondary" data-action="filterTasks" disabled={!ready} on:click={() => open()}><Icon name="sliders-horizontal" /><span>Filter{active ? ' · '+active : ''}</span></button>
       <label class="drop">
         <Icon name="circle-dot" size={16} /><span class="sr">{status}</span>
         <select id="board-lane" aria-label={status} bind:value={filter} on:change={reset}>
@@ -114,16 +156,29 @@
         {/each}
       </div>
     </div>
+    {#if active}
+      <div class="od-cluster active-chips">
+        {#each priorities as [key,,,english,indonesian] (key)}
+          {#if key === applied.level}
+            <button type="button" class="btn secondary compact" on:click={() => { applied.level = ''; reset(); }}><Icon name="x" /><span>{en ? 'Priority: '+english : 'Prioritas: '+indonesian}</span></button>
+          {/if}
+        {/each}
+        {#if applied.issue}
+          <button type="button" class="btn secondary compact" on:click={() => { applied.issue = ''; reset(); }}><Icon name="x" /><span>Issue: {applied.issue}</span></button>
+        {/if}
+        <button type="button" class="btn text-link" on:click={clearFilters}><span>{en ? 'Clear filters' : 'Hapus filter'}</span></button>
+      </div>
+    {/if}
     <div id="board-results">
       {#if !ready}
         <p role="status">{taskState === 'error' ? (en ? 'Tasks unavailable' : 'Tugas tidak tersedia') : (en ? 'Loading…' : 'Memuat…')}</p>
       {:else if !visible.length}
         <div class="empty">
-          <span class="tile-icon neutral"><Icon name={query || filter ? 'search' : 'kanban'} size={22} /></span>
-          {#if query || filter}
+          <span class="tile-icon neutral"><Icon name={query || filter || active ? 'search' : 'kanban'} size={22} /></span>
+          {#if query || filter || active}
             <h3 aria-level="2">{en ? 'No results' : 'Tidak ada hasil'}</h3>
             <p>{en ? 'Try another search or clear the filters.' : 'Coba pencarian lain atau hapus filter.'}</p>
-            <button class="btn secondary" type="button" on:click={() => { query = filter = ''; reset(); }}><Icon name="rotate-ccw" /><span>{en ? 'Clear filters' : 'Hapus filter'}</span></button>
+            <button class="btn secondary" type="button" on:click={clearFilters}><Icon name="rotate-ccw" /><span>{en ? 'Clear filters' : 'Hapus filter'}</span></button>
           {:else}
             <h3 aria-level="2">{en ? 'No tasks yet' : 'Belum ada tugas'}</h3>
             <p>{en ? 'No roadmap tasks in this project.' : 'Belum ada tugas roadmap di proyek ini.'}</p>
@@ -133,7 +188,7 @@
         <section class="panel list-board">
           <div class="line-task muted small"><span>{en ? 'Task' : 'Tugas'}</span><span>Status</span><span>Agent</span><span>{en ? 'Priority' : 'Prioritas'}</span><span>{en ? 'Checklist' : 'Daftar periksa'}</span></div>
           {#each visible.slice((listPage-1)*20,listPage*20) as task (task.id)}
-            <button class="line-task" type="button" disabled>
+            <button class="line-task" type="button" data-action="task" on:click={() => open(task)}>
               <span class="od-row">{@render identifier(task)}<span class="od-truncate">{task.title}</span></span>
               {@render badge(task)}<span class="od-row">{@render agent()}</span>{@render priority(task)}
               <span class="od-row small"><Icon name="list-checks" size={16} />—/{task.acceptance?.length ?? '—'}</span>
@@ -155,7 +210,7 @@
                 {#each items.slice((page-1)*12,page*12) as task (task.id)}
                   <article class="task-card panel od-stack g12">
                     <div class="od-row-top between">
-                      <button class="task-title od-fill" type="button" disabled><span class="od-clamp-2">{task.title}</span></button>
+                      <button class="task-title od-fill" type="button" data-action="task" on:click={() => open(task)}><span class="od-clamp-2">{task.title}</span></button>
                       <button class="ib compact" type="button" disabled aria-label={(en ? 'Actions' : 'Aksi')+' #'+task.id}><Icon name="ellipsis" size={18} /></button>
                     </div>
                     <div class="od-cluster">
@@ -179,3 +234,120 @@
     </div>
   </div>
 {/if}
+
+{#snippet pair(label:string, value?:string|null)}
+  <div class="pair"><dt>{label}</dt><dd>{value || '—'}</dd></div>
+{/snippet}
+{#snippet unavailable(key:string,label:string)}
+  <div class="od-field field">
+    <label for={'field-'+key}>{label}</label>
+    <select id={'field-'+key} name={key} disabled><option value="">{en ? 'Any' : 'Semua'}</option></select>
+  </div>
+{/snippet}
+<dialog bind:this={dialog} class:drawer={!!detail} class:task-detail={!!detail} class:expanded
+  aria-labelledby="board-dialog-title" on:keydown={e => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); e.stopPropagation(); }
+  }}>
+  <div class="dialog-head">
+    <h2 id="board-dialog-title" tabindex="-1">{detail ? (en ? 'Task #' : 'Tugas #')+(detail.external_issue_key || detail.id.slice(-8)) : en ? 'Filters' : 'Filter'}</h2>
+    {#if detail}
+      <button class="ib" type="button" aria-label={expanded ? (en ? 'Restore' : 'Pulihkan') : (en ? 'Focus mode' : 'Mode fokus')} on:click={() => expanded = !expanded}>
+        <Icon name={expanded ? 'minimize-2' : 'maximize-2'} size={19} />
+      </button>
+    {/if}
+    <button type="button" class="ib" aria-label={en ? 'Switch theme' : 'Ganti tema'} on:click={toggleTheme}><Icon name={theme === 'dark' ? 'sun' : 'moon'} size={19} /></button>
+    <button type="button" class="lang-direct" aria-label={en ? 'EN · Switch to Bahasa Indonesia' : 'ID · Ganti ke English'} on:click={toggleLocale}><Icon name="globe" size={16} />{locale.toUpperCase()}</button>
+    <button type="button" class="ib" aria-label={en ? 'Close' : 'Tutup'} on:click={() => dialog.close()}><Icon name="x" size={19} /></button>
+  </div>
+  <div class="dialog-body">
+    <div class="form-error" role="alert" hidden></div>
+    {#if detail}
+      {@const task = detail}
+      {@const checks = Array.isArray(task.acceptance) ? task.acceptance : []}
+      <div class="od-stack g12 task-summary">
+        <div class="od-row wrap between"><span class="small" title={task.id}>{project?.name} · #{task.external_issue_key || task.id.slice(-8)}</span>{@render badge(task)}</div>
+        <h2>{task.title}</h2>
+      </div>
+      <nav class="context-tabs" aria-label={en ? 'View' : 'Tampilan'}>
+        {#each (en ? ['Overview','Activity','Evidence','Revisions','Logs'] : ['Ringkasan','Aktivitas','Bukti','Revisi','Log']) as label,i (label)}
+          <button type="button" disabled={i !== 0} aria-current={i === 0 ? 'page' : undefined}><span>{label}</span></button>
+        {/each}
+      </nav>
+      <div class="detail-panel">
+        <div class="od-stack g20">
+          <section class="od-stack g8"><h3>{en ? 'Description' : 'Deskripsi'}</h3><p class="secondary-text multiline">{task.description || '—'}</p></section>
+          <section class="od-stack g12">
+            <div class="od-row between wrap"><h3>{en ? 'Acceptance criteria' : 'Kriteria penerimaan'}</h3><span class="small num">{en ? '— of '+checks.length+' verified' : '— dari '+checks.length+' terverifikasi'}</span></div>
+            <div class="progress" role="progressbar" aria-label={en ? 'Verified tasks' : 'Tugas terverifikasi'}><i class="done" style:width="0%"></i></div>
+            <ul class="criteria">
+              {#each checks as criterion,i (i)}
+                <li class="od-row-top"><Icon name="circle-dashed" tone="muted" /><span class="od-fill">{typeof criterion === 'string' ? criterion : '—'}</span></li>
+              {/each}
+            </ul>
+          </section>
+          <hr />
+          <section>
+            <h3>{en ? 'Worker & execution' : 'Pekerja dan eksekusi'}</h3>
+            <dl>
+              {@render pair('Agent')}{@render pair('Model')}{@render pair(en ? 'Assigned skills' : 'Skill yang ditugaskan')}
+              <div class="pair"><dt>{en ? 'Priority' : 'Prioritas'}</dt><dd>{@render priority(task,true)}</dd></div>
+              {@render pair(en ? 'Current operation' : 'Operasi saat ini',task.status)}
+              {@render pair(en ? 'Elapsed time' : 'Waktu berjalan')}
+              {@render pair(en ? 'Last activity' : 'Aktivitas terakhir',new Date(task.updated_at).toLocaleString(locale))}
+              {@render pair('Heartbeat')}{@render pair('Checkpoint')}
+              {@render pair(en ? 'Retry budget' : 'Batas percobaan',task.retry_count+' / —')}
+              {@render pair(en ? 'Tokens & cost' : 'Token dan biaya')}
+            </dl>
+          </section>
+          <hr />
+          <section>
+            <h3>{en ? 'Linked references' : 'Referensi terkait'}</h3>
+            <dl>
+              {@render pair('Issue',task.external_issue_key)}{@render pair('Branch',task.external_branch_key)}
+              {@render pair(en ? 'Isolated worktree' : 'Worktree terisolasi')}{@render pair('PR')}
+              {@render pair(en ? 'Requirement' : 'Persyaratan')}{@render pair('PRD')}
+              {@render pair(en ? 'Prototype' : 'Prototipe')}{@render pair(en ? 'Dependencies' : 'Dependensi')}
+            </dl>
+          </section>
+        </div>
+      </div>
+    {:else}
+      <div class="od-grid two g16">
+        {@render unavailable('agent','Agent')}
+        <div class="od-field field">
+          <label for="field-level">{en ? 'Priority' : 'Prioritas'}</label>
+          <select name="level" id="field-level" bind:value={draft.level}>
+            <option value="">{en ? 'Any' : 'Semua'}</option>
+            {#each priorities as [key,,,english,indonesian] (key)}<option value={key}>{en ? english : indonesian}</option>{/each}
+          </select>
+        </div>
+        {@render unavailable('type',en ? 'Type' : 'Jenis')}
+        {@render unavailable('req',en ? 'Requirement' : 'Persyaratan')}
+        <div class="od-field field">
+          <label for="field-issue">Issue</label>
+          <select name="issue" id="field-issue" disabled={!issues.length} bind:value={draft.issue}>
+            <option value="">{en ? 'Any' : 'Semua'}</option>
+            {#each issues as issue (issue)}<option value={issue}>{issue}</option>{/each}
+          </select>
+        </div>
+        {@render unavailable('health',en ? 'Agent health' : 'Kesehatan agent')}
+        <div class="od-field field">
+          <label for="field-sort">{en ? 'Sort' : 'Urutkan'}</label>
+          <select name="sort" id="field-sort" bind:value={draft.sort}>
+            <option value="defaultSort">{en ? 'Board order' : 'Urutan papan'}</option>
+            <option value="byPriority">{en ? 'Highest priority' : 'Prioritas tertinggi'}</option>
+            <option value="byIssue" disabled={!issues.length}>{en ? 'Issue number' : 'Nomor issue'}</option>
+          </select>
+        </div>
+      </div>
+    {/if}
+  </div>
+  <div class="dialog-foot">
+    {#if detail}
+      <button type="button" class="btn secondary" on:click={() => dialog.close()}><span>{en ? 'Close' : 'Tutup'}</span></button>
+    {:else}
+      <button type="button" class="btn quiet" on:click={clearFilters}><Icon name="rotate-ccw" /><span>{en ? 'Reset' : 'Atur ulang'}</span></button>
+      <button type="button" class="btn primary" on:click={() => { applied = {...draft}; reset(); dialog.close(); }}><Icon name="check" /><span>{en ? 'Apply' : 'Terapkan'}</span></button>
+    {/if}
+  </div>
+</dialog>

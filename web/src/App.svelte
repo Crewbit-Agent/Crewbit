@@ -289,7 +289,7 @@
     {:else if activeRoute === 'Wiki Codebase'}<section class="surface"><p class="eyebrow">Knowledge</p><h2>Wiki Codebase</h2>{#if wiki.length}<div class="stack-list">{#each wiki as item (item.id)}<article><h3>{item.title}</h3><p class="muted">{item.slug}</p></article>{/each}</div>{:else}<p class="muted">No wiki entries for the selected project.</p>{/if}</section>
     {:else if activeRoute === 'Kanban'}
       {#key selectedProject?.id}
-        <Kanban project={selectedProject} tasks={roadmapTasks} {taskState} {locale} {navigate} />
+        <Kanban {theme} {toggleTheme} {toggleLocale} project={selectedProject} tasks={roadmapTasks} {taskState} {locale} {navigate} />
       {/key}
     {:else if activeRoute === 'Roadmap'}<section class="surface"><p class="eyebrow">Planning</p><h2>Roadmap</h2>{#if roadmapTasks.length}<div class="stack-list">{#each roadmapTasks as task (task.id)}<article><strong>{task.title}</strong><span class="muted">{task.status}</span></article>{/each}</div>{:else}<p class="muted">No roadmap tasks available.</p>{/if}</section>
     {:else if activeRoute === 'Prototype Studio'}<section class="surface"><p class="eyebrow">Prototype Studio</p><h2>Prototype pages</h2>{#if prototypePages.length}<div class="project-grid">{#each prototypePages as page (page.id)}<article class="project-card"><strong>{page.title}</strong><span>{page.slug}</span></article>{/each}</div>{:else}<p class="muted">No prototype pages for the selected project.</p>{/if}</section>

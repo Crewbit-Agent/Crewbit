@@ -203,7 +203,7 @@ test('owner setup, session persistence and sign-in on mobile', async ({ page }) 
   expect(path.at(-1)).toBe('kanban');
   for (const lane of ['planned','review','done','blocked']) {
     const result = await page.request.post('/api/v1/projects/'+path[2]+'/tasks',{
-      headers,data:{title:'Map '+lane,lane,priority:'high',acceptance:['Local check']}
+      headers,data:{title:'Map '+lane,lane,priority:lane === 'review' ? 'critical' : 'high',description:'Route <b>draft</b>',acceptance:['Local check']}
     });
     expect(result.ok()).toBe(true);
   }
@@ -218,11 +218,42 @@ test('owner setup, session persistence and sign-in on mobile', async ({ page }) 
   await expect(page.locator('button.line-task')).toHaveCount(1);
   await page.locator('#board-lane').selectOption('');
   await expect(page.locator('button.line-task')).toHaveCount(4);
+  const filters = page.locator('[data-action=filterTasks]');
+  const modal = page.locator('dialog[open]');
+  await filters.click();
+  await page.locator('#field-level').selectOption('critical');
+  await page.keyboard.press('Escape');
+  await expect(filters).toBeFocused();
+  await filters.click();
+  await expect(page.locator('#field-level')).toHaveValue('');
+  await page.locator('#field-sort').selectOption('byPriority');
+  await modal.locator('.primary').click();
+  await expect(page.locator('button.line-task').first()).toContainText('Map review');
+  await filters.click();
+  await page.locator('#field-level').selectOption('critical');
+  await modal.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)).then(() => true));
+  expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
+  await modal.locator('.primary').click();
+  await expect(page.locator('button.line-task')).toHaveCount(1);
+  await page.locator('button.line-task').click();
+  await expect(modal.locator('.task-summary h2')).toHaveText('Map review');
+  await expect(modal.locator('.multiline')).toHaveText('Route <b>draft</b>');
+  await expect(modal.locator('.criteria')).toContainText('Local check');
+  await modal.locator('.dialog-head .ib').first().click();
+  await expect(modal).toHaveClass(/expanded/);
+  await modal.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)).then(() => true));
+  expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
+  await page.keyboard.press('Escape');
+  await page.locator('.active-chips .compact').click();
+  await expect(page.locator('button.line-task')).toHaveCount(4);
   await page.locator('.board-page .segments button').first().click();
   expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
   if (process.env.CREWBIT_COMPARE_SHELL === '1') {
     await (await import('./compare-shell')).compareShell(page,true,'kanban');
   }
+  await page.locator('.task-title').filter({hasText:'Map blocked'}).click();
+  await expect(modal.locator('.task-summary .pill.warning')).toBeVisible();
+  await modal.locator('.dialog-foot button').click();
   await page.locator('.project-link').click();
   await page.locator('#switch-search').fill('Map 10');
   await page.locator('.menu-item').filter({hasText:'Map 10'}).click();
