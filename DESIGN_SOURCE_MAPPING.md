@@ -5,9 +5,9 @@ The authoritative source is `docs/design-reference/Crewbit-Design-Source/`. Prod
 | Area | Prototype source | Svelte production | API/status | Visual/functional QA |
 |---|---|---|---|---|
 | Shell/navigation | `index.html`, `shell.css`, `system.css`, `components.css`, `shell.js` | `web/src/App.svelte`, `web/src/style.css` | auth/project APIs; controls local | pending screenshot diff; 756-case unauthenticated route/theme/locale/viewport smoke passed (matrix-2026-12-21.json) |
-| Overview | `overview.js`, `overview.css` | `App.svelte` Overview route | projects API; metrics unavailable shown honestly | pending; 756-case route smoke passed |
+| Overview | `overview.js`, `overview.css` | `App.svelte` Overview route | projects API; metrics unavailable shown honestly | verified data panels; 756-case route/theme/locale/viewport smoke passed |
 | Projects | `projects.js`, `work.css` | `App.svelte` Projects route | `listProjects/createProject` real | API verified; browser pending |
-| PRD/Wiki | `documents.js`, `studio.css`, `knowledge.css` | route shell | existing APIs, integration pending | pending |
+| PRD/Wiki | `documents.js`, `studio.css`, `knowledge.css` | native data panel | existing APIs integrated | pending |
 | Prototype | `prototype-editor.js`, `prototype-editor.css` | route shell | existing page API; editor integration pending | pending |
 | Kanban/Roadmap | `kanban.js`, `roadmap.js`, `board.css`, `roadmap.css` | route shells | existing read APIs | pending |
 | Source control | `source.js`, `repository.js`, `tracking.js`, `reviews.js`, `pipelines.js`, `releases.js` | route shells | capability-dependent | unavailable states only |
@@ -18,3 +18,6 @@ All 27 module IDs/routes are defined by `DESIGN.md` §2 and `DESIGN_FREEZE.md` �
 ## Verification checkpoint (2026-12-21)
 
 A Playwright smoke matrix executed all 756 combinations (27 routes × 2 themes × 2 locales × 7 viewports) against the Rust-hosted SPA with zero page errors. This verifies route rendering stability only; authenticated integration, pixel diff, accessibility, and module acceptance remain pending. Evidence: `.internal-state/matrix-2026-12-21.json`.
+
+
+Issue #71 checkpoint: Playwright executed all 756 route/theme/locale/viewport combinations on the Rust-hosted SPA with zero page errors. Foundation E2E passed 3/3; module data panels now consume real project APIs with honest empty states. Pixel-diff and full authenticated module acceptance remain unverified.
