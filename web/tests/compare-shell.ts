@@ -38,7 +38,7 @@ export async function compareShell(app: Page,populated=false,route='overview') {
   for (const [width,height] of sizes) {
     for (const page of [app,reference]) await page.setViewportSize({width,height});
     for (const theme of ['light','dark']) for (const lang of ['en','id']) {
-      await reference.evaluate(({theme,lang,populated,route}) => {
+      const referenceCollectionTime=await reference.evaluate(({theme,lang,populated,route,matrix}) => {
         const cb = Reflect.get(window,'CB');
         cb.db.projects = populated ? [{...cb.db.projects[0],id:'atlas',name:'Atlas',stage:'active',setup:5,goal:'Objective: Plan a local map',tasks:[],updated:'2026-12-01'}] : [];
         cb.S.pid = 'all';
@@ -122,6 +122,10 @@ export async function compareShell(app: Page,populated=false,route='overview') {
           m.logs=[];
           m.ui.logsPaused=true;
           m.resources.connected=false;
+          if(matrix && route==='resources'){
+            // Local wall time: OpenDesign formats the sample in the browser's zone.
+            m.resources.lastCollected=new Date(2026,11,22,12,0).toISOString();
+          }
           Object.assign(m.resources.current,{queueWaiting:0,queueRunning:0,queuePaused:0});
         }
         if(route==='usage'){
@@ -161,7 +165,10 @@ export async function compareShell(app: Page,populated=false,route='overview') {
         document.documentElement.dataset.theme = theme;
         document.documentElement.lang = lang;
         cb.render(false);
-      },{theme,lang,populated,route});
+        if(matrix && route==='resources'){
+          return cb.mon.when(cb.mon.store().resources.lastCollected) as string;
+        }
+      },{theme,lang,populated,route,matrix});
       await app.evaluate(({theme,lang}) => {
         localStorage.setItem('crewbit.theme',theme);
         localStorage.setItem('crewbit.locale',lang);
@@ -248,7 +255,11 @@ export async function compareShell(app: Page,populated=false,route='overview') {
         },[a,b]);
         await writeFile(directory+'/'+key+'-pair.png',Buffer.from(comparison.pair.split(',')[1]!,'base64'));
         const differences = original.filter((row,i) => JSON.stringify(row)!==JSON.stringify(actual[i])).map(row=>row.selector);
-        results.push({key,route,width,height,theme,lang,previewStripRemoved:matrix,original,actual,differences,headerPixels:comparison.header,fullPixels:comparison.full});
+        if(matrix && route==='resources'){
+          expect(referenceCollectionTime).toBeTruthy();
+          await expect(reference.locator('.rs-toolbar .meta')).toContainText(referenceCollectionTime!);
+        }
+        results.push({key,route,width,height,theme,lang,referenceCollectionTime,previewStripRemoved:matrix,original,actual,differences,headerPixels:comparison.header,fullPixels:comparison.full});
         console.log(key,differences,comparison.header,comparison.full);
         expect(await app.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       }

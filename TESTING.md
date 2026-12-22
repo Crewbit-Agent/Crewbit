@@ -208,3 +208,8 @@ Kanban uses the board. The comparison removes only the demo preview strip in
 the reference page DOM. Original source files are never edited. Raw preview
 comparisons and extra dialog states remain available via the individual flags
 without matrix mode. Keep screenshots and JSON in ignored local storage.
+
+Resource Monitor matrix cases fix only the disconnected reference sample to
+22 December 2026 at 12:00 browser-local time. The test verifies the localized
+toolbar text and records it as `referenceCollectionTime`. The authenticated
+SPA still displays the server timestamp and counts, so wrapping can vary.
