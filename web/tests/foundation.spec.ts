@@ -742,3 +742,61 @@ test('native Knowledge: mobile revision, scoped search, restore and Wiki isolati
     await (await import('./compare-shell')).compareShell(page,true,'knowledge');
   }
 });
+
+test('catalog: immutable drafts, pin CAS and archived project coverage',async({page,baseURL,request})=>{
+  const url='/api/v1/templates';
+  for(const path of [url,'/api/v1/history'])expect((await request.get(path)).status()).toBe(401);
+  const {projectId,legacy,origin,headers}=await libraryFixture(page,baseURL!,'catalog');
+  const data={title:'Atlas architecture',category:'architecture',markdown:'Private map'};
+  expect((await page.request.post(url,{headers:{origin},data})).status()).toBe(403);
+  expect((await page.request.post(url,{headers,data:{...data,markdown:' '}})).ok()).toBe(false);
+  expect(await (await page.request.get(url)).json()).toEqual([]);
+  if(process.env.CREWBIT_COMPARE_CATALOG==='1'){
+    test.setTimeout(300000);
+    for(const route of ['history','templates']){
+      await page.goto('/#/'+route);
+      await expect(page.locator('#k-results .empty')).toBeVisible();
+      await (await import('./compare-shell')).compareShell(page,false,route);
+    }
+  }
+  await page.goto('/#/templates');
+  const create=page.locator('[data-action=kCreate]');
+  await create.click();
+  await page.locator('#auth-login-password').fill(ownerSecret);
+  await page.locator('[data-auth-submit]').click();
+  await create.click();
+  const modal=page.locator('dialog[open]');
+  await modal.locator('#field-title').fill(data.title);
+  await modal.locator('#field-body').fill(data.markdown);
+  await modal.locator('.btn.primary').click();
+  const card=page.locator('.k-card-main');
+  await expect(card).toContainText(data.title);
+  const [first]=await (await page.request.get(url)).json();
+  await page.locator('.k-star').click();
+  await expect(page.locator('.k-star')).toHaveAttribute('aria-pressed','true');
+  await card.click();
+  await modal.locator('[data-action=kEdit]').click();
+  await modal.locator('#field-body').fill('Updated map');
+  await modal.locator('.btn.primary').click();
+  await expect(card).toContainText('v2');
+  const endpoint=url+'/'+first.id;
+  const versions=await (await page.request.get(endpoint+'/versions')).json();
+  expect(versions.map((v:{markdown:string})=>v.markdown)).toEqual(['Updated map',data.markdown]);
+  expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
+  const session=await page.request.post('/api/v1/auth/login',{headers:{origin},data:{password:ownerSecret}});
+  const owner={origin,'X-CSRF-Token':(await session.json()).csrf_token};
+  expect((await page.request.patch(endpoint,{headers:owner,data:{row_version:first.row_version,title:'Replay',markdown:'stale'}})).status()).toBe(409);
+  expect(await (await page.request.get(endpoint+'/versions')).json()).toEqual(versions);
+  const project='/api/v1/projects/'+projectId;
+  const row=await (await page.request.get(project)).json();
+  expect((await page.request.post(project+'/archive',{headers:owner,data:{row_version:row.row_version}})).status()).toBe(200);
+  await page.setViewportSize({width:390,height:844});
+  await page.goto('/#/history');
+  await expect(page.locator('.k-hname').filter({hasText:'catalog-atlas'})).toBeVisible();
+  const history=await (await page.request.get('/api/v1/history')).json();
+  expect(history.some((h:{id:string})=>h.id===legacy)).toBe(false);
+  await page.locator('.k-hname').filter({hasText:'catalog-atlas'}).click();
+  await expect(modal.locator('dd')).toHaveCount(6);
+  await page.keyboard.press('Escape');
+  expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
+});

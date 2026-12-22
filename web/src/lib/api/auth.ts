@@ -219,3 +219,19 @@ export function saveNote(scope:string,title:string,markdown:string,base?:WikiVer
   const body=base?{base_version_id:base.id,...(restore?{version_id:restore}:{markdown})}:{title,markdown};
   return request<WikiVersion>(libraryPath(scope,path),{method:base&&!restore?'PATCH':'POST',body:JSON.stringify(body)});
 }
+
+export type TemplateItem=components['schemas']['TemplateItem'];
+export type TemplateVersion=components['schemas']['TemplateVersion'];
+export type ArchiveSummary=components['schemas']['ArchiveSummary'];
+const templates='/api/v1/templates';
+export const listTemplates=()=>request<TemplateItem[]>(templates);
+export const projectHistory=()=>request<ArchiveSummary[]>('/api/v1/history');
+export const templateVersions=(id:string)=>request<TemplateVersion[]>(templates+'/'+encodeURIComponent(id)+'/versions');
+export const pinTemplate=(item:TemplateItem)=>request<TemplateItem>(templates+'/'+encodeURIComponent(item.id)+'/pin',{
+  method:'POST',body:JSON.stringify({row_version:item.row_version,pinned:!item.pinned})
+});
+export function saveTemplate(title:string,category:string,markdown:string,item?:TemplateItem){
+  return request<TemplateItem>(templates+(item?'/'+encodeURIComponent(item.id):''),{
+    method:item?'PATCH':'POST',body:JSON.stringify(item?{title,markdown,row_version:item.row_version}:{title,markdown,category})
+  });
+}

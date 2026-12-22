@@ -219,3 +219,13 @@ PATCH /notes/{note_id}/draft takes base_version_id and markdown; POST
 /notes/{note_id}/restore takes base_version_id and version_id from that note.
 Mutations require CSRF, append atomically (201), and reject stale bases (409).
 Library rows have scope library and are excluded from Wiki reads and writes.
+
+### Native global template drafts and project history
+Owner-only GET /api/v1/templates lists the newest 200 global drafts; POST accepts
+title, category (architecture/database/ci/code/security) and inert Markdown up
+to 30000 bytes. PATCH /templates/{id} appends title and markdown as an immutable
+revision. POST /templates/{id}/pin changes pinned only. Both require row_version
+(409 if stale); all writes require CSRF. GET /templates/{id}/versions returns
+the latest 50 snapshots. GET /api/v1/history lists up to 200 archived projects
+or nonempty projects with all tasks done and completed, with live local counts
+including connection-fenced release observations. Counts are not archive snapshots.
