@@ -44,6 +44,7 @@
     view = 'login';
     error = locale === 'en' ? 'Sign in again and review the draft before submitting.' : 'Login kembali dan tinjau draf sebelum mengirim.';
   }
+  import Telemetry from './Telemetry.svelte';
   import Usage from './Usage.svelte';
   import Monitoring from './Monitoring.svelte';
   import Automation from './Automation.svelte';
@@ -320,7 +321,7 @@
       cancel={() => { draft = undefined; error = ''; }} />
   {/if}
   <main id="work" class="frame" tabindex="-1">
-    {#if activeRoute !== 'Overview' && activeRoute !== 'Projects' && activeRoute !== 'Kanban' && activeRoute !== 'PRD Studio' && activeRoute !== 'Roadmap' && activeRoute !== 'Prototype Studio' && activeRoute !== 'Wiki Codebase' && activeRoute !== 'Repository' && activeRoute !== 'Pull Requests' && activeRoute !== 'Issues' && activeRoute !== 'Branches' && activeRoute !== 'CI/CD' && activeRoute !== 'Releases' && activeRoute !== 'Knowledge Base' && activeRoute !== 'Project History' && activeRoute !== 'Template Library' && !['Agents','Skills','Workflows','Agent Health','Recovery Center','Token & Cost Usage'].includes(activeRoute)}
+    {#if activeRoute !== 'Overview' && activeRoute !== 'Projects' && activeRoute !== 'Kanban' && activeRoute !== 'PRD Studio' && activeRoute !== 'Roadmap' && activeRoute !== 'Prototype Studio' && activeRoute !== 'Wiki Codebase' && activeRoute !== 'Repository' && activeRoute !== 'Pull Requests' && activeRoute !== 'Issues' && activeRoute !== 'Branches' && activeRoute !== 'CI/CD' && activeRoute !== 'Releases' && activeRoute !== 'Knowledge Base' && activeRoute !== 'Project History' && activeRoute !== 'Template Library' && !['Agents','Skills','Workflows','Agent Health','Recovery Center','Token & Cost Usage','Execution Logs','Resource Monitor'].includes(activeRoute)}
       <div class="page-heading od-row between wrap g16">
         <h1 tabindex="-1">{label(activeRoute)}</h1>
         <div class="od-cluster g12">
@@ -408,6 +409,8 @@
       {:else}
         <button class="btn primary" on:click={()=>navigate('projects')}>{locale==='en'?'Select a project':'Pilih proyek'}</button>
       {/if}
+    {:else if activeRoute==='Execution Logs'||activeRoute==='Resource Monitor'}
+      {#key [activeRoute,selectedProject?.id].join(':')}<Telemetry logs={activeRoute==='Execution Logs'} {locale} {projects} initial={selectedProject?.id}/>{/key}
     {:else if activeRoute==='Token & Cost Usage'}
       {#key selectedProject?.id}<Usage {locale} {projects} initial={selectedProject?.id}/>{/key}
     {:else if activeRoute==='Agent Health'||activeRoute==='Recovery Center'}

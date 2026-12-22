@@ -1,0 +1,138 @@
+<script lang="ts">
+  import {onMount} from 'svelte';
+  import Icon from './Icon.svelte';
+  import {executionLogs,resourceSnapshot,type Project,type ExecutionLog,type ResourceSnapshot} from './lib/api/auth';
+  export let logs:boolean;
+  export let projects:Project[];
+  export let initial:string|undefined;
+  export let locale:'en'|'id';
+  let project=initial??'', query='', level='', expanded='';
+  let live=false, loading=false, failed=false, generation=0, page=1;
+  let events:ExecutionLog[]=[];
+  let sample:ResourceSnapshot|undefined;
+  const severity=(row:ExecutionLog)=>row.status==='failed'?'error':row.status==='paused'?'warn':'info';
+  const per=20;
+  $: en=locale==='en';
+  $: unavailable=en?'Unavailable':'Tidak tersedia';
+  $: states=en?{queued:'Queued',running:'Running',failed:'Failed',paused:'Paused',succeeded:'Succeeded'}:
+    {queued:'Dalam antrean',running:'Berjalan',failed:'Gagal',paused:'Dijeda',succeeded:'Berhasil'};
+  $: filtered=events.filter(r=>(!level||severity(r)===level)&&
+    [r.job_id,r.sequence,r.status,states[r.status]].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
+  $: polling=live&&!expanded&&page===1;
+  $: pages=Math.max(1,Math.ceil(filtered.length/per));
+  $: current=Math.min(page,pages);
+  $: title=logs?(en?'Execution Logs':'Log Eksekusi'):(en?'Resource Monitor':'Pemantau Sumber Daya');
+  $: void refresh(project,true);
+
+  async function refresh(id:string,reset=false){
+    const ticket=++generation;
+    if(reset){events=[];page=1;expanded='';live=false;}
+    failed=false;
+    loading=!logs||!!id;
+    if(!loading)return;
+    try{
+      if(logs){
+        const rows=await executionLogs(id);
+        if(ticket===generation){events=rows;if(!rows.some(r=>r.sequence===expanded))expanded="";}
+      }else{
+        const result=await resourceSnapshot();
+        if(ticket===generation)sample=result;
+      }
+    }catch{
+      if(ticket===generation){failed=true;events=[];sample=undefined;live=false;}
+    }finally{
+      if(ticket===generation)loading=false;
+    }
+  }
+  onMount(()=>{
+    const timer=setInterval(()=>{
+      if(polling&&!loading&&!document.hidden)void refresh(project);
+    },15000);
+    return ()=>clearInterval(timer);
+  });
+  function resetFilters(){query='';level='';page=1;expanded='';}
+  function download(){
+    const rows=filtered.map(r=>[r.sequence,r.occurred_at,r.status,r.attempts,
+      /^[a-z0-9][a-z0-9-]{0,127}$/i.test(r.job_id)?r.job_id:'[redacted]'].join(','));
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(new Blob([['sequence,unix_ms,status,attempts,job_id',...rows].join('\r\n')],{type:'text/csv'}));
+    a.download='execution.csv';
+    a.click();
+    setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  }
+</script>
+
+<div class="mon-page aw-page">
+  <div class="page-heading od-cluster between g12">
+    <div class="od-row g12"><h1 tabindex="-1">{title}</h1></div>
+    <div class="od-cluster g8">
+      <span class="pill neutral"><Icon name={live?'activity':'pause'} size={14}/>{polling?'15 s':en?'Paused':'Dijeda'}</span>
+      {#if logs}
+        <button class="btn secondary" data-action="lgToggle" disabled={!project} on:click={()=>{live=!live;if(live){expanded='';page=1;void refresh(project);}}}><Icon name={live?'pause':'play'}/><span>{live?(en?'Pause':'Jeda'):(en?'Resume':'Lanjutkan')}</span></button>
+        <button class="btn secondary" data-action="lgExport" disabled={!filtered.length} on:click={download}><Icon name="download"/><span>{en?'Export':'Ekspor'}</span></button>
+      {:else}
+        <button class="btn secondary" data-action="rsPerf" disabled><Icon name="activity"/><span>{en?'Performance':'Performa'} —</span></button>
+        <button class="btn secondary" data-action="rsThresholds" disabled><Icon name="sliders-horizontal"/><span>{en?'Thresholds':'Ambang batas'} —</span></button>
+      {/if}
+    </div>
+  </div>
+  {#if failed}<p role="alert">{unavailable} <button class="btn secondary" on:click={()=>refresh(project)}>{en?'Retry':'Coba lagi'}</button></p>{/if}
+  {#if logs}
+    <p class="mon-page-desc">{en?'Latest 200 project job changes. Polling pauses on older pages and expanded rows.':'200 perubahan pekerjaan proyek terbaru. Pembaruan dijeda saat membuka detail atau halaman lama.'}</p>
+    <div id="lg-summary"><div class="lg-summary">
+      <div class="lg-stat panel"><small>{en?'Events':'Peristiwa'}</small><b class="num">{filtered.length}</b></div>
+      <div class="lg-stat panel"><small>{en?'Warnings':'Peringatan'}</small><b class="num tone warning">{filtered.filter(r=>severity(r)==='warn').length}</b></div>
+      <div class="lg-stat panel"><small>{en?'Errors':'Kesalahan'}</small><b class="num tone danger">{filtered.filter(r=>severity(r)==='error').length}</b></div>
+      <div class="lg-stat panel"><small>{en?'Refresh':'Pembaruan'}</small><b class="lg-stream-b"><span class="mon-dot" class:warning={!polling} class:success={polling}></span>{polling?'15 s':'Manual'}</b><small>{events[0]?new Date(events[0].occurred_at).toLocaleTimeString(locale):''}</small></div>
+    </div></div>
+    <section class="mon-block" aria-labelledby="lg-feed-title">
+      <div class="mon-section-head"><h2 id="lg-feed-title">{en?'Event feed':'Daftar peristiwa'}</h2></div>
+      <div class="mon-toolbar lg-toolbar"><div class="mon-filterbar">
+        <label class="search"><Icon name="search" size={17}/><span class="sr">{en?'Search':'Cari'}</span><input type="search" id="lg-q" placeholder={en?'Search':'Cari'} bind:value={query} on:input={()=>{page=1;expanded='';}}/></label>
+        <label class="drop"><Icon name="list-filter" size={16}/><span class="sr">Level</span><select id="lg-level" bind:value={level} on:change={()=>{page=1;expanded='';}}><option value="">{en?'All levels':'Semua tingkat'}</option>{#each ['info','warn','error'] as l (l)}<option value={l}>{l}</option>{/each}</select><Icon name="chevron-down" size={14}/></label>
+        <label class="drop"><Icon name="folder" size={16}/><span class="sr">{en?'Project':'Proyek'}</span><select id="lg-project" bind:value={project}><option value="" disabled>{en?'Select project':'Pilih proyek'}</option>{#each projects as p (p.id)}<option value={p.id}>{p.name}</option>{/each}</select><Icon name="chevron-down" size={14}/></label>
+        <button class="btn quiet compact" data-action="lgReset" on:click={resetFilters}><Icon name="rotate-ccw" size={16}/><span>{en?'Reset':'Atur ulang'}</span></button>
+      </div></div>
+      <div class="lg-results" id="lg-results" aria-live="off">
+        {#if !project}<p>{en?'Select project':'Pilih proyek'}</p>
+        {:else if loading&&!events.length}<p role="status">{en?'Loading…':'Memuat…'}</p>
+        {:else if filtered.length}
+          <div class="lg-list">
+            {#each filtered.slice((current-1)*per,current*per) as row (row.sequence)}
+              {@const open=expanded===row.sequence}
+              <article class={'lg-row panel lg-'+severity(row)} class:open data-log={row.sequence}>
+                <button type="button" class="lg-main" data-action="lgRow" data-value={row.sequence} aria-expanded={open} on:click={()=>expanded=open?'':row.sequence}>
+                  <span class="lg-time num">{new Date(row.occurred_at).toLocaleTimeString(locale)}<small>{new Date(row.occurred_at).toLocaleDateString(locale)}</small></span>
+                  <span class="lg-lv"><span class="pill neutral">{severity(row)}</span></span>
+                  <span class="lg-src">SQLite</span>
+                  <span class="lg-msg"><strong>{states[row.status]}</strong><small><span class="mono">{row.job_id}</span></small></span>
+                  <span class="lg-chev"><Icon name={open?'chevron-up':'chevron-down'} size={17}/></span>
+                </button>
+                {#if open}<div class="lg-detail"><div class="lg-detail-grid"><span><small>ID</small><strong>{row.sequence}</strong></span><span><small>{en?'Attempts':'Percobaan'}</small><strong>{row.attempts}</strong></span></div></div>{/if}
+              </article>
+            {/each}
+          </div>
+          <div class="lg-pager">
+            <button class="btn secondary compact" data-action="lgPage" disabled={current===1} on:click={()=>{expanded='';page=current-1;}}><Icon name="chevron-left" size={16}/><span>{en?'Previous':'Sebelumnya'}</span></button>
+            <span class="num meta">{current} / {pages}</span>
+            <button class="btn secondary compact" data-action="lgPage" disabled={current===pages} on:click={()=>{expanded='';page=current+1;}}><span>{en?'Next':'Berikutnya'}</span><Icon name="chevron-right" size={16}/></button>
+          </div>
+        {:else if !failed}<div class="empty"><span class="tile-icon neutral"><Icon name="logs" size={22}/></span><h3>{en?'No matching logs':'Tidak ada log yang cocok'}</h3></div>{/if}
+      </div>
+    </section>
+  {:else}
+    <p class="mon-page-desc">{en?'All projects. Host metrics and automatic controls unavailable.':'Semua proyek. Metrik host dan kontrol otomatis tidak tersedia.'}</p>
+    <div class="mon-toolbar rs-toolbar"><span class="meta"><Icon name="server" size={15}/> SQLite · {sample?new Date(sample.sampled_at).toLocaleString(locale):'—'}</span>
+      <div class="aw-cluster"><button class="btn primary compact" data-action="rsConnect" disabled={loading} on:click={()=>{live=!live;if(live)void refresh(project);}}><Icon name={live?'wifi-off':'refresh-cw'}/><span>{live?(en?'Pause':'Jeda'):(en?'Every 15 s':'Setiap 15 detik')}</span></button></div>
+    </div>
+    <div id="rs-body">
+      {#if sample}
+        <div class="mon-kpis four rs-kpis">
+          {#each ['CPU','RAM'] as metric (metric)}<div class="mon-kpi panel"><span class="tile-icon neutral"><Icon name={metric==='CPU'?'cpu':'layers'} size={19}/></span><div><small>{metric}</small><b class="num">—</b><span>{unavailable}</span></div></div>{/each}
+          <div class="mon-kpi panel"><span class="tile-icon neutral"><Icon name="box" size={19}/></span><div><small>SQLite</small><b class="num">{sample.database_bytes.toLocaleString(locale)} B</b><span>{en?'Logical size':'Ukuran logis'}</span></div></div>
+          <div class="mon-kpi panel"><span class="tile-icon neutral"><Icon name="list" size={19}/></span><div><small>{states.queued}</small><b class="num">{sample.queued}</b><span>{states.running} {sample.running} · {states.paused} {sample.paused}</span><small>{en?'Stored job states':'Status pekerjaan tersimpan'}</small></div></div>
+        </div>
+      {:else if loading}<p role="status">{en?'Loading…':'Memuat…'}</p>{/if}
+    </div>
+  {/if}
+</div>

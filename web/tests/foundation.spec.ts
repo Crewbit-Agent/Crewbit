@@ -950,3 +950,61 @@ test('usage: precise project receipts, privacy, scope and replay',async({page,re
   await expect(page.locator('#us-body .empty')).toBeVisible();
   expect(await summary(legacy)).toEqual([]);
 });
+
+test('telemetry: scoped transitions, bounded private logs and queue observations',async({page,request,baseURL})=>{
+  const {projectId,legacy}=await libraryFixture(page,baseURL!,'telemetry');
+  const logs=(id:string)=>'/api/v1/projects/'+id+'/logs';
+  const resources='/api/v1/resources/current';
+  for(const url of [logs(projectId),resources])expect((await request.get(url)).status()).toBe(401);
+  const before=await (await page.request.get(resources)).json();
+  expect(before.database_bytes).toBeGreaterThan(0);
+  await page.goto('/#/logs');
+  await page.locator('#lg-project').selectOption(projectId);
+  await expect(page.locator('#lg-results .empty')).toBeVisible();
+  if(process.env.CREWBIT_COMPARE_TELEMETRY==='1'){
+    test.setTimeout(300000);
+    const {compareShell}=await import('./compare-shell');
+    await compareShell(page,false,'logs');
+    await page.goto('/#/resources');
+    await compareShell(page,false,'resources');
+    await page.goto('/#/logs');
+    await page.locator('#lg-project').selectOption(projectId);
+    await expect(page.locator('#lg-results .empty')).toBeVisible();
+  }
+  execFileSync('python3',['-c',`
+import os,sqlite3,sys
+from pathlib import Path
+d=Path(Path(os.environ['CREWBIT_E2E_HINT']).read_text()).resolve()
+assert d.name.startswith('crewbit-e2e-')
+db=sqlite3.connect((d/'crewbit.sqlite').as_uri()+'?mode=rw',uri=True)
+with db:
+    db.execute("""INSERT INTO execution_jobs(id,idempotency_key,kind,payload_json,status,max_attempts,created_at,updated_at,last_error)
+        VALUES('job-test','private-key','private-kind','{"private":true}','queued',2,1,1,'private-error')""")
+    db.execute("UPDATE execution_jobs SET project_id=? WHERE id='job-test'",(sys.argv[1],))
+    db.execute("UPDATE execution_jobs SET status='running',attempts=1 WHERE id='job-test'")
+    db.execute("UPDATE execution_jobs SET checkpoint_units=2 WHERE id='job-test'")
+    db.execute("UPDATE execution_jobs SET status='failed' WHERE id='job-test'")
+    db.executemany("""INSERT INTO execution_jobs(id,idempotency_key,kind,payload_json,status,max_attempts,created_at,updated_at,project_id)
+        VALUES(?1,?1,'private','{}','queued',1,1,1,?2)""",[('fixture-'+str(n),sys.argv[2]) for n in range(205)])
+`,projectId,legacy]);
+  const rows=await (await page.request.get(logs(projectId))).json();
+  expect(rows.map((r:{status:string})=>r.status)).toEqual(['failed','running','queued']);
+  expect(JSON.stringify(rows)).not.toContain('private');
+  const other=await (await page.request.get(logs(legacy))).json();
+  expect(other).toHaveLength(200);
+  expect(other[0].job_id).toBe('fixture-204');
+  await page.locator('[data-action=lgToggle]').click();
+  await expect(page.locator('.lg-main')).toHaveCount(3);
+  await page.locator('#lg-level').selectOption('error');
+  await page.locator('.lg-main').click();
+  await expect(page.locator('.lg-detail')).toBeVisible();
+  expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
+  await page.locator('#lg-level').selectOption('');
+  await page.locator('#lg-project').selectOption(legacy);
+  await expect(page.locator('.lg-main')).toHaveCount(20);
+  await page.locator('.lg-pager button').last().click();
+  await expect(page.locator('.lg-main').first()).toContainText('fixture-184');
+  await page.goto('/#/resources');
+  await expect(page.locator('.rs-kpis .num').last()).toHaveText(String(before.queued+205));
+  expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
+});

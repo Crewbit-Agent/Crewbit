@@ -254,3 +254,9 @@ export const recoverySignals=()=>request<RecoverySignal[]>('/api/v1/recovery/inc
 export type UsageTotal = components['schemas']['UsageTotal'];
 export const projectUsage = (id: string) =>
   request<UsageTotal[]>(`/api/v1/projects/${encodeURIComponent(id)}/usage/summary`);
+
+export type ExecutionLog = components['schemas']['ExecutionLog'];
+export type ResourceSnapshot = components['schemas']['ResourceSnapshot'];
+export const executionLogs = (id:string) =>
+  request<ExecutionLog[]>('/api/v1/projects/'+encodeURIComponent(id)+'/logs');
+export const resourceSnapshot = () => request<ResourceSnapshot>('/api/v1/resources/current');

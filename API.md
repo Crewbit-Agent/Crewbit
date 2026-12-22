@@ -266,3 +266,13 @@ Owner session required. Under /api/v1/projects/{project_id}/usage:
   consumed_units is the sum of cost_micros in that group. Monetary and token
   totals are decimal integer strings. Empty results mean no records. Do not
   add currencies together or interpret missing reports as free usage.
+
+### Local telemetry
+
+Owner session required. GET /api/v1/projects/{project_id}/logs returns the
+latest 200 scoped job changes in descending sequence order. Only sequence
+(decimal string), job ID, stored status, attempts and job update time (Unix
+ms) are projected. The browser filters and exports this window only.
+GET /api/v1/resources/current reports global stored queued/running/paused
+counts, sample time (Unix ms), and logical SQLite bytes including free pages,
+excluding WAL. Running includes expired leases. Neither endpoint probes hosts.

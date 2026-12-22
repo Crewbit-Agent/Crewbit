@@ -167,3 +167,8 @@ currencies yield NULL. Owner imports and provider observations share one
 (provider, request_id) key. Legacy checkpoints are not billing evidence.
 Do not downgrade to a binary that writes consumed_units from checkpoints;
 use a forward correction or restore a consistent pre-upgrade backup.
+
+0014 records scoped job inserts, initial project binding and status/attempt
+changes atomically. No historical backfill, payload, checkpoint, error or
+worker text is copied. Log retention is not yet automated; account for growth
+when sizing backups. Use a forward migration for corrections.
