@@ -134,16 +134,49 @@
       </div>
     </section>
   {:else}
-    <p class="mon-page-desc">{en?'All projects. Host metrics and automatic controls unavailable.':'Semua proyek. Metrik host dan kontrol otomatis tidak tersedia.'}</p>
-    <div class="mon-toolbar rs-toolbar"><span class="meta"><Icon name="server" size={15}/> SQLite · {sample?new Date(sample.sampled_at).toLocaleString(locale):'—'}</span>
-      <div class="aw-cluster"><button class="btn primary compact" data-action="rsConnect" disabled={loading} on:click={()=>{live=!live;if(live)void refresh(project);}}><Icon name={live?'wifi-off':'refresh-cw'}/><span>{live?(en?'Pause':'Jeda'):(en?'Every 15 s':'Setiap 15 detik')}</span></button></div>
+    <p class="mon-page-desc">{en?'Monitor stored job counts and SQLite size across all projects. Running jobs may include expired leases.':'Pantau jumlah pekerjaan tersimpan dan ukuran SQLite di semua proyek. Pekerjaan berjalan bisa mencakup sewa kedaluwarsa.'}</p>
+    <div class="mon-toolbar rs-toolbar">
+      <span class="meta"><Icon name="server" size={15}/> SQLite · {en?'All projects · Last collected':'Semua proyek · Terakhir diambil'}: {sample?new Date(sample.sampled_at).toLocaleString(locale):'—'}</span>
+      <div class="aw-cluster">
+        <span class="pill neutral"><Icon name="wifi-off" size={14}/>{en?'Resource pressure':'Tekanan resource'}: {unavailable}</span>
+        <button class={live?'btn quiet compact':'btn primary compact'} data-action="rsConnect" disabled={loading} on:click={()=>{live=!live;if(live)void refresh(project);}}>
+          <Icon name={live?'pause':'refresh-cw'} size={16}/><span>{live?(en?'Pause':'Jeda'):(en?'Every 15 s':'Setiap 15 detik')}</span>
+        </button>
+      </div>
     </div>
     <div id="rs-body">
       {#if sample}
+        <div class="rs-offline">
+          <div class="notice warning od-row-top">
+            <Icon name="wifi-off" size={18}/>
+            <div class="od-fill">
+              <strong>{en?'Host telemetry unavailable':'Telemetri host tidak tersedia'}</strong><br/>
+              <span>{en?'Refreshing updates job counts and SQLite size only.':'Penyegaran hanya memperbarui jumlah pekerjaan dan ukuran SQLite.'}</span>
+            </div>
+          </div>
+          <button class="btn secondary compact" data-action="rsRefresh" disabled={loading} on:click={()=>refresh(project)}>
+            <Icon name="refresh-cw" size={16}/><span>{en?'Refresh sample':'Perbarui sampel'}</span>
+          </button>
+        </div>
         <div class="mon-kpis four rs-kpis">
-          {#each ['CPU','RAM'] as metric (metric)}<div class="mon-kpi panel"><span class="tile-icon neutral"><Icon name={metric==='CPU'?'cpu':'layers'} size={19}/></span><div><small>{metric}</small><b class="num">—</b><span>{unavailable}</span></div></div>{/each}
-          <div class="mon-kpi panel"><span class="tile-icon neutral"><Icon name="box" size={19}/></span><div><small>SQLite</small><b class="num">{sample.database_bytes.toLocaleString(locale)} B</b><span>{en?'Logical size':'Ukuran logis'}</span></div></div>
-          <div class="mon-kpi panel"><span class="tile-icon neutral"><Icon name="list" size={19}/></span><div><small>{states.queued}</small><b class="num">{sample.queued}</b><span>{states.running} {sample.running} · {states.paused} {sample.paused}</span><small>{en?'Stored job states':'Status pekerjaan tersimpan'}</small></div></div>
+          {#each ['CPU',memory,'Disk'] as metric,i (metric)}
+            <div class="mon-kpi panel">
+              <span class="tile-icon neutral"><Icon name={i===0?'cpu':i===1?'layers':'box'} size={19}/></span>
+              <div>
+                <small>{metric}</small><b class="num">—</b>
+                <span>{i===0?'Load average: ':i===1?'Swap: ':''}{unavailable}</span>
+                <div class="rs-meter"></div>
+              </div>
+            </div>
+          {/each}
+          <div class="mon-kpi panel">
+            <span class="tile-icon neutral"><Icon name="list" size={19}/></span>
+            <div>
+              <small>{states.queued}</small><b class="num">{sample.queued}</b>
+              <span>{states.running} {sample.running} · {states.paused} {sample.paused}</span>
+              <small>{en?'Stored job states':'Status pekerjaan tersimpan'}</small>
+            </div>
+          </div>
         </div>
         <div class="rs-main-grid">
           <section class="panel mon-pad rs-chart-panel">
