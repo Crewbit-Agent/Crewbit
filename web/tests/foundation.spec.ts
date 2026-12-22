@@ -550,4 +550,53 @@ with db:
   await expect(modal).toContainText(data.head_sha);
   await page.keyboard.press('Escape');
   expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
+  for(const route of ['issues','branches']){
+    await page.evaluate(({id,route})=>{location.hash='#/p/'+id+'/'+route;},{id:projectId,route});
+    await expect(page.locator('#git-list .empty')).toBeVisible();
+    if(process.env.CREWBIT_COMPARE_TRACKING==='1'){
+      test.setTimeout(300000);
+      await (await import('./compare-shell')).compareShell(page,true,route);
+    }
+  }
+  // The isolated store has no provider; seed recorded task links only.
+  execFileSync('python3',['-c',`
+import os,sys,sqlite3
+from pathlib import Path
+d=Path(Path(os.environ['CREWBIT_E2E_HINT']).read_text()).resolve()
+assert d.name.startswith('crewbit-e2e-')
+db=sqlite3.connect((d/'crewbit.sqlite').as_uri()+'?mode=rw',uri=True)
+with db:
+    for n in range(1,15):
+        db.execute("INSERT INTO roadmap_tasks(id,project_id,title,lane,priority,status,external_issue_key,external_branch_key,created_at,updated_at) VALUES(?,?,?,'planned',?,'draft',?,?,?,?)",('link-'+str(n),sys.argv[1] if n<14 else sys.argv[2],'Local link '+str(n),'critical' if n==1 else 'low','#'+str(n),'issue/'+str(n)+'-map',n,n))
+`,projectId!,legacy]);
+  await page.reload();
+  const branches=page.locator('#git-list [data-action=gitBranch]');
+  await expect(branches).toHaveCount(12);
+  await expect(branches.first()).toContainText('issue/13-map');
+  await page.locator('[data-action=gitRules]').click();
+  await expect(modal).toContainText('development');
+  await page.keyboard.press('Escape');
+  await page.locator('[data-action=gitPage]').last().click();
+  await expect(branches).toHaveCount(1);
+  await page.locator('#git-query').fill('issue/14-map');
+  await expect(branches).toHaveCount(0);
+  await page.locator('[data-action=gitClear]').click();
+  await branches.first().click();
+  await expect(modal).toContainText('Local link 13');
+  await modal.locator('[data-action=task]').click();
+  await expect(page.locator('dialog.task-detail[open]')).toContainText('Local link 13');
+  await page.keyboard.press('Escape');
+  await page.evaluate(id=>{location.hash='#/p/'+id+'/issues';},projectId);
+  await page.locator('#git-filter-order').selectOption('asc');
+  const issues=page.locator('#git-list [data-action=gitIssue]');
+  await expect(issues.first()).toContainText('Local link 1');
+  await page.locator('#git-filter-kind').selectOption('critical');
+  await expect(issues).toHaveCount(1);
+  expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
+  await issues.click();
+  await expect(modal).toContainText('issue/1-map');
+  await page.keyboard.press('Escape');
+  await page.locator('.git-work [data-action=newTask]').click();
+  await expect(modal.locator('#field-title')).toBeVisible();
+  await page.keyboard.press('Escape');
 });

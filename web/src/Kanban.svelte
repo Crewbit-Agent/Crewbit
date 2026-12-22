@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { tick, onMount } from 'svelte';
   import Icon from './Icon.svelte';
   import { taskDependencies, taskHistory, type TaskHistory } from './lib/api/auth';
   import type { Project, RoadmapTask } from './lib/api/auth';
@@ -37,6 +37,12 @@
   const defaults = { level:'', issue:'', sort:'defaultSort' };
   let applied = {...defaults}, draft = {...defaults};
   let dialog: HTMLDialogElement;
+  export let linkedTask:RoadmapTask|undefined=undefined;
+  onMount(()=>{
+    const target=linkedTask;
+    linkedTask=undefined;
+    if(target && project && target.project_id===project.id && tasks.some(t=>t.id===target.id))void open(target);
+  });
   let detail: RoadmapTask | undefined;
   let expanded = false;
   $: issues = [...new Set(tasks.map(t => t.external_issue_key).filter((v): v is string => !!v))];

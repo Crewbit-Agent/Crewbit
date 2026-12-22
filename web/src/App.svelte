@@ -44,6 +44,8 @@
     view = 'login';
     error = locale === 'en' ? 'Sign in again and review the draft before submitting.' : 'Login kembali dan tinjau draf sebelum mengirim.';
   }
+  import Tracking from './Tracking.svelte';
+  let linkedTask:RoadmapTask|undefined;
   import SourceControl from './SourceControl.svelte';
   import Wiki from './Wiki.svelte';
   import PrototypeStudio from './PrototypeStudio.svelte';
@@ -312,7 +314,7 @@
       cancel={() => { draft = undefined; error = ''; }} />
   {/if}
   <main id="work" class="frame" tabindex="-1">
-    {#if activeRoute !== 'Overview' && activeRoute !== 'Projects' && activeRoute !== 'Kanban' && activeRoute !== 'PRD Studio' && activeRoute !== 'Roadmap' && activeRoute !== 'Prototype Studio' && activeRoute !== 'Wiki Codebase' && activeRoute !== 'Repository' && activeRoute !== 'Pull Requests'}
+    {#if activeRoute !== 'Overview' && activeRoute !== 'Projects' && activeRoute !== 'Kanban' && activeRoute !== 'PRD Studio' && activeRoute !== 'Roadmap' && activeRoute !== 'Prototype Studio' && activeRoute !== 'Wiki Codebase' && activeRoute !== 'Repository' && activeRoute !== 'Pull Requests' && activeRoute !== 'Issues' && activeRoute !== 'Branches'}
       <div class="page-heading od-row between wrap g16">
         <h1 tabindex="-1">{label(activeRoute)}</h1>
         <div class="od-cluster g12">
@@ -378,7 +380,7 @@
           cancel={() => taskDraft = undefined} submit={saveTask} />
       {/if}
       {#key selectedProject?.id + ':' + boardVersion}
-        <Kanban {startTask} creating={!!taskDraft} {theme} {toggleTheme} {toggleLocale} project={selectedProject} tasks={roadmapTasks} {taskState} {locale} {navigate} />
+        <Kanban bind:linkedTask {startTask} creating={!!taskDraft} {theme} {toggleTheme} {toggleLocale} project={selectedProject} tasks={roadmapTasks} {taskState} {locale} {navigate} />
       {/key}
     {:else if activeRoute === 'Roadmap'}
       {#if selectedProject}
@@ -400,6 +402,14 @@
       {:else}
         <button class="btn primary" on:click={()=>navigate('projects')}>{locale==='en'?'Select a project':'Pilih proyek'}</button>
       {/if}
+    {:else if activeRoute === 'Issues' || activeRoute === 'Branches'}
+      {#if selectedProject}
+        {#key selectedProject.id+activeRoute}
+          <Tracking issues={activeRoute==='Issues'} {locale} {taskState} tasks={roadmapTasks}
+            retry={()=>selectedProject&&openDocuments(selectedProject)}
+            board={task=>{linkedTask=task;navigate('kanban');if(!task)startTask();}}/>
+        {/key}
+      {:else}<button class="btn primary" on:click={()=>navigate('projects')}>{locale==='en'?'Select a project':'Pilih proyek'}</button>{/if}
     {:else if activeRoute === 'Repository' || activeRoute === 'Pull Requests'}
       {#if selectedProject}
         {#key selectedProject.id+activeRoute}
