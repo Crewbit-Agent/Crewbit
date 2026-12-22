@@ -12,6 +12,9 @@
   let sample:ResourceSnapshot|undefined;
   let samples:ResourceSnapshot[]=[];
   $: queueTitle=en?'Queue history':'Riwayat antrean';
+  $: guardSteps=en
+    ? ['Threshold reached','Resource guard','Concurrency reduction','Queue management','Resource recovery','Normal execution']
+    : ['Ambang tercapai','Resource guard','Pengurangan konkurensi','Manajemen antrean','Pemulihan resource','Eksekusi normal'];
   $: memory=en?'Memory':'Memori';
   $: maximum=Math.max(6,...samples.map(row=>row.queued));
   $: step=606/Math.max(1,samples.length);
@@ -180,6 +183,60 @@
             </div>
           </section>
         </div>
+        <section class="panel mon-pad rs-guard neutral">
+          <div class="od-row between g12 wrap">
+            <div>
+              <h2 id="rs-guard-title"><Icon name="shield" size={19}/> {en?'Resource protection lifecycle':'Siklus perlindungan resource'}</h2>
+              <small>{en?'This server does not report guard state.':'Server ini tidak melaporkan status guard.'}</small>
+            </div>
+            <div class="aw-cluster"><span class="pill neutral">{unavailable}</span></div>
+          </div>
+          <ol class="mon-flow" aria-labelledby="rs-guard-title">
+            {#each guardSteps as step,i (step)}
+              <li class="todo"><span class="mon-flow-n">{i+1}</span><span>{step}</span></li>
+            {/each}
+          </ol>
+          <div class="rs-guard-stats">
+            <div><small>{en?'Concurrency':'Konkurensi'}</small><b class="num">—</b></div>
+            <div><small>{states.running}</small><b class="num">{sample.running}</b></div>
+            <div><small>{states.queued}</small><b class="num">{sample.queued}</b></div>
+            <div><small>{states.paused}</small><b class="num">{sample.paused}</b></div>
+            <div><small>{en?'Affected workflows':'Workflow terdampak'}</small><b class="num">—</b></div>
+          </div>
+          <div class="od-row between g12 wrap rs-guard-foot">
+            <div class="aw-cluster">
+              <button class="btn secondary compact" data-action="rsSpike" disabled><Icon name="zap" size={16}/><span>{en?'Simulate load spike':'Simulasikan lonjakan beban'}</span></button>
+              <button class="btn quiet compact" data-action="rsCleanup" disabled><Icon name="trash-2" size={16}/><span>{en?'Safe cleanup':'Pembersihan aman'}</span></button>
+            </div>
+            <span class="meta"><Icon name="workflow" size={14}/> {en?'Stored job counts include expired leases.':'Jumlah pekerjaan tersimpan mencakup sewa kedaluwarsa.'}</span>
+          </div>
+          <div class="meta">{en?'Thresholds and automatic protection':'Ambang batas dan perlindungan otomatis'}: {unavailable}</div>
+        </section>
+        <section class="panel mon-pad rs-break">
+          <h2>{en?'Host & runtime breakdown':'Rincian host & runtime'}</h2>
+          <div class="rs-kv-grid">
+            <div>
+              <div class="rs-kv-row"><span>{en?'Crewbit backend':'Backend Crewbit'}</span><b><span class="num">—</span></b></div>
+              <div class="rs-kv-row"><span>{en?'Hermes runtime':'Runtime Hermes'}</span><b><span class="num">—</span></b></div>
+              <div class="rs-kv-row">
+                <span>{en?'SQLite database':'Database SQLite'}</span>
+                <b><span class="num">{sample.database_bytes.toLocaleString(locale)} B · {en?'excluding WAL':'tanpa WAL'}</span></b>
+              </div>
+            </div>
+            <div>
+              {#each (en?['Git worktrees','Log storage','Build cache']:['Worktree Git','Penyimpanan log','Cache build']) as label (label)}
+                <div class="rs-kv-row"><span>{label}</span><b><span class="num">—</span></b></div>
+              {/each}
+            </div>
+          </div>
+          <div class="rs-workers">
+            <div class="od-row between g8 wrap">
+              <h3>{en?'Worker status':'Status worker'}</h3>
+              <small class="meta">{en?'Worker telemetry is unavailable.':'Telemetri worker tidak tersedia.'}</small>
+            </div>
+            <div class="rs-worker-grid"></div>
+          </div>
+        </section>
         <details class="us-table-details">
           <summary><Icon name="rows-3" size={15}/> {en?'View latest resource samples':'Lihat sampel resource terbaru'}</summary>
           <!-- svelte-ignore a11y_no_noninteractive_tabindex (keyboard scrolling of the sample table) -->

@@ -1007,8 +1007,17 @@ with db:
   await expect(page.locator('.lg-main')).toHaveCount(20);
   await page.locator('.lg-pager button').last().click();
   await expect(page.locator('.lg-main').first()).toContainText('fixture-184');
+  const snapshot=page.waitForResponse(r=>r.url().endsWith(resources)&&r.ok());
   await page.goto('/#/resources');
   await expect(page.locator('.rs-kpis .num').last()).toHaveText(String(before.queued+205));
+  const observed=await (await snapshot).json();
+  await expect(page.locator('.rs-guard-stats b')).toHaveText(['—',String(observed.running),String(observed.queued),String(observed.paused),'—']);
+  await expect(page.locator('.rs-guard .mon-flow li')).toHaveCount(6);
+  await expect(page.locator('.rs-guard [aria-current],.rs-guard .done,.rs-worker')).toHaveCount(0);
+  await expect(page.locator('[data-action="rsCleanup"]')).toBeDisabled();
+  await expect(page.locator('[data-action="rsSpike"]')).toBeDisabled();
+  const size=await page.locator('.rs-break .rs-kv-row b').nth(2).innerText();
+  expect(size.replace(/[^0-9]/g,'')).toBe(String(observed.database_bytes));
   await expect(page.locator('.rs-chart-panel svg')).toHaveCount(2);
   await expect(page.locator('.rs-qbar title')).toContainText(String(before.queued+205));
   await page.locator('#rs-body summary').click();
