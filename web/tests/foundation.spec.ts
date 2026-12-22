@@ -1035,6 +1035,15 @@ with db:
   await page.locator('[data-action="rsRefresh"]').click();
   await expect(sampleRows).toHaveCount(3);
   await expect(page.locator('.rs-offline strong')).toBeVisible();
+  const initialViewport=page.viewportSize();
+  for(const width of [1024,390,360]){
+    await page.setViewportSize({width,height:800});
+    for(const selector of ['.rs-toolbar','.rs-offline','.rs-kpis']){
+      const overflow=await page.locator(selector).evaluate(el=>el.scrollWidth-el.clientWidth);
+      expect(overflow,selector+' at '+width).toBeLessThanOrEqual(1);
+    }
+  }
+  if(initialViewport)await page.setViewportSize(initialViewport);
   await expect(page.locator('[data-action="rsConnect"]')).toBeEnabled();
   expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
 });
