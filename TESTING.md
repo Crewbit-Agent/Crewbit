@@ -190,3 +190,21 @@ No issue worktree, Vite server, or branch switch is required for routine testing
 ### Owner-only merge and post-integration UAT
 Prepare each slice for owner merge into `development` as soon as exact-head required CI and integration safety checks (security, authentication, persistence and regression) pass. Record scoped test evidence, remaining criteria and known visual differences. Full feature completion, visual parity, final acceptance and owner UAT are not integration prerequisites. Only the owner merges PRs. Owner UAT follows integration on `development`.
 Use `Refs #N` without closing keywords for intermediate PRs. Keep unfinished issues open and In Progress. Address feedback under the same issue on a fresh dedicated branch from origin/development and a new PR. Only the owner may promote development to main after full visual and functional acceptance, security validation, accessibility, regression tests and performance benchmarks pass.
+
+### Local visual diagnostics
+
+With the approved local reference, built SPA, server and Chromium available,
+run from the repository root in a fresh evidence directory:
+
+```sh
+CREWBIT_COMPARE_MATRIX=1 npm --prefix web run test:e2e
+python3 scripts/check_visual_matrix.py
+```
+
+Use the validator only after the full run succeeds. It checks coverage and PNG
+dimensions, not freshness, fixture equivalence or visual acceptance. The 27
+routes use seven viewports, two themes and two languages. Overview uses Atlas;
+Kanban uses the board. The comparison removes only the demo preview strip in
+the reference page DOM. Original source files are never edited. Raw preview
+comparisons and extra dialog states remain available via the individual flags
+without matrix mode. Keep screenshots and JSON in ignored local storage.

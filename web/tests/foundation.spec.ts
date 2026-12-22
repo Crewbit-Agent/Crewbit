@@ -2,6 +2,9 @@ import { expect, test } from '@playwright/test';
 import {execFileSync} from 'node:child_process';
 import AxeBuilder from '@axe-core/playwright';
 
+const matrix = process.env.CREWBIT_COMPARE_MATRIX === '1';
+const shell = process.env.CREWBIT_COMPARE_SHELL === '1';
+
 test('real Rust process exposes minimal health and typed negative responses', async ({ request }) => {
   const health = await request.get('/healthz');
   expect(health.status()).toBe(200);
@@ -98,8 +101,8 @@ test('owner setup, session persistence and sign-in on mobile', async ({ page }) 
   await page.locator('#auth-login-password').fill(value);
   await page.locator('[data-auth-submit]').click();
   await expect(page.locator('#shell')).toBeVisible();
-  if (process.env.CREWBIT_COMPARE_SHELL === '1') {
-    test.setTimeout(150000);
+  if (matrix || shell) test.setTimeout(150000);
+  if (shell && !matrix) {
     await (await import('./compare-shell')).compareShell(page);
   }
   await page.setViewportSize({width:390,height:900});
@@ -152,16 +155,16 @@ test('owner setup, session persistence and sign-in on mobile', async ({ page }) 
   await page.keyboard.press('Escape');
   await expect(page.locator('.project-card .ib')).toBeFocused();
   expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
-  if (process.env.CREWBIT_COMPARE_SHELL === '1') {
+  if (shell || matrix) {
     await (await import('./compare-shell')).compareShell(page,true,'projects');
-    await (await import('./compare-shell')).compareShell(page,true,'wizard');
+    if (shell && !matrix) await (await import('./compare-shell')).compareShell(page,true,'wizard');
   }
   await page.locator('.logo-btn').click();
   await expect(page.locator('.metrics .stat-tile')).toHaveCount(4);
   await expect(page.locator('.attention .count')).toHaveText('0');
   await expect(page.locator('.overview .pill.success').first()).toContainText(/Active|Aktif/);
   expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
-  if (process.env.CREWBIT_COMPARE_SHELL === '1') {
+  if (shell || matrix) {
     await (await import('./compare-shell')).compareShell(page,true);
   }
   await page.locator('.overview .left').click();
@@ -266,7 +269,7 @@ test('owner setup, session persistence and sign-in on mobile', async ({ page }) 
   await expect(page.locator('button.line-task')).toHaveCount(4);
   await page.locator('.board-page .segments button').first().click();
   expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
-  if (process.env.CREWBIT_COMPARE_SHELL === '1') {
+  if (shell || matrix) {
     await (await import('./compare-shell')).compareShell(page,true,'kanban');
   }
   await page.locator('.task-title').filter({hasText:'Map blocked'}).click();
@@ -445,7 +448,7 @@ test('owner setup, session persistence and sign-in on mobile', async ({ page }) 
   expect(published.history[0].prd_id).toBe((await (await page.request.get(prdUrl+'/versions')).json())[0].id);
   expect((await (await page.request.get('/api/v1/projects/'+path[2]+'/roadmap')).json()).phases).toEqual([]);
   expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
-  if(process.env.CREWBIT_COMPARE_ROADMAP==='1'){
+  if (matrix || process.env.CREWBIT_COMPARE_ROADMAP === '1'){
     test.setTimeout(300000);
     await (await import('./compare-shell')).compareShell(page,true,'roadmap');
   }
@@ -460,7 +463,7 @@ test('owner setup, session persistence and sign-in on mobile', async ({ page }) 
   expect(snapshots[0].sections.testing_strategy).toContain('Item 10');
   expect((await (await page.request.get('/api/v1/projects/'+path[2]+'/prd/versions')).json())).toEqual([]);
   expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
-  if (process.env.CREWBIT_COMPARE_SHELL === '1' || process.env.CREWBIT_COMPARE_PRD === '1') {
+  if (shell || matrix || process.env.CREWBIT_COMPARE_PRD === '1') {
     test.setTimeout(300000);
     await (await import('./compare-shell')).compareShell(page,true,'prd');
   }
@@ -501,13 +504,13 @@ with db:
   expect(after[0].digest).not.toBe(before[0].digest);
   expect(after[0].sections.security_requirements).toBe('Offline');
   expect(after[0].preserved).toEqual({users:'Pilots'});
-  if(process.env.CREWBIT_COMPARE_PROTO==='1'){
+  if (matrix || process.env.CREWBIT_COMPARE_PROTO === '1'){
     test.setTimeout(300000);
     await page.evaluate(id=>{location.hash='#/p/'+id+'/prototype';},projectId);
     await expect(page.locator('.studio-frame h2')).toHaveText('Atlas offline');
     await (await import('./compare-shell')).compareShell(page,true,'prototype');
   }
-  if(process.env.CREWBIT_COMPARE_WIKI==='1'){
+  if (matrix || process.env.CREWBIT_COMPARE_WIKI === '1'){
     test.setTimeout(300000);
     await page.evaluate(id=>{location.hash='#/p/'+id+'/wiki';},projectId);
     await expect(page.locator('#md-output h3')).toHaveText('Cartography');
@@ -544,7 +547,7 @@ test('SCM: repository, pull requests, task links and delivery isolation',async({
   const scm='/api/v1/projects/'+projectId+'/scm';
   await expect(page.locator('.git-work .empty')).toBeVisible();
   expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
-  if(process.env.CREWBIT_COMPARE_SCM==='1'){
+  if (matrix || process.env.CREWBIT_COMPARE_SCM === '1'){
     test.setTimeout(300000);
     await (await import('./compare-shell')).compareShell(page,true,'repository');
     await page.evaluate(id=>{location.hash='#/p/'+id+'/pull-requests';},projectId);
@@ -582,7 +585,7 @@ test('SCM: repository, pull requests, task links and delivery isolation',async({
   for(const route of ['issues','branches']){
     await page.evaluate(({id,route})=>{location.hash='#/p/'+id+'/'+route;},{id:projectId,route});
     await expect(page.locator('#git-list .empty')).toBeVisible();
-    if(process.env.CREWBIT_COMPARE_TRACKING==='1'){
+    if (matrix || process.env.CREWBIT_COMPARE_TRACKING === '1'){
       test.setTimeout(300000);
       await (await import('./compare-shell')).compareShell(page,true,route);
     }
@@ -632,7 +635,7 @@ with db:
   for(const route of ['ci','releases']){
     await page.evaluate(({id,route})=>{location.hash='#/p/'+id+'/'+route;},{id:projectId,route});
     await expect(page.locator('#git-list .empty')).toBeVisible();
-    if(process.env.CREWBIT_COMPARE_DELIVERY==='1'){
+    if (matrix || process.env.CREWBIT_COMPARE_DELIVERY === '1'){
       test.setTimeout(300000);
       await (await import('./compare-shell')).compareShell(page,true,route);
     }
@@ -735,7 +738,7 @@ test('native Knowledge: mobile revision, scoped search, restore and Wiki isolati
   expect(await (await page.request.get(wikiBase+'/search?q=Equatorial')).json()).toEqual([]);
   expect(await (await page.request.get(wikiBase)).json()).toHaveLength(1);
   expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
-  if(process.env.CREWBIT_COMPARE_KNOWLEDGE==='1'){
+  if (matrix || process.env.CREWBIT_COMPARE_KNOWLEDGE === '1'){
     test.setTimeout(300000);
     await page.locator('#k-scope').selectOption('');
     await expect(page.locator('.k-note-body')).toContainText('Archipelago');
@@ -751,7 +754,7 @@ test('catalog: immutable drafts, pin CAS and archived project coverage',async({p
   expect((await page.request.post(url,{headers:{origin},data})).status()).toBe(403);
   expect((await page.request.post(url,{headers,data:{...data,markdown:' '}})).ok()).toBe(false);
   expect(await (await page.request.get(url)).json()).toEqual([]);
-  if(process.env.CREWBIT_COMPARE_CATALOG==='1'){
+  if (matrix || process.env.CREWBIT_COMPARE_CATALOG === '1'){
     test.setTimeout(300000);
     for(const route of ['history','templates']){
       await page.goto('/#/'+route);
@@ -814,7 +817,7 @@ test('automation: manual drafts, isolated revisions and no activation',async({pa
     const r=await page.request.post('/api/v1/workflows',{headers,data:{...input,category:'delivery',content}});
     expect([400,422]).toContain(r.status());
   }
-  if(process.env.CREWBIT_COMPARE_AUTOMATION==='1'){
+  if (matrix || process.env.CREWBIT_COMPARE_AUTOMATION === '1'){
     test.setTimeout(300000);
     for(const kind of kinds){
       await page.goto('/#/'+kind);
@@ -871,13 +874,13 @@ test('monitoring: manual registry and privacy-bounded recovery signals',async({p
   await page.goto('/#/health');
   await expect(page.locator('#mh-agents .empty')).toBeVisible();
   expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
-  if(process.env.CREWBIT_COMPARE_MONITOR==='1'){
+  if (matrix || process.env.CREWBIT_COMPARE_MONITOR === '1'){
     test.setTimeout(300000);
     await (await import('./compare-shell')).compareShell(page,false,'health');
   }
   await page.locator('[data-action=mhIncidents]').click();
   await expect(page.locator('#rc-body .empty')).toBeVisible();
-  if(process.env.CREWBIT_COMPARE_MONITOR==='1'){
+  if (matrix || process.env.CREWBIT_COMPARE_MONITOR === '1'){
     await (await import('./compare-shell')).compareShell(page,false,'recovery');
   }
   execFileSync('python3',['-c',`
@@ -919,7 +922,7 @@ test('usage: precise project receipts, privacy, scope and replay',async({page,re
   await page.goto('/#/usage');
   await page.locator('#us-project').selectOption(projectId);
   await expect(page.locator('#us-body .empty')).toBeVisible();
-  if(process.env.CREWBIT_COMPARE_USAGE==='1'){
+  if (matrix || process.env.CREWBIT_COMPARE_USAGE === '1'){
     test.setTimeout(300000);
     await (await import('./compare-shell')).compareShell(page,false,'usage');
     await page.locator('#us-project').selectOption(projectId);
@@ -961,7 +964,7 @@ test('telemetry: scoped transitions, bounded private logs and queue observations
   await page.goto('/#/logs');
   await page.locator('#lg-project').selectOption(projectId);
   await expect(page.locator('#lg-results .empty')).toBeVisible();
-  if(process.env.CREWBIT_COMPARE_TELEMETRY==='1'){
+  if (matrix || process.env.CREWBIT_COMPARE_TELEMETRY === '1'){
     test.setTimeout(300000);
     const {compareShell}=await import('./compare-shell');
     await compareShell(page,false,'logs');
@@ -1015,7 +1018,7 @@ test('system: inbox persistence, manual registry and scoped appearance revision'
   for(const url of [settings,inbox])expect((await request.get(url)).status()).toBe(401);
   await page.goto('/#/integrations');
   await expect(page.locator('#ig-results .sys-card')).not.toHaveCount(0);
-  if(process.env.CREWBIT_COMPARE_SYSTEM==='1'){
+  if (matrix || process.env.CREWBIT_COMPARE_SYSTEM === '1'){
     test.setTimeout(300000);
     const {compareShell}=await import('./compare-shell');
     for(const route of ['integrations','notifications','settings']){
