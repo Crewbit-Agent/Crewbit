@@ -110,6 +110,18 @@ impl ScmRepository {
         sqlx::query("INSERT INTO attribution_preferences(project_id,enabled,consent_revision,identity_state,updated_at) VALUES(?1,?2,?3,'pending',?4) ON CONFLICT(project_id) DO UPDATE SET enabled=excluded.enabled,consent_revision=excluded.consent_revision,updated_at=excluded.updated_at,row_version=row_version+1").bind(project).bind(i64::from(enabled)).bind(consent).bind(now).execute(&mut *c).await?;
         self.attribution(c, project, now).await
     }
+    /// Latest local requests, excluding legacy links to another project's task.
+    pub async fn recent_requests(
+        &self,
+        c: &mut SqliteConnection,
+        project: &str,
+    ) -> Result<Vec<ScmPullRequest>> {
+        Ok(sqlx::query_as("SELECT id,project_id,task_id,issue_key,branch_name,base_branch,head_sha,state,external_number,created_at,updated_at
+         FROM scm_pull_requests AS r WHERE project_id=?1 AND (task_id IS NULL OR EXISTS
+         (SELECT 1 FROM roadmap_tasks t WHERE t.id=r.task_id AND t.project_id=r.project_id))
+         ORDER BY created_at DESC,id DESC LIMIT 100").bind(project).fetch_all(&mut *c).await?)
+    }
+
     pub async fn request_pr(
         &self,
         c: &mut SqliteConnection,
@@ -131,8 +143,17 @@ impl ScmRepository {
                 "PR must target development with an issue branch and head SHA".into(),
             ));
         }
-        sqlx::query("INSERT OR IGNORE INTO scm_pull_requests(id,project_id,task_id,issue_key,branch_name,base_branch,head_sha,state,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,'development',?6,'requested',?7,?7)").bind(id).bind(project).bind(task).bind(issue).bind(branch).bind(sha).bind(now).execute(&mut *c).await?;
-        Ok(sqlx::query_as("SELECT id,project_id,task_id,issue_key,branch_name,base_branch,head_sha,state,external_number,created_at,updated_at FROM scm_pull_requests WHERE id=?1").bind(id).fetch_one(&mut *c).await?)
+        let inserted=sqlx::query("INSERT INTO scm_pull_requests(id,project_id,task_id,issue_key,branch_name,base_branch,head_sha,state,created_at,updated_at)
+        SELECT ?1,?2,?3,?4,?5,'development',?6,'requested',?7,?7
+        WHERE ?3 IS NULL OR EXISTS(SELECT 1 FROM roadmap_tasks WHERE id=?3 AND project_id=?2)
+        ON CONFLICT(project_id,issue_key,head_sha) DO NOTHING")
+        .bind(id).bind(project).bind(task).bind(issue).bind(branch).bind(sha).bind(now).execute(&mut *c).await?;
+        if inserted.rows_affected() == 0 {
+            return Err(StoreError::Conflict(
+                "duplicate request or unavailable task".into(),
+            ));
+        }
+        Ok(sqlx::query_as("SELECT id,project_id,task_id,issue_key,branch_name,base_branch,head_sha,state,external_number,created_at,updated_at FROM scm_pull_requests WHERE id=?1 AND project_id=?2").bind(id).bind(project).fetch_one(&mut *c).await?)
     }
 }
 
@@ -148,6 +169,43 @@ mod tests {
             .expect("store");
         sqlx::query("INSERT INTO projects (id,slug,name,status,local_storage_state,storage_relpath,scm_state,created_at,updated_at) VALUES ('p1','p1','Project','active','ready','p1','not_configured',1,1)").execute(&store.pool).await.expect("project");
         (dir, store)
+    }
+    #[tokio::test]
+    async fn request_scope_and_duplicate_protection() {
+        let (_dir, store) = fixture().await;
+        let mut c = store.pool.acquire().await.unwrap();
+        sqlx::query("INSERT INTO projects(id,slug,name,status,local_storage_state,storage_relpath,scm_state,created_at,updated_at) VALUES ('p2','p2','Other','active','ready','p2','not_configured',1,1)").execute(&mut *c).await.unwrap();
+        sqlx::query("INSERT INTO roadmap_tasks(id,project_id,title,lane,priority,status,created_at,updated_at) VALUES('t','p2','Task','backlog','low','draft',1,1)").execute(&mut *c).await.unwrap();
+        for (id, project, ok) in [
+            ("foreign", "p1", false),
+            ("valid", "p2", true),
+            ("duplicate", "p2", false),
+        ] {
+            let result = ScmRepository
+                .request_pr(
+                    &mut c,
+                    id,
+                    project,
+                    Some("t"),
+                    "10",
+                    "issue/10-test",
+                    "development",
+                    "12345678",
+                    1,
+                )
+                .await;
+            assert_eq!(result.is_ok(), ok);
+        }
+        assert!(
+            ScmRepository
+                .recent_requests(&mut c, "p1")
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        let rows = ScmRepository.recent_requests(&mut c, "p2").await.unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].id, "valid");
     }
     #[tokio::test]
     async fn rejects_non_development_pr_and_keeps_attribution_opt_in() {

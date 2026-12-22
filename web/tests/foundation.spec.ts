@@ -511,4 +511,43 @@ with db:
     await expect(page.locator('#md-output h3')).toHaveText('Cartography');
     await (await import('./compare-shell')).compareShell(page,true,'wiki');
   }
+  const scm='/api/v1/projects/'+projectId+'/scm';
+  await page.evaluate(id=>{location.hash='#/p/'+id+'/repository';},projectId);
+  await expect(page.locator('.git-work .empty')).toBeVisible();
+  expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
+  if(process.env.CREWBIT_COMPARE_SCM==='1'){
+    test.setTimeout(300000);
+    await (await import('./compare-shell')).compareShell(page,true,'repository');
+    await page.evaluate(id=>{location.hash='#/p/'+id+'/pull-requests';},projectId);
+    await expect(page.locator('#git-list .empty')).toBeVisible();
+    await (await import('./compare-shell')).compareShell(page,true,'pull-requests');
+  }
+  const login=await page.request.post('/api/v1/auth/login',{headers:{origin},data:{password:value}});
+  const owner={origin,'X-CSRF-Token':(await login.json()).csrf_token};
+  const data={issue_key:'#19',branch_name:'issue/19-atlas',base_branch:'development',head_sha:'a'.repeat(40)};
+  const url=scm+'/pull-requests';
+  expect((await page.request.post(url,{headers:{origin},data})).status()).toBe(403);
+  expect((await page.request.post(url,{headers:owner,data})).status()).toBe(202);
+  expect((await page.request.post(url,{headers:owner,data})).status()).toBe(409);
+  expect(await (await page.request.get('/api/v1/projects/'+legacy+'/scm/pull-requests')).json()).toEqual([]);
+  expect((await page.request.post(scm+'/connect',{headers:owner,data:{
+    repository_owner:'fixture',repository_name:'atlas',actor_login:'offline',policy_verified:true
+  }})).status()).toBe(200);
+  await page.evaluate(id=>{location.hash='#/p/'+id+'/repository';},projectId);
+  await page.reload();
+  await expect(page.locator('.git-panel h2').first()).toHaveText('fixture/atlas');
+  await expect(page.locator('.git-line').last()).toContainText('development');
+  await expect(page.locator('.git-line')).toHaveCount(2);
+  await page.locator('.git-stats [data-value="pull-requests"]').click();
+  const pr=page.locator('[data-action=prInfo]');
+  await expect(pr).toContainText('issue/19-atlas');
+  await page.locator('#git-query').fill('missing');
+  await page.locator('[data-action=gitClear]').click();
+  await page.locator('#git-filter-state').selectOption('merged');
+  await expect(pr).toHaveCount(0);
+  await page.locator('#git-filter-state').selectOption('requested');
+  await pr.click();
+  await expect(modal).toContainText(data.head_sha);
+  await page.keyboard.press('Escape');
+  expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
 });

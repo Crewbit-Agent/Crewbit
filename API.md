@@ -192,3 +192,11 @@ A mismatch returns 409 without appending a version. The header remains optional
 for older clients. Search returns project-scoped note_id, version_no and title.
 A search result may identify a historical version; editing requires the latest
 version in the UI. Manual notes do not imply repository verification.
+
+### Local SCM request history
+
+Owner-authenticated GET /api/v1/projects/{project_id}/scm/pull-requests
+returns at most 100 local records ordered by created_at and id descending.
+POST rejects duplicate (project, issue, head) and unavailable or out-of-project
+task references with 409. A 202 records local intent only. Neither this record
+nor a client-provided policy flag proves GitHub access, protection, or CI.
