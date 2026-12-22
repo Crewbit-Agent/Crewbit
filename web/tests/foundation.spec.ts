@@ -1035,9 +1035,14 @@ with db:
   await page.locator('[data-action="rsRefresh"]').click();
   await expect(sampleRows).toHaveCount(3);
   await expect(page.locator('.rs-offline strong')).toBeVisible();
+  await expect(page.locator('.rs-meter[aria-hidden="true"] > .progress:empty')).toHaveCount(3);
+  await expect(page.locator('.rs-kpis [aria-valuenow]')).toHaveCount(0);
   const initialViewport=page.viewportSize();
   for(const width of [1024,390,360]){
     await page.setViewportSize({width,height:800});
+    const cards=await page.locator('.rs-kpis .mon-kpi').evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().bottom));
+    const chart=await page.locator('.rs-main-grid').boundingBox();
+    expect(chart?.y).toBeGreaterThan(Math.max(...cards));
     for(const selector of ['.rs-toolbar','.rs-offline','.rs-kpis']){
       const overflow=await page.locator(selector).evaluate(el=>el.scrollWidth-el.clientWidth);
       expect(overflow,selector+' at '+width).toBeLessThanOrEqual(1);
