@@ -893,6 +893,14 @@ test('automation: manual drafts, isolated revisions and no activation',async({pa
     await modal.locator('#field-name').fill(kind+' atlas');
     await modal.locator('#field-content').fill('Review\nPlan');
     await modal.locator('.btn.primary').click();
+    if(kind==='agents'){
+      const card=page.locator('.aw-card-main');
+      await expect(card).toContainText('agents atlas');
+      await expect(page.locator('[data-action=agQuick]')).toBeDisabled();
+      await expect(page.locator('.aw-team-row')).not.toHaveCount(0);
+      await page.locator('[data-action=agView][data-value=list]').click();
+      await expect(card).toHaveCount(0);
+    }
     const link=page.locator('.aw-agent-link');
     await expect(link).toContainText('v1');
     await link.click();
@@ -904,6 +912,18 @@ test('automation: manual drafts, isolated revisions and no activation',async({pa
     await expect(link).toHaveCount(0);
     await page.locator('[data-action='+prefix+'Reset]').click();
     await expect(link).toBeVisible();
+    if(kind==='agents'){
+      expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
+      await page.setViewportSize({width:390,height:844});
+      await page.locator('[data-action=agView][data-value=cards]').click();
+      const card=page.locator('.aw-card-main');
+      await expect(card).toContainText('v2');
+      await card.click();
+      await expect(modal).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(modal).toBeHidden();
+      expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    }
     expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
   }
   const login=await page.request.post('/api/v1/auth/login',{headers:{origin},data:{password:ownerSecret}});

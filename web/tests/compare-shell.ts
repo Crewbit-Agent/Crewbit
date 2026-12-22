@@ -1,3 +1,4 @@
+import type { Project } from '../src/lib/api/auth';
 import { expect, type Page } from '@playwright/test';
 import { pathToFileURL } from 'node:url';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -12,7 +13,7 @@ async function geometry(page: Page, populated:boolean,route:string) {
     return ['#shell','.top-line','.brand','.project-picker','.primary-nav','.tools','.under-line','.context-tabs',['prd','roadmap','prototype','wiki'].includes(route) ? '.studio-head' : '.page-heading',...(['integrations','notifications','settings'].includes(route)?['.sys-page','.sys-heading','.sys-page .context-tabs',route==='settings'?'.sys-setting-card':'.sys-toolbar']:route==='resources'?['.rs-toolbar','#rs-body','.rs-offline','.rs-kpis',
         ...[1,2,3,4].map(index=>'.rs-kpis > .mon-kpi:nth-child('+index+')'),
         '.rs-kpis > .mon-kpi:last-child b + span','.rs-kpis > .mon-kpi:last-child small:last-child',
-        '.rs-meter','.rs-main-grid','.rs-chart-panel','.rs-chart','.rs-chart-panel:last-child .rs-chart','.rs-guard','.mon-flow','.rs-break','.rs-workers']:route==='logs'?['.lg-summary','.lg-toolbar','#lg-results']:route==='usage'?['.mon-page','.us-toolbar','#us-body','.mon-kpis','.empty']:['health','recovery'].includes(route)?['.mon-page','.mon-toolbar','.mon-block','.mon-section-head',...(route==='health'?['#mh-agents']:['#rc-body .mon-kpis','.rc-list-panel','.rc-list-panel .empty','.mon-flow-card','.mon-flow','.rc-provider-table'])]:['agents','skills','workflows'].includes(route)?['.aw-page',...(route==='agents'?['.aw-status-strip','.aw-team']:[]),'.k-toolbar','.empty']:['templates','history'].includes(route)?['.k-library','.k-toolbar','#k-results','.empty']:route==='knowledge'?['.k-library','.k-toolbar','#k-results','.k-reader','.k-index','.k-note-body','.k-note-entry']:['ci','releases','issues','branches','repository','pull-requests'].includes(route) ? ['.git-work',...(route==='releases'?['.git-release-summary']:[]),'.studio-alert','.empty','.tile-icon',...(route!=='repository'?['.git-bar','#git-list','#git-query']:[])] : route === 'wiki' ? ['.document-layout','.doc-tree','#wiki-q','#wiki-tree','.document-main','.doc-toolbar','.doc-inner','#md-output','.doc-bottom','.doc-meta'] : route === 'prototype' ? ['.studio-head h1','.studio-head .version-chip','.studio-head .pill','.studio-bar','.ed-toolbar','.ed-shell','.ed-left','.ed-canvas-pane','.ed-canvas-label','.ed-viewport','.ed-artboard','.ed-stage','.ed-right'] : route === 'roadmap' ? ['.studio-controls','.map-panel','.map-summary','.map-scroll','.map-content','.phase-labels','.phase-name','.phase-track','.phase-bar','.phase-state'] : route === 'prd' ? ['.studio-bar','.document-layout','.doc-tree','.document-main','.doc-toolbar','.doc-inner','#md-output','.doc-bottom','.doc-meta'] :document.querySelector('dialog[open] #field-title') ? ['dialog[open]','#field-title','#field-description','#field-criteria','#field-level','#dep-list','.drawer .dialog-foot'] :
+        '.rs-meter','.rs-main-grid','.rs-chart-panel','.rs-chart','.rs-chart-panel:last-child .rs-chart','.rs-guard','.mon-flow','.rs-break','.rs-workers']:route==='logs'?['.lg-summary','.lg-toolbar','#lg-results']:route==='usage'?['.mon-page','.us-toolbar','#us-body','.mon-kpis','.empty']:['health','recovery'].includes(route)?['.mon-page','.mon-toolbar','.mon-block','.mon-section-head',...(route==='health'?['#mh-agents']:['#rc-body .mon-kpis','.rc-list-panel','.rc-list-panel .empty','.mon-flow-card','.mon-flow','.rc-provider-table'])]:['agents','skills','workflows'].includes(route)?['.aw-page',...(route==='agents'?['.aw-status-strip','.aw-team','.aw-team-grid','.aw-team-row','[data-action=agView]']:[]),'.k-toolbar','.empty']:['templates','history'].includes(route)?['.k-library','.k-toolbar','#k-results','.empty']:route==='knowledge'?['.k-library','.k-toolbar','#k-results','.k-reader','.k-index','.k-note-body','.k-note-entry']:['ci','releases','issues','branches','repository','pull-requests'].includes(route) ? ['.git-work',...(route==='releases'?['.git-release-summary']:[]),'.studio-alert','.empty','.tile-icon',...(route!=='repository'?['.git-bar','#git-list','#git-query']:[])] : route === 'wiki' ? ['.document-layout','.doc-tree','#wiki-q','#wiki-tree','.document-main','.doc-toolbar','.doc-inner','#md-output','.doc-bottom','.doc-meta'] : route === 'prototype' ? ['.studio-head h1','.studio-head .version-chip','.studio-head .pill','.studio-bar','.ed-toolbar','.ed-shell','.ed-left','.ed-canvas-pane','.ed-canvas-label','.ed-viewport','.ed-artboard','.ed-stage','.ed-right'] : route === 'roadmap' ? ['.studio-controls','.map-panel','.map-summary','.map-scroll','.map-content','.phase-labels','.phase-name','.phase-track','.phase-bar','.phase-state'] : route === 'prd' ? ['.studio-bar','.document-layout','.doc-tree','.document-main','.doc-toolbar','.doc-inner','#md-output','.doc-bottom','.doc-meta'] :document.querySelector('dialog[open] #field-title') ? ['dialog[open]','#field-title','#field-description','#field-criteria','#field-level','#dep-list','.drawer .dialog-foot'] :
       document.querySelector('dialog[open].task-detail') ? ['dialog[open]','.task-summary','.task-detail .context-tabs','.detail-panel',document.querySelector('.detail-panel .timeline:not(:empty)') ? '.detail-panel .timeline:not(:empty)' : document.querySelector('.detail-panel .gate') ? '.detail-panel .gate' : document.querySelector('.detail-panel .empty') ? '.detail-panel .empty' : '.criteria'] :
       document.querySelector('dialog[open] #field-level') ? ['dialog[open]','#field-level','#field-sort','dialog[open] .dialog-foot'] :
       route === 'kanban' ? ['.board-page','.board-meta','.toolbar','#board-q','.board-grid','.lane','.task-card'] : route === 'wizard' ? ['dialog[open]','dialog[open] .dialog-head','dialog[open] .dialog-body',...(document.querySelector('#field-name') ? ['#field-name','#field-goal','#field-output'] :
@@ -38,9 +39,19 @@ async function queueSnapshot(app: Page) {
   return {queueRunning:running,queueWaiting:queued,queuePaused:paused};
 }
 
+async function teamSnapshot(app:Page){
+  const response=await app.request.get('/api/v1/projects');
+  expect(response.ok()).toBe(true);
+  const {items}:{items:Project[]}=await response.json();
+  return items.filter(p=>p.status!=='archived'&&p.archived_at==null).map((p,i)=>({
+    id:'team-'+i,name:p.name,stage:p.status==='planned'?'draft':'active',tasks:[]
+  }));
+}
+
 // Local opt-in: the immutable export and screenshots never enter the production bundle.
 export async function compareShell(app: Page,populated=false,route='overview') {
   await mkdir(directory, {recursive:true});
+  const teams=route==='agents'?await teamSnapshot(app):undefined;
   const queue=route==='resources' ? await queueSnapshot(app) : undefined;
   const reference = await app.context().newPage();
   await reference.goto(pathToFileURL(source).href+'?preview=1#/'+(route === 'wizard' ? 'projects' : route));
@@ -53,7 +64,7 @@ export async function compareShell(app: Page,populated=false,route='overview') {
   for (const [width,height] of sizes) {
     for (const page of [app,reference]) await page.setViewportSize({width,height});
     for (const theme of ['light','dark']) for (const lang of ['en','id']) {
-      const referenceCollectionTime=await reference.evaluate(({theme,lang,populated,route,matrix,queue}) => {
+      const referenceCollectionTime=await reference.evaluate(({theme,lang,populated,route,matrix,queue,teams}) => {
         const cb = Reflect.get(window,'CB');
         cb.db.projects = populated ? [{...cb.db.projects[0],id:'atlas',name:'Atlas',stage:'active',setup:5,goal:'Objective: Plan a local map',tasks:[],updated:'2026-12-01'}] : [];
         cb.S.pid = 'all';
@@ -159,7 +170,7 @@ export async function compareShell(app: Page,populated=false,route='overview') {
         }
         if(['agents','skills','workflows'].includes(route)){
           cb.S.route=route;
-          cb.db.projects=['automation-other','automation-atlas'].map(name=>({id:name,name,stage:'draft',tasks:[]}));
+          cb.db.projects=teams??['automation-other','automation-atlas'].map(name=>({id:name,name,stage:'draft',tasks:[]}));
           const fixture={...cb.auto.store(),agents:[],skills:[],workflows:[],runs:[]};
           cb.auto.store=()=>fixture;
         }
@@ -183,7 +194,7 @@ export async function compareShell(app: Page,populated=false,route='overview') {
         if(matrix && route==='resources'){
           return cb.mon.when(cb.mon.store().resources.lastCollected) as string;
         }
-      },{theme,lang,populated,route,matrix,queue});
+      },{theme,lang,populated,route,matrix,queue,teams});
       await app.evaluate(({theme,lang}) => {
         localStorage.setItem('crewbit.theme',theme);
         localStorage.setItem('crewbit.locale',lang);
@@ -238,6 +249,11 @@ export async function compareShell(app: Page,populated=false,route='overview') {
               .toEqual([width,height,theme,lang]);
           }
         }
+        if(teams){
+          for(const page of [reference,app]){
+            await expect(page.locator('.aw-team-row .aw-team-name strong')).toHaveText(teams.map(p=>p.name));
+          }
+        }
         if(queue){
           const {queueRunning,queueWaiting,queuePaused}=queue;
           const line=lang==='en'
@@ -283,7 +299,7 @@ export async function compareShell(app: Page,populated=false,route='overview') {
           expect(referenceCollectionTime).toBeTruthy();
           await expect(reference.locator('.rs-toolbar .meta')).toContainText(referenceCollectionTime!);
         }
-        results.push({key,route,width,height,theme,lang,queue,referenceCollectionTime,previewStripRemoved:matrix,original,actual,differences,headerPixels:comparison.header,fullPixels:comparison.full});
+        results.push({key,route,width,height,theme,lang,queue,teamCount:teams?.length,referenceCollectionTime,previewStripRemoved:matrix,original,actual,differences,headerPixels:comparison.header,fullPixels:comparison.full});
         console.log(key,differences,comparison.header,comparison.full);
         expect(await app.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       }
