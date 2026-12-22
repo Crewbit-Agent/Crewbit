@@ -2491,6 +2491,69 @@
           }
         }
       }
+    },
+    "/api/v1/projects/{project_id}/logs": {
+      "get": {
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "200": {
+            "description": "ExecutionLog",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "maxItems": 200,
+                  "items": {
+                    "$ref": "#/components/schemas/ExecutionLog"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/resources/current": {
+      "get": {
+        "parameters": [],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "200": {
+            "description": "ResourceSnapshot",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResourceSnapshot"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -4763,6 +4826,69 @@
           "requests",
           "pricing_source"
         ]
+      },
+      "ExecutionLog": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sequence",
+          "job_id",
+          "status",
+          "attempts",
+          "occurred_at"
+        ],
+        "properties": {
+          "sequence": {
+            "type": "string"
+          },
+          "job_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "failed",
+              "paused",
+              "succeeded"
+            ]
+          },
+          "attempts": {
+            "type": "integer"
+          },
+          "occurred_at": {
+            "type": "integer"
+          }
+        }
+      },
+      "ResourceSnapshot": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "database_bytes",
+          "queued",
+          "running",
+          "paused",
+          "sampled_at"
+        ],
+        "properties": {
+          "database_bytes": {
+            "type": "integer"
+          },
+          "queued": {
+            "type": "integer"
+          },
+          "running": {
+            "type": "integer"
+          },
+          "paused": {
+            "type": "integer"
+          },
+          "sampled_at": {
+            "type": "integer"
+          }
+        }
       }
     }
   }

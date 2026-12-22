@@ -152,6 +152,14 @@ pub fn routes(state: DocumentRouteState) -> Router {
             "/api/v1/projects/{project_id}/usage/events",
             axum::routing::post(usage::import),
         )
+        .route(
+            "/api/v1/projects/{project_id}/logs",
+            axum::routing::get(monitoring::logs),
+        )
+        .route(
+            "/api/v1/resources/current",
+            axum::routing::get(monitoring::resources),
+        )
         .with_state(state)
 }
 
