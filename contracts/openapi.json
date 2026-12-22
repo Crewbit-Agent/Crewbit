@@ -1602,6 +1602,54 @@
           }
         }
       }
+    },
+    "/api/v1/projects/{project_id}/ci/runs": {
+      "get": {
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Latest 100 cached observations for current repository revision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DeliveryObservation"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project_id}/releases": {
+      "get": {
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Latest 100 cached observations for current repository revision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DeliveryObservation"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -3385,6 +3433,37 @@
           },
           "title": {
             "type": "string"
+          }
+        }
+      },
+      "DeliveryObservation": {
+        "type": "object",
+        "required": [
+          "external_id",
+          "title",
+          "branch",
+          "head_sha",
+          "state",
+          "observed_at"
+        ],
+        "properties": {
+          "external_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "branch": {
+            "type": "string"
+          },
+          "head_sha": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "observed_at": {
+            "type": "integer"
           }
         }
       }

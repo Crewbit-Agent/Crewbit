@@ -28,7 +28,9 @@ pub use outbox::{OutboxEntry, OutboxGuard, OutboxRepository, OutboxState};
 pub use prd::{PRD_SECTION_KEYS, PrdDocument, PrdRepository, PrdVersion};
 pub use project::{LocalStorageState, Project, ProjectRepository, ProjectStatus, ScmState};
 pub use prototype::{PrototypeDraft, PrototypePage, PrototypeRepository, PrototypeVersion};
-pub use scm::{AttributionPreferences, ScmConnection, ScmPullRequest, ScmRepository};
+pub use scm::{
+    AttributionPreferences, DeliveryObservation, ScmConnection, ScmPullRequest, ScmRepository,
+};
 pub use settings::{Setting, SettingsRepository};
 
 pub use roadmap::{Milestone, RoadmapRepository, RoadmapTask, TaskDependency};

@@ -105,6 +105,14 @@ pub fn routes(state: ScmRouteState) -> Router {
             "/api/v1/projects/{project_id}/scm/pull-requests",
             axum::routing::get(recent_requests).post(request_pr),
         )
+        .route(
+            "/api/v1/projects/{project_id}/ci/runs",
+            axum::routing::get(ci_runs),
+        )
+        .route(
+            "/api/v1/projects/{project_id}/releases",
+            axum::routing::get(releases),
+        )
         .with_state(state)
 }
 async fn summary(
@@ -252,6 +260,40 @@ async fn recent_requests(
         return problem_response(AuthProblem::new(ErrorCode::InternalError, &request_id.0));
     };
     match ScmRepository.recent_requests(&mut conn, &project_id).await {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => map_error(&e, &request_id.0),
+    }
+}
+async fn ci_runs(
+    State(state): State<ScmRouteState>,
+    Extension(request_id): Extension<RequestId>,
+    headers: HeaderMap,
+    Path(project_id): Path<String>,
+) -> Response {
+    delivery(state, request_id, headers, project_id, "ci").await
+}
+async fn releases(
+    State(state): State<ScmRouteState>,
+    Extension(request_id): Extension<RequestId>,
+    headers: HeaderMap,
+    Path(project_id): Path<String>,
+) -> Response {
+    delivery(state, request_id, headers, project_id, "release").await
+}
+async fn delivery(
+    state: ScmRouteState,
+    request_id: RequestId,
+    headers: HeaderMap,
+    project_id: String,
+    kind: &str,
+) -> Response {
+    if let Err(r) = guard(&state, &headers, &request_id.0, false).await {
+        return r;
+    }
+    let Ok(mut conn) = state.auth.pool().acquire().await else {
+        return problem_response(AuthProblem::new(ErrorCode::InternalError, &request_id.0));
+    };
+    match ScmRepository.delivery(&mut conn, &project_id, kind).await {
         Ok(v) => Json(v).into_response(),
         Err(e) => map_error(&e, &request_id.0),
     }

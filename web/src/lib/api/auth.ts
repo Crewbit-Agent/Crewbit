@@ -196,3 +196,8 @@ export type ScmRequest = components['schemas']['ScmPullRequest'];
 export function recentRequests(projectId:string){
   return request<ScmRequest[]>('/api/v1/projects/'+encodeURIComponent(projectId)+'/scm/pull-requests');
 }
+
+export type DeliveryObservation = components['schemas']['DeliveryObservation'];
+export function deliveryHistory(projectId:string,ci:boolean){
+  return request<DeliveryObservation[]>('/api/v1/projects/'+encodeURIComponent(projectId)+(ci?'/ci/runs':'/releases'));
+}
