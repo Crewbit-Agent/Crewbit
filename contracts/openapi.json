@@ -1875,6 +1875,169 @@
           }
         }
       }
+    },
+    "/api/v1/templates": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "TemplateItem",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TemplateItem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "responses": {
+          "201": {
+            "description": "TemplateItem",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateItem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TemplateDraft"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/templates/{id}": {
+      "patch": {
+        "responses": {
+          "200": {
+            "description": "TemplateItem",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateItem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TemplateEdit"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/templates/{id}/pin": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "TemplateItem",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateItem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TemplatePin"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/templates/{id}/versions": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "TemplateVersion",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TemplateVersion"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/history": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "ArchiveSummary",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ArchiveSummary"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -3721,6 +3884,192 @@
             "type": "string"
           }
         }
+      },
+      "TemplateItem": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "pinned": {
+            "type": "boolean"
+          },
+          "version_no": {
+            "type": "integer"
+          },
+          "row_version": {
+            "type": "integer"
+          },
+          "updated_at": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "category",
+          "pinned",
+          "version_no",
+          "row_version",
+          "updated_at"
+        ],
+        "additionalProperties": false
+      },
+      "TemplateVersion": {
+        "type": "object",
+        "properties": {
+          "version_no": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "markdown": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "integer"
+          },
+          "digest": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "version_no",
+          "title",
+          "markdown",
+          "created_at",
+          "digest"
+        ],
+        "additionalProperties": false
+      },
+      "ArchiveSummary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string",
+            "nullable": true
+          },
+          "repo": {
+            "type": "string",
+            "nullable": true
+          },
+          "archived": {
+            "type": "boolean"
+          },
+          "updated_at": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "completed": {
+            "type": "integer"
+          },
+          "prd": {
+            "type": "integer"
+          },
+          "prototype": {
+            "type": "integer"
+          },
+          "roadmap": {
+            "type": "integer"
+          },
+          "revisions": {
+            "type": "integer"
+          },
+          "releases": {
+            "type": "integer"
+          },
+          "lessons": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "repo",
+          "archived",
+          "updated_at",
+          "total",
+          "completed",
+          "prd",
+          "prototype",
+          "roadmap",
+          "revisions",
+          "releases",
+          "lessons"
+        ],
+        "additionalProperties": false
+      },
+      "TemplateDraft": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "markdown": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "category",
+          "markdown"
+        ],
+        "additionalProperties": false
+      },
+      "TemplateEdit": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "markdown": {
+            "type": "string"
+          },
+          "row_version": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "title",
+          "markdown",
+          "row_version"
+        ],
+        "additionalProperties": false
+      },
+      "TemplatePin": {
+        "type": "object",
+        "properties": {
+          "pinned": {
+            "type": "boolean"
+          },
+          "row_version": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pinned",
+          "row_version"
+        ],
+        "additionalProperties": false
       }
     }
   }

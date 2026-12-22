@@ -8,7 +8,7 @@ const source = '/Users/muhammadabid/Project/Crewbit/sc/docs/design-reference/Cre
 async function geometry(page: Page, populated:boolean,route:string) {
   return page.evaluate(async ({populated,route}) => {
     await document.fonts.ready;
-    return ['#shell','.top-line','.brand','.project-picker','.primary-nav','.tools','.under-line','.context-tabs',['prd','roadmap','prototype','wiki'].includes(route) ? '.studio-head' : '.page-heading',...(route==='knowledge'?['.k-library','.k-toolbar','#k-results','.k-reader','.k-index','.k-note-body','.k-note-entry']:['ci','releases','issues','branches','repository','pull-requests'].includes(route) ? ['.git-work',...(route==='releases'?['.git-release-summary']:[]),'.studio-alert','.empty','.tile-icon',...(route!=='repository'?['.git-bar','#git-list','#git-query']:[])] : route === 'wiki' ? ['.document-layout','.doc-tree','#wiki-q','#wiki-tree','.document-main','.doc-toolbar','.doc-inner','#md-output','.doc-bottom','.doc-meta'] : route === 'prototype' ? ['.studio-bar','.ed-toolbar','.ed-shell','.ed-left','.ed-canvas-pane','.ed-canvas-label','.ed-viewport','.ed-artboard','.ed-stage','.ed-right'] : route === 'roadmap' ? ['.studio-controls','.map-panel','.map-summary','.map-scroll','.map-content','.phase-labels','.phase-name','.phase-track','.phase-bar','.phase-state'] : route === 'prd' ? ['.studio-bar','.document-layout','.doc-tree','.document-main','.doc-toolbar','.doc-inner','#md-output','.doc-bottom','.doc-meta'] :document.querySelector('dialog[open] #field-title') ? ['dialog[open]','#field-title','#field-description','#field-criteria','#field-level','#dep-list','.drawer .dialog-foot'] :
+    return ['#shell','.top-line','.brand','.project-picker','.primary-nav','.tools','.under-line','.context-tabs',['prd','roadmap','prototype','wiki'].includes(route) ? '.studio-head' : '.page-heading',...(['templates','history'].includes(route)?['.k-library','.k-toolbar','#k-results','.empty']:route==='knowledge'?['.k-library','.k-toolbar','#k-results','.k-reader','.k-index','.k-note-body','.k-note-entry']:['ci','releases','issues','branches','repository','pull-requests'].includes(route) ? ['.git-work',...(route==='releases'?['.git-release-summary']:[]),'.studio-alert','.empty','.tile-icon',...(route!=='repository'?['.git-bar','#git-list','#git-query']:[])] : route === 'wiki' ? ['.document-layout','.doc-tree','#wiki-q','#wiki-tree','.document-main','.doc-toolbar','.doc-inner','#md-output','.doc-bottom','.doc-meta'] : route === 'prototype' ? ['.studio-bar','.ed-toolbar','.ed-shell','.ed-left','.ed-canvas-pane','.ed-canvas-label','.ed-viewport','.ed-artboard','.ed-stage','.ed-right'] : route === 'roadmap' ? ['.studio-controls','.map-panel','.map-summary','.map-scroll','.map-content','.phase-labels','.phase-name','.phase-track','.phase-bar','.phase-state'] : route === 'prd' ? ['.studio-bar','.document-layout','.doc-tree','.document-main','.doc-toolbar','.doc-inner','#md-output','.doc-bottom','.doc-meta'] :document.querySelector('dialog[open] #field-title') ? ['dialog[open]','#field-title','#field-description','#field-criteria','#field-level','#dep-list','.drawer .dialog-foot'] :
       document.querySelector('dialog[open].task-detail') ? ['dialog[open]','.task-summary','.task-detail .context-tabs','.detail-panel',document.querySelector('.detail-panel .timeline:not(:empty)') ? '.detail-panel .timeline:not(:empty)' : document.querySelector('.detail-panel .gate') ? '.detail-panel .gate' : document.querySelector('.detail-panel .empty') ? '.detail-panel .empty' : '.criteria'] :
       document.querySelector('dialog[open] #field-level') ? ['dialog[open]','#field-level','#field-sort','dialog[open] .dialog-foot'] :
       route === 'kanban' ? ['.board-page','.board-meta','.toolbar','#board-q','.board-grid','.lane','.task-card'] : route === 'wizard' ? ['dialog[open]','dialog[open] .dialog-head','dialog[open] .dialog-body',...(document.querySelector('#field-name') ? ['#field-name','#field-goal','#field-output'] :
@@ -30,7 +30,7 @@ export async function compareShell(app: Page,populated=false,route='overview') {
   await reference.goto(pathToFileURL(source).href+'?preview=1#/'+(route === 'wizard' ? 'projects' : route));
   await reference.locator('#shell .brand').waitFor({timeout:5000});
   const results = [];
-  const sizes = ['knowledge','ci','releases','issues','branches','repository','pull-requests','prd','roadmap','prototype','wiki'].includes(route)
+  const sizes = ['templates','history','knowledge','ci','releases','issues','branches','repository','pull-requests','prd','roadmap','prototype','wiki'].includes(route)
     ? [[1920,1080],[1440,900],[1280,720],[1024,768],[768,1024],[390,844],[360,800]] as const
     : [[390,900],[1440,900]] as const;
   for (const [width,height] of sizes) {
@@ -105,6 +105,12 @@ export async function compareShell(app: Page,populated=false,route='overview') {
           st.wiki=[{text:'## Cartography',version:2,manual:true,path:'',updated:'2026-12-22T00:00:00Z',refs:[],history:[]}];
           cb.ui(p).wiki.section=0;
         }
+        if(route==='templates'||route==='history'){
+          cb.S.route=route;
+          const lib=cb.k.library();
+          lib.templates=[];
+          lib.archives=[];
+        }
         if(route==='knowledge'){
           cb.S.route=route;
           const lib=cb.k.library();
@@ -122,7 +128,7 @@ export async function compareShell(app: Page,populated=false,route='overview') {
         localStorage.setItem('crewbit.locale',lang);
       },{theme,lang});
       await app.reload();
-      await app.locator(route==='knowledge'?'.k-reader':['ci','releases','issues','branches','repository','pull-requests'].includes(route)?'.git-work .empty':route === 'wiki' ? '#md-output' : route === 'prototype' ? '.studio-frame h2' : route === 'roadmap' ? '.phase-bar' : route === 'prd' ? '#md-output' : route === 'kanban' ? '.task-card:first-of-type' : route !== 'overview' ? '.project-card' : populated ? '#work .attention .empty' : '#work .empty').first().waitFor();
+      await app.locator(['templates','history'].includes(route)?'#k-results .empty':route==='knowledge'?'.k-reader':['ci','releases','issues','branches','repository','pull-requests'].includes(route)?'.git-work .empty':route === 'wiki' ? '#md-output' : route === 'prototype' ? '.studio-frame h2' : route === 'roadmap' ? '.phase-bar' : route === 'prd' ? '#md-output' : route === 'kanban' ? '.task-card:first-of-type' : route !== 'overview' ? '.project-card' : populated ? '#work .attention .empty' : '#work .empty').first().waitFor();
       if (route === 'wizard') {
         for (const page of [app,reference]) {
           await page.locator('.page-heading [data-action="createProject"]').click({timeout:3000});
@@ -160,7 +166,7 @@ export async function compareShell(app: Page,populated=false,route='overview') {
             if (step === 3) await page.locator('input[value=defer]').check();
           }
         }
-        const key = (['knowledge','ci','releases','issues','branches','repository','pull-requests'].includes(route)?route+'-':route === 'wiki' ? 'wiki-' : route === 'prototype' ? 'prototype-' : route === 'roadmap' ? 'roadmap-' : route === 'prd' ? 'prd-' : route === 'kanban' ? 'kanban-'+step+'-' : route === 'wizard' ? 'wizard-'+step+'-' : route === 'projects' ? 'projects-' : populated ? "atlas-" : "")+[width,theme,lang].join('-');
+        const key = (['templates','history','knowledge','ci','releases','issues','branches','repository','pull-requests'].includes(route)?route+'-':route === 'wiki' ? 'wiki-' : route === 'prototype' ? 'prototype-' : route === 'roadmap' ? 'roadmap-' : route === 'prd' ? 'prd-' : route === 'kanban' ? 'kanban-'+step+'-' : route === 'wizard' ? 'wizard-'+step+'-' : route === 'projects' ? 'projects-' : populated ? "atlas-" : "")+[width,theme,lang].join('-');
         const [original,actual] = await Promise.all([geometry(reference,populated,route),geometry(app,populated,route)]);
         const [a,b] = await Promise.all([reference,app].map(async (page,i) => {
           const bytes = await page.screenshot({path:directory+'/'+key+'-'+i+'.png',animations:'disabled'});
@@ -207,6 +213,6 @@ export async function compareShell(app: Page,populated=false,route='overview') {
       }
     }
   }
-  await writeFile(directory+(['knowledge','ci','releases','issues','branches','repository','pull-requests'].includes(route)?'/'+route+'-report.json':route === 'wiki' ? '/wiki-report.json' : route === 'prototype' ? '/prototype-report.json' : route === 'roadmap' ? '/roadmap-report.json' : route === 'prd' ? '/prd-report.json' : route === 'kanban' ? '/kanban-report.json' : route === 'wizard' ? '/wizard-report.json' : route === 'projects' ? '/projects-report.json' : populated ? '/atlas-report.json' : '/report.json'),JSON.stringify(results,null,2));
+  await writeFile(directory+(['templates','history','knowledge','ci','releases','issues','branches','repository','pull-requests'].includes(route)?'/'+route+'-report.json':route === 'wiki' ? '/wiki-report.json' : route === 'prototype' ? '/prototype-report.json' : route === 'roadmap' ? '/roadmap-report.json' : route === 'prd' ? '/prd-report.json' : route === 'kanban' ? '/kanban-report.json' : route === 'wizard' ? '/wizard-report.json' : route === 'projects' ? '/projects-report.json' : populated ? '/atlas-report.json' : '/report.json'),JSON.stringify(results,null,2));
   await reference.close();
 }

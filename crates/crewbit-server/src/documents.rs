@@ -1,4 +1,5 @@
 //! Authenticated PRD Studio and Wiki Codebase endpoints.
+mod catalog;
 mod library;
 use crate::app::RequestId;
 use crate::auth::routes::{csrf_header, problem_response, session_cookie};
@@ -116,6 +117,23 @@ pub fn routes(state: DocumentRouteState) -> Router {
             "/api/v1/knowledge/notes/{note_id}/restore",
             axum::routing::post(library::restore),
         )
+        .route(
+            "/api/v1/templates",
+            axum::routing::get(catalog::list).post(catalog::create),
+        )
+        .route(
+            "/api/v1/templates/{id}",
+            axum::routing::patch(catalog::edit),
+        )
+        .route(
+            "/api/v1/templates/{id}/versions",
+            axum::routing::get(catalog::versions),
+        )
+        .route(
+            "/api/v1/templates/{id}/pin",
+            axum::routing::post(catalog::pin),
+        )
+        .route("/api/v1/history", axum::routing::get(catalog::history))
         .with_state(state)
 }
 

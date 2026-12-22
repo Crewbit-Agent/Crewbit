@@ -44,6 +44,7 @@
     view = 'login';
     error = locale === 'en' ? 'Sign in again and review the draft before submitting.' : 'Login kembali dan tinjau draf sebelum mengirim.';
   }
+  import Catalog from './Catalog.svelte';
   import Knowledge from './Knowledge.svelte';
   import Delivery from './Delivery.svelte';
   import Tracking from './Tracking.svelte';
@@ -316,7 +317,7 @@
       cancel={() => { draft = undefined; error = ''; }} />
   {/if}
   <main id="work" class="frame" tabindex="-1">
-    {#if activeRoute !== 'Overview' && activeRoute !== 'Projects' && activeRoute !== 'Kanban' && activeRoute !== 'PRD Studio' && activeRoute !== 'Roadmap' && activeRoute !== 'Prototype Studio' && activeRoute !== 'Wiki Codebase' && activeRoute !== 'Repository' && activeRoute !== 'Pull Requests' && activeRoute !== 'Issues' && activeRoute !== 'Branches' && activeRoute !== 'CI/CD' && activeRoute !== 'Releases' && activeRoute !== 'Knowledge Base'}
+    {#if activeRoute !== 'Overview' && activeRoute !== 'Projects' && activeRoute !== 'Kanban' && activeRoute !== 'PRD Studio' && activeRoute !== 'Roadmap' && activeRoute !== 'Prototype Studio' && activeRoute !== 'Wiki Codebase' && activeRoute !== 'Repository' && activeRoute !== 'Pull Requests' && activeRoute !== 'Issues' && activeRoute !== 'Branches' && activeRoute !== 'CI/CD' && activeRoute !== 'Releases' && activeRoute !== 'Knowledge Base' && activeRoute !== 'Project History' && activeRoute !== 'Template Library'}
       <div class="page-heading od-row between wrap g16">
         <h1 tabindex="-1">{label(activeRoute)}</h1>
         <div class="od-cluster g12">
@@ -404,6 +405,8 @@
       {:else}
         <button class="btn primary" on:click={()=>navigate('projects')}>{locale==='en'?'Select a project':'Pilih proyek'}</button>
       {/if}
+    {:else if activeRoute === 'Project History' || activeRoute === 'Template Library'}
+      {#key activeRoute}<Catalog archive={activeRoute==='Project History'} {locale} {navigate} reauth={()=>{clearProject();projects=[];view='login';}}/>{/key}
     {:else if activeRoute === 'Knowledge Base'}
       <Knowledge {projects} {locale} {navigate} reauth={()=>{clearProject();projects=[];view='login';}}/>
     {:else if activeRoute === 'CI/CD' || activeRoute === 'Releases'}
