@@ -2554,6 +2554,160 @@
           }
         }
       }
+    },
+    "/api/v1/notifications": {
+      "get": {
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Notice"
+                  },
+                  "maxItems": 200
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Owner required"
+          }
+        }
+      },
+      "patch": {
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Owner required"
+          },
+          "403": {
+            "description": "CSRF required"
+          },
+          "404": {
+            "description": "Stale revision or missing notice"
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoticeChange"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/settings/appearance": {
+      "get": {
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "nullable": true,
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Appearance"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Owner required"
+          }
+        }
+      },
+      "patch": {
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Appearance"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Owner required"
+          },
+          "403": {
+            "description": "CSRF required"
+          },
+          "409": {
+            "description": "Stale revision or missing notice"
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Appearance"
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -4889,6 +5043,96 @@
             "type": "integer"
           }
         }
+      },
+      "Notice": {
+        "type": "object",
+        "properties": {
+          "sequence": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "job_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "paused",
+              "failed"
+            ]
+          },
+          "occurred_at": {
+            "type": "integer"
+          },
+          "is_read": {
+            "type": "boolean"
+          },
+          "archived": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "sequence",
+          "project_id",
+          "job_id",
+          "status",
+          "occurred_at",
+          "is_read",
+          "archived"
+        ],
+        "additionalProperties": false
+      },
+      "NoticeChange": {
+        "type": "object",
+        "properties": {
+          "sequence": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "read",
+              "unread",
+              "archive",
+              "restore"
+            ]
+          }
+        },
+        "required": [
+          "sequence",
+          "action"
+        ],
+        "additionalProperties": false
+      },
+      "Appearance": {
+        "type": "object",
+        "properties": {
+          "theme": {
+            "type": "string",
+            "enum": [
+              "light",
+              "dark"
+            ]
+          },
+          "locale": {
+            "type": "string",
+            "enum": [
+              "en",
+              "id"
+            ]
+          },
+          "revision": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "theme",
+          "locale",
+          "revision"
+        ],
+        "additionalProperties": false
       }
     }
   }

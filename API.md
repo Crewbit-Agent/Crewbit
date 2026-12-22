@@ -276,3 +276,14 @@ ms) are projected. The browser filters and exports this window only.
 GET /api/v1/resources/current reports global stored queued/running/paused
 counts, sample time (Unix ms), and logical SQLite bytes including free pages,
 excluding WAL. Running includes expired leases. Neither endpoint probes hosts.
+
+### Workspace inbox and appearance
+Owner-only GET /api/v1/notifications returns the most recent 200 paused or
+failed project transitions, including archived items. Counts and filters
+apply to this window. PATCH with sequence (decimal string) and action
+(read, unread, archive or restore) sets one flag idempotently, preserving
+the other. This does not change the job or deliver an external message.
+
+GET /api/v1/settings/appearance returns null until saved. PATCH accepts
+theme (light/dark), locale (en/id), and the last revision (zero for first
+save). Conflicting writes return 409. Both PATCH routes require CSRF.

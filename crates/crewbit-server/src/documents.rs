@@ -3,6 +3,7 @@ mod automation;
 mod catalog;
 mod library;
 mod monitoring;
+mod system;
 mod usage;
 use crate::app::RequestId;
 use crate::auth::routes::{csrf_header, problem_response, session_cookie};
@@ -160,6 +161,7 @@ pub fn routes(state: DocumentRouteState) -> Router {
             "/api/v1/resources/current",
             axum::routing::get(monitoring::resources),
         )
+        .merge(system::routes())
         .with_state(state)
 }
 

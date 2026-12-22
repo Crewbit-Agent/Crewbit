@@ -260,3 +260,13 @@ export type ResourceSnapshot = components['schemas']['ResourceSnapshot'];
 export const executionLogs = (id:string) =>
   request<ExecutionLog[]>('/api/v1/projects/'+encodeURIComponent(id)+'/logs');
 export const resourceSnapshot = () => request<ResourceSnapshot>('/api/v1/resources/current');
+
+export type Appearance = components['schemas']['Appearance'];
+export type Notice = components['schemas']['Notice'];
+export type NoticeChange = components['schemas']['NoticeChange'];
+export const getAppearance = () => request<Appearance|null>('/api/v1/settings/appearance');
+export const saveAppearance = (value:Appearance) =>
+  request<Appearance>('/api/v1/settings/appearance',{method:'PATCH',body:JSON.stringify(value)});
+export const getInbox = () => request<Notice[]>('/api/v1/notifications');
+export const changeNotice = (change:NoticeChange) =>
+  request<boolean>('/api/v1/notifications',{method:'PATCH',body:JSON.stringify(change)});

@@ -1008,3 +1008,79 @@ with db:
   await expect(page.locator('.rs-kpis .num').last()).toHaveText(String(before.queued+205));
   expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
 });
+
+test('system: inbox persistence, manual registry and scoped appearance revision',async({page,request,baseURL})=>{
+  const {projectId,headers,origin}=await libraryFixture(page,baseURL!,'system');
+  const settings='/api/v1/settings/appearance', inbox='/api/v1/notifications';
+  for(const url of [settings,inbox])expect((await request.get(url)).status()).toBe(401);
+  await page.goto('/#/integrations');
+  await expect(page.locator('#ig-results .sys-card')).not.toHaveCount(0);
+  if(process.env.CREWBIT_COMPARE_SYSTEM==='1'){
+    test.setTimeout(300000);
+    const {compareShell}=await import('./compare-shell');
+    for(const route of ['integrations','notifications','settings']){
+      await page.goto('/#/'+route);
+      await compareShell(page,false,route);
+    }
+    await page.goto('/#/integrations');
+  }
+  await page.locator('#ig-search').fill('hermes');
+  await expect(page.locator('#ig-results .sys-card')).toHaveCount(1);
+  expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
+  execFileSync('python3',['-c',`
+import os,sqlite3,sys
+from pathlib import Path
+d=Path(Path(os.environ['CREWBIT_E2E_HINT']).read_text()).resolve()
+assert d.name.startswith('crewbit-e2e-')
+db=sqlite3.connect((d/'crewbit.sqlite').as_uri()+'?mode=rw',uri=True)
+with db:
+    db.execute("""INSERT INTO execution_jobs(id,idempotency_key,kind,payload_json,status,max_attempts,created_at,updated_at,project_id)
+        VALUES('notice-job','notice-key','private','{"private":true}','failed',2,1,1,?)""",(sys.argv[1],))
+`,projectId]);
+  const notices=async()=>(await page.request.get(inbox)).json();
+  const item=(await notices())[0];
+  expect(item.job_id).toBe('notice-job');
+  expect(JSON.stringify(item)).not.toContain('private');
+  const change={sequence:item.sequence,action:'read'};
+  expect((await page.request.patch(inbox,{headers:{origin},data:change})).status()).toBe(403);
+  for(const action of ['read','read','archive','restore']){
+    expect((await page.request.patch(inbox,{headers,data:{...change,action}})).status()).toBe(200);
+    expect((await notices())[0]).toMatchObject({is_read:true,archived:action==='archive'});
+  }
+  await page.goto('/#/notifications');
+  await page.locator('#nf-search').fill('notice-job');
+  await expect(page.locator('.sys-item')).toHaveAttribute('data-read','true');
+  expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
+  const data={theme:'light',locale:'id',revision:0};
+  expect((await page.request.patch(settings,{headers:{origin},data})).status()).toBe(403);
+  expect((await page.request.patch(settings,{headers,data:{...data,theme:'invalid'}})).status()).toBe(400);
+  expect((await page.request.patch(settings,{headers,data})).status()).toBe(200);
+  expect((await page.request.patch(settings,{headers,data})).status()).toBe(409);
+  await page.goto('/#/settings');
+  await page.reload();
+  await expect(page.locator('.sys-setting-card')).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('lang','id');
+  await expect(page.locator('html')).toHaveAttribute('data-theme','light');
+  await page.locator('[data-action=stTab][data-value=appearance]').click();
+  await page.locator('[data-action=stTheme][data-value=dark]').click();
+  await page.locator('[data-action=stSave]').click();
+  await page.locator('#auth-login-password').fill(ownerSecret);
+  await page.locator('[data-auth-submit]').click();
+  await expect(page.locator('#shell')).toBeVisible();
+  await page.goto('/#/settings');
+  await page.locator('[data-action=stTab][data-value=appearance]').click();
+  await page.locator('[data-action=stTheme][data-value=dark]').click();
+  await page.locator('[data-action=stSave]').click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme','dark');
+  expect(await (await page.request.get(settings)).json()).toEqual({...data,theme:'dark',revision:2});
+  await page.goto('/#/notifications');
+  await page.locator('#nf-search').fill('notice-job');
+  await page.locator('[data-action=nfRead]').click();
+  await expect(page.locator('.sys-item')).toHaveAttribute('data-read','false');
+  await page.locator('[data-action=nfFile]').click();
+  await expect(page.locator('.sys-item')).toHaveCount(0);
+  await page.locator('[data-action=nfView][data-value=archived]').click();
+  await expect(page.locator('.sys-item')).toHaveCount(1);
+  await page.goto('/#/settings');
+  expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
+});
