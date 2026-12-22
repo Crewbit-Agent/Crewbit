@@ -47,8 +47,8 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
   });
 }
 
-// One disposable owner per single-worker Rust test server.
-const ownerSecret=crypto.randomUUID();
+// One disposable owner per Rust test server, including replacement workers.
+const ownerSecret=process.env.CREWBIT_E2E_OWNER!;
 test('owner setup, session persistence and sign-in on mobile', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
@@ -513,8 +513,35 @@ with db:
     await expect(page.locator('#md-output h3')).toHaveText('Cartography');
     await (await import('./compare-shell')).compareShell(page,true,'wiki');
   }
+});
+
+async function libraryFixture(page:import('@playwright/test').Page,baseURL:string,prefix:string){
+  const origin=new URL(baseURL).origin;
+  const status=await page.request.get('/api/v1/auth/status');
+  expect(status.ok()).toBe(true);
+  if(!(await status.json()).initialized){
+    const setup=await page.request.post('/api/v1/auth/setup',{headers:{origin},data:{password:ownerSecret}});
+    expect(setup.ok()).toBe(true);
+  }
+  const login=await page.request.post('/api/v1/auth/login',{headers:{origin},data:{password:ownerSecret}});
+  expect(login.ok()).toBe(true);
+  const headers={origin,'X-CSRF-Token':(await login.json()).csrf_token};
+  async function create(slug:string):Promise<string>{
+    const r=await page.request.post('/api/v1/projects',{headers,data:{name:slug,slug}});
+    expect(r.status()).toBe(201);
+    return (await r.json()).id;
+  }
+  const projectId=await create(prefix+'-atlas');
+  const legacy=await create(prefix+'-other');
+  return {projectId,legacy,origin,headers};
+}
+
+test('SCM: repository, pull requests, task links and delivery isolation',async({page,baseURL})=>{
+  const {projectId,legacy,origin}=await libraryFixture(page,baseURL!,'scm');
+  const value=ownerSecret;
+  const modal=page.locator('dialog[open]');
+  await page.goto('/#/p/'+projectId+'/repository');
   const scm='/api/v1/projects/'+projectId+'/scm';
-  await page.evaluate(id=>{location.hash='#/p/'+id+'/repository';},projectId);
   await expect(page.locator('.git-work .empty')).toBeVisible();
   expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
   if(process.env.CREWBIT_COMPARE_SCM==='1'){
@@ -653,23 +680,7 @@ with db:
 
 test('native Knowledge: mobile revision, scoped search, restore and Wiki isolation',async({page,baseURL})=>{
   await page.setViewportSize({width:390,height:844});
-  const origin=new URL(baseURL!).origin;
-  const status=await page.request.get('/api/v1/auth/status');
-  expect(status.ok()).toBe(true);
-  if(!(await status.json()).initialized){
-    const setup=await page.request.post('/api/v1/auth/setup',{headers:{origin},data:{password:ownerSecret}});
-    expect(setup.ok()).toBe(true);
-  }
-  const login=await page.request.post('/api/v1/auth/login',{headers:{origin},data:{password:ownerSecret}});
-  expect(login.ok()).toBe(true);
-  const headers={origin,'X-CSRF-Token':(await login.json()).csrf_token};
-  async function create(slug:string):Promise<string>{
-    const r=await page.request.post('/api/v1/projects',{headers,data:{name:slug,slug}});
-    expect(r.status()).toBe(201);
-    return (await r.json()).id;
-  }
-  const projectId=await create('knowledge-atlas');
-  const legacy=await create('knowledge-other');
+  const {projectId,legacy,headers}=await libraryFixture(page,baseURL!,'knowledge');
   expect((await page.request.post('/api/v1/projects/'+projectId+'/wiki',{headers,data:{title:'Separate',markdown:'Wiki only'}})).status()).toBe(201);
   await page.goto('/#/knowledge');
   const modal=page.locator('dialog[open]');

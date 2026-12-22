@@ -6,6 +6,7 @@ import {join} from 'node:path';
 
 // The launcher alone creates this private rendezvous for the disposable test DB.
 if (!process.env.TEST_WORKER_INDEX) {
+  process.env.CREWBIT_E2E_OWNER = crypto.randomUUID();
   process.env.CREWBIT_E2E_HINT = join(mkdtempSync(join(tmpdir(),'crewbit-e2e-hint-')),'path');
 }
 
