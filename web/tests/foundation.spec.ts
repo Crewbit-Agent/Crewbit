@@ -387,6 +387,35 @@ test('owner setup, session persistence and sign-in on mobile', async ({ page }) 
   await expect(page.locator('.studio-frame h2')).toHaveText('Atlas offline');
   expect(await (await page.request.get('/api/v1/projects/'+path[2]+'/prototypes')).json()).toEqual([]);
   expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
+  await page.evaluate(id=>{location.hash='#/p/'+id+'/wiki';},projectId);
+  await page.locator('[data-action=newWiki]').click();
+  await modal.locator('#field-name').fill('Navigation');
+  await modal.locator('#field-markdown').fill('## Atlas offline');
+  await modal.locator('.primary').click();
+  await expect(page.locator('#md-output h3')).toHaveText('Atlas offline');
+  const editWiki=page.locator('[data-action=editWiki]');
+  await editWiki.click();
+  await page.locator('#md-source').fill('## Cartography');
+  await page.locator('[data-action=docMode][data-value=split]').click();
+  await expect(page.locator('#md-output h3')).toHaveText('Cartography');
+  let staleStatus=0;
+  await page.route('**/wiki/*/versions',async route=>{
+    if(route.request().method()!=='POST')return route.continue();
+    const written=await route.fetch();
+    staleStatus=(await route.fetch()).status();
+    await route.fulfill({response:written});
+  },{times:1});
+  await editWiki.click();
+  await expect(page.locator('[data-action=wikiVersion]')).toHaveCount(2);
+  expect(staleStatus).toBe(409);
+  await page.locator('#wiki-q').fill('Cartography');
+  await page.locator('#wiki-q').press('Enter');
+  await expect(page.locator('#wiki-tree')).toContainText('Navigation · v2');
+  await page.locator('[data-action=wikiVersion]').last().click();
+  await expect(page.locator('#md-output h3')).toHaveText('Atlas offline');
+  await expect(editWiki).toBeDisabled();
+  expect(await (await page.request.get('/api/v1/projects/'+path[2]+'/wiki')).json()).toEqual([]);
+  expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
   await page.evaluate(id=>{location.hash='#/p/'+id+'/roadmap';},projectId);
   await page.setViewportSize({width:390,height:844});
   const mapUrl='/api/v1/projects/'+projectId+'/roadmap';
@@ -475,5 +504,11 @@ with db:
     await page.evaluate(id=>{location.hash='#/p/'+id+'/prototype';},projectId);
     await expect(page.locator('.studio-frame h2')).toHaveText('Atlas offline');
     await (await import('./compare-shell')).compareShell(page,true,'prototype');
+  }
+  if(process.env.CREWBIT_COMPARE_WIKI==='1'){
+    test.setTimeout(300000);
+    await page.evaluate(id=>{location.hash='#/p/'+id+'/wiki';},projectId);
+    await expect(page.locator('#md-output h3')).toHaveText('Cartography');
+    await (await import('./compare-shell')).compareShell(page,true,'wiki');
   }
 });

@@ -183,3 +183,12 @@ plain text only (8192 bytes per layer, no angle brackets). Legacy ID-only
 nodes are retained for storage compatibility. Unsupported stored trees
 remain readable via JSON export; they are not rendered. A revision snapshot
 is not approval. Restore writes a new draft using the current base revision.
+
+### Wiki revision concurrency
+
+Owner-authenticated Wiki creation writes the note and initial version atomically.
+POST a new version with If-Match containing the quoted current version ID.
+A mismatch returns 409 without appending a version. The header remains optional
+for older clients. Search returns project-scoped note_id, version_no and title.
+A search result may identify a historical version; editing requires the latest
+version in the UI. Manual notes do not imply repository verification.

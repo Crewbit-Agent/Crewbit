@@ -748,7 +748,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/WikiItem"
+                    "$ref": "#/components/schemas/WikiSearchHit"
                   }
                 }
               }
@@ -866,6 +866,14 @@
           },
           {
             "$ref": "#/components/parameters/CsrfToken"
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Quoted current version ID; conflict if stale."
           }
         ],
         "requestBody": {
@@ -2326,7 +2334,34 @@
         }
       },
       "WikiItem": {
-        "type": "object"
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "current_version_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updated_at": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "status",
+          "current_version_id",
+          "updated_at"
+        ]
       },
       "WikiCreateRequest": {
         "type": "object",
@@ -2359,7 +2394,39 @@
         }
       },
       "KnowledgeVersion": {
-        "type": "object"
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "note_id": {
+            "type": "string"
+          },
+          "version_no": {
+            "type": "integer"
+          },
+          "markdown": {
+            "type": "string"
+          },
+          "digest": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "integer"
+          },
+          "validated_at": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "note_id",
+          "version_no",
+          "markdown",
+          "digest",
+          "created_at",
+          "validated_at"
+        ]
       },
       "Milestone": {
         "type": "object",
@@ -3279,6 +3346,25 @@
           "children"
         ],
         "additionalProperties": false
+      },
+      "WikiSearchHit": {
+        "type": "object",
+        "required": [
+          "note_id",
+          "version_no",
+          "title"
+        ],
+        "properties": {
+          "note_id": {
+            "type": "string"
+          },
+          "version_no": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
       }
     }
   }

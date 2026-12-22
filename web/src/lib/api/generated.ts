@@ -1288,7 +1288,13 @@ export interface components {
             section: string;
             content: string;
         };
-        WikiItem: Record<string, never>;
+        WikiItem: {
+            id: string;
+            title: string;
+            status: string;
+            current_version_id: string | null;
+            updated_at: number;
+        };
         WikiCreateRequest: {
             title: string;
             markdown: string;
@@ -1297,7 +1303,15 @@ export interface components {
             note: Record<string, never>;
             version: components["schemas"]["KnowledgeVersion"];
         };
-        KnowledgeVersion: Record<string, never>;
+        KnowledgeVersion: {
+            id: string;
+            note_id: string;
+            version_no: number;
+            markdown: string;
+            digest: string;
+            created_at: number;
+            validated_at: number;
+        };
         Milestone: {
             id: string;
             project_id: string;
@@ -1515,6 +1529,11 @@ export interface components {
                 type: "heading" | "text" | "button";
                 text: string;
             })[];
+        };
+        WikiSearchHit: {
+            note_id: string;
+            version_no: number;
+            title: string;
         };
     };
     responses: {
@@ -2027,7 +2046,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WikiItem"][];
+                    "application/json": components["schemas"]["WikiSearchHit"][];
                 };
             };
             default: components["responses"]["Problem"];
@@ -2063,6 +2082,8 @@ export interface operations {
             header: {
                 /** @description Synchronizer token issued at login/setup */
                 "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description Quoted current version ID; conflict if stale. */
+                "If-Match"?: string;
             };
             path: {
                 project_id: string;
