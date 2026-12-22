@@ -2,7 +2,8 @@ import { expect, type Page } from '@playwright/test';
 import { pathToFileURL } from 'node:url';
 import { mkdir, writeFile } from 'node:fs/promises';
 
-const directory = '../.internal-state/shell-evidence';
+const directory = process.env.CREWBIT_COMPARE_MATRIX === '1'
+  ? '../.internal-state/matrix-evidence' : '../.internal-state/shell-evidence';
 const source = '/Users/muhammadabid/Project/Crewbit/sc/docs/design-reference/Crewbit-Design-Source/index.html';
 
 async function geometry(page: Page, populated:boolean,route:string) {
@@ -30,7 +31,8 @@ export async function compareShell(app: Page,populated=false,route='overview') {
   await reference.goto(pathToFileURL(source).href+'?preview=1#/'+(route === 'wizard' ? 'projects' : route));
   await reference.locator('#shell .brand').waitFor({timeout:5000});
   const results = [];
-  const sizes = ['integrations','notifications','settings','logs','resources','usage','health','recovery','agents','skills','workflows','templates','history','knowledge','ci','releases','issues','branches','repository','pull-requests','prd','roadmap','prototype','wiki'].includes(route)
+  const matrix = process.env.CREWBIT_COMPARE_MATRIX === '1';
+  const sizes = matrix || !['overview','projects','wizard','kanban'].includes(route)
     ? [[1920,1080],[1440,900],[1280,720],[1024,768],[768,1024],[390,844],[360,800]] as const
     : [[390,900],[1440,900]] as const;
   for (const [width,height] of sizes) {
@@ -175,7 +177,7 @@ export async function compareShell(app: Page,populated=false,route='overview') {
           await page.evaluate(() => Promise.all(document.getAnimations().filter(a=>a.effect?.getTiming().iterations !== Infinity).map(a=>a.finished.catch(()=>{}))));
         }
       }
-      const steps = route === 'wizard' ? 4 : route === 'kanban' ? 8 : 1;
+      const steps = matrix ? 1 : route === 'wizard' ? 4 : route === 'kanban' ? 8 : 1;
       for (let step = 1; step <= steps; step++) {
         if (route === 'kanban' && step > 1) {
           for (const page of [app,reference]) {
@@ -206,6 +208,14 @@ export async function compareShell(app: Page,populated=false,route='overview') {
           }
         }
         const key = (['integrations','notifications','settings','logs','resources','usage','health','recovery','agents','skills','workflows','templates','history','knowledge','ci','releases','issues','branches','repository','pull-requests'].includes(route)?route+'-':route === 'wiki' ? 'wiki-' : route === 'prototype' ? 'prototype-' : route === 'roadmap' ? 'roadmap-' : route === 'prd' ? 'prd-' : route === 'kanban' ? 'kanban-'+step+'-' : route === 'wizard' ? 'wizard-'+step+'-' : route === 'projects' ? 'projects-' : populated ? "atlas-" : "")+[width,theme,lang].join('-');
+        // The preview-only banner is absent in an owner workspace. Keep raw captures separate.
+        if (matrix) await reference.locator('#work > .cb-preview-strip').evaluate(node => node.remove());
+        if (matrix) {
+          for (const page of [reference,app]) {
+            expect(await page.evaluate(() => [innerWidth, innerHeight, document.documentElement.dataset.theme, document.documentElement.lang]))
+              .toEqual([width,height,theme,lang]);
+          }
+        }
         const [original,actual] = await Promise.all([geometry(reference,populated,route),geometry(app,populated,route)]);
         const [a,b] = await Promise.all([reference,app].map(async (page,i) => {
           const bytes = await page.screenshot({path:directory+'/'+key+'-'+i+'.png',animations:'disabled'});
@@ -238,7 +248,7 @@ export async function compareShell(app: Page,populated=false,route='overview') {
         },[a,b]);
         await writeFile(directory+'/'+key+'-pair.png',Buffer.from(comparison.pair.split(',')[1]!,'base64'));
         const differences = original.filter((row,i) => JSON.stringify(row)!==JSON.stringify(actual[i])).map(row=>row.selector);
-        results.push({key,original,actual,differences,headerPixels:comparison.header,fullPixels:comparison.full});
+        results.push({key,route,width,height,theme,lang,previewStripRemoved:matrix,original,actual,differences,headerPixels:comparison.header,fullPixels:comparison.full});
         console.log(key,differences,comparison.header,comparison.full);
         expect(await app.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       }
