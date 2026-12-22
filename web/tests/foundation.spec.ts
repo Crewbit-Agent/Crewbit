@@ -47,10 +47,12 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
   });
 }
 
+// One disposable owner per Rust test server, including replacement workers.
+const ownerSecret=process.env.CREWBIT_E2E_OWNER!;
 test('owner setup, session persistence and sign-in on mobile', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
-  const value = crypto.randomUUID();
+  const value = ownerSecret;
   await page.getByRole('button', { name: 'Light', exact: true }).click();
   await page.getByRole('button', { name: 'ID', exact: true }).click();
   await expect(page.locator('#auth-heading')).toHaveText('Atur password baru');
@@ -511,8 +513,35 @@ with db:
     await expect(page.locator('#md-output h3')).toHaveText('Cartography');
     await (await import('./compare-shell')).compareShell(page,true,'wiki');
   }
+});
+
+async function libraryFixture(page:import('@playwright/test').Page,baseURL:string,prefix:string){
+  const origin=new URL(baseURL).origin;
+  const status=await page.request.get('/api/v1/auth/status');
+  expect(status.ok()).toBe(true);
+  if(!(await status.json()).initialized){
+    const setup=await page.request.post('/api/v1/auth/setup',{headers:{origin},data:{password:ownerSecret}});
+    expect(setup.ok()).toBe(true);
+  }
+  const login=await page.request.post('/api/v1/auth/login',{headers:{origin},data:{password:ownerSecret}});
+  expect(login.ok()).toBe(true);
+  const headers={origin,'X-CSRF-Token':(await login.json()).csrf_token};
+  async function create(slug:string):Promise<string>{
+    const r=await page.request.post('/api/v1/projects',{headers,data:{name:slug,slug}});
+    expect(r.status()).toBe(201);
+    return (await r.json()).id;
+  }
+  const projectId=await create(prefix+'-atlas');
+  const legacy=await create(prefix+'-other');
+  return {projectId,legacy,origin,headers};
+}
+
+test('SCM: repository, pull requests, task links and delivery isolation',async({page,baseURL})=>{
+  const {projectId,legacy,origin}=await libraryFixture(page,baseURL!,'scm');
+  const value=ownerSecret;
+  const modal=page.locator('dialog[open]');
+  await page.goto('/#/p/'+projectId+'/repository');
   const scm='/api/v1/projects/'+projectId+'/scm';
-  await page.evaluate(id=>{location.hash='#/p/'+id+'/repository';},projectId);
   await expect(page.locator('.git-work .empty')).toBeVisible();
   expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
   if(process.env.CREWBIT_COMPARE_SCM==='1'){
@@ -646,5 +675,70 @@ with db:
     data:{repository_owner:'fixture',repository_name:'other',actor_login:'offline',policy_verified:true}})).status()).toBe(200);
   for(const suffix of ['/ci/runs','/releases']){
     expect(await (await page.request.get(deliveryBase+suffix)).json()).toEqual([]);
+  }
+});
+
+test('native Knowledge: mobile revision, scoped search, restore and Wiki isolation',async({page,baseURL})=>{
+  await page.setViewportSize({width:390,height:844});
+  const {projectId,legacy,headers}=await libraryFixture(page,baseURL!,'knowledge');
+  expect((await page.request.post('/api/v1/projects/'+projectId+'/wiki',{headers,data:{title:'Separate',markdown:'Wiki only'}})).status()).toBe(201);
+  await page.goto('/#/knowledge');
+  const modal=page.locator('dialog[open]');
+  const newNote=page.locator('[data-action=kNewNote]');
+  await expect(newNote).toBeEnabled();
+  await newNote.click();
+  await page.locator('#auth-login-password').fill(ownerSecret);
+  await page.locator('[data-auth-submit]').click();
+  await newNote.click();
+  await modal.locator('#field-title').fill('Atlas native');
+  await modal.locator('#field-body').fill('## Archipelago');
+  await modal.locator('.primary').click();
+  const reader=page.locator('.k-note-body');
+  await expect(reader).toContainText('Archipelago');
+  await page.locator('.k-note-entry').click();
+  await expect(modal).toContainText('Archipelago');
+  await modal.locator('[data-action=kNoteEdit]').click();
+  await modal.locator('#field-body').fill('## Meridian');
+  let replay=0;
+  await page.route('**/knowledge/notes/*/draft',async route=>{
+    const saved=await route.fetch();
+    replay=(await route.fetch()).status();
+    await route.fulfill({response:saved});
+  },{times:1});
+  await modal.locator('.primary').click();
+  await expect(reader).toContainText('Meridian');
+  expect(replay).toBe(409);
+  await page.locator('#library-query').fill('Archipelago');
+  await expect(page.locator('#k-results .empty')).toBeVisible();
+  await page.locator('#library-query').fill('Meridian');
+  await expect(reader).toContainText('Meridian');
+  await page.locator('.k-note-entry').click();
+  await modal.locator('[data-action=kNoteHistory]').click();
+  await modal.locator('summary').last().click();
+  await modal.locator('[data-action=kRestoreNote]').click();
+  await modal.locator('.primary').click();
+  await expect(reader).toContainText('v3');
+  await expect(reader).toContainText('Archipelago');
+  await page.locator('#k-scope').selectOption(projectId!);
+  await expect(page.locator('#k-results .empty')).toBeVisible();
+  await newNote.click();
+  await modal.locator('#field-title').fill('Private atlas');
+  await modal.locator('#field-body').fill('## Equatorial');
+  await modal.locator('.primary').click();
+  await expect(reader).toContainText('Equatorial');
+  const library='/api/v1/knowledge/notes';
+  const noteId=(await (await page.request.get(library+'?project_id='+projectId)).json())[0].id;
+  expect((await page.request.get(library+'/'+noteId+'/versions')).status()).toBe(404);
+  expect((await page.request.get(library+'/'+noteId+'/versions?project_id='+legacy)).status()).toBe(404);
+  const wikiBase='/api/v1/projects/'+projectId+'/wiki';
+  expect((await page.request.get(wikiBase+'/'+noteId+'/versions')).status()).toBe(404);
+  expect(await (await page.request.get(wikiBase+'/search?q=Equatorial')).json()).toEqual([]);
+  expect(await (await page.request.get(wikiBase)).json()).toHaveLength(1);
+  expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
+  if(process.env.CREWBIT_COMPARE_KNOWLEDGE==='1'){
+    test.setTimeout(300000);
+    await page.locator('#k-scope').selectOption('');
+    await expect(page.locator('.k-note-body')).toContainText('Archipelago');
+    await (await import('./compare-shell')).compareShell(page,true,'knowledge');
   }
 });

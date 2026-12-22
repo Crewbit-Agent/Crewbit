@@ -1,4 +1,5 @@
 <script lang="ts">
+  export let outputId = "md-output";
   import Icon from './Icon.svelte';
   export let source:string;
   export let en:boolean;
@@ -24,7 +25,7 @@
     {#if i%2 === 0}{part}{:else if part.startsWith('**')}<strong>{part.slice(2,-2)}</strong>{:else}<code>{part.slice(1,-1)}</code>{/if}
   {/each}
 {/snippet}
-<div class="markdown" id="md-output">
+<div class="markdown" id={outputId}>
   {#each parse(source) as row,i (i)}
     {#if row.kind === 'code'}<pre>{row.text}</pre>
     {:else if row.kind === 'heading'}<h3>{@render inline(row.text)}</h3>
