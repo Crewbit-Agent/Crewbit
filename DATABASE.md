@@ -172,3 +172,8 @@ use a forward correction or restore a consistent pre-upgrade backup.
 changes atomically. No historical backfill, payload, checkpoint, error or
 worker text is copied. Log retention is not yet automated; account for growth
 when sizing backups. Use a forward migration for corrections.
+
+0015 stores read and archive flags by execution log sequence; missing flags
+mean unread and unarchived. Purging a source log also removes its flags.
+The ui.appearance settings key contains only theme and locale; revision
+checks and writes occur in one statement.

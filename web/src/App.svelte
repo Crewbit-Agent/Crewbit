@@ -44,6 +44,21 @@
     view = 'login';
     error = locale === 'en' ? 'Sign in again and review the draft before submitting.' : 'Login kembali dan tinjau draf sebelum mengirim.';
   }
+  import SystemPage from './SystemPage.svelte';
+  import {getAppearance,type Appearance} from './lib/api/auth';
+  function applyAppearance(value:Appearance) {
+    theme=value.theme;
+    locale=value.locale;
+    applyPreferences();
+  }
+  async function restoreAppearance(){
+    try {
+      const value=await getAppearance();
+      if(value) applyAppearance(value);
+    } catch {
+      notice=locale==='en'?'Could not load appearance':'Tampilan gagal dimuat';
+    }
+  }
   import Telemetry from './Telemetry.svelte';
   import Usage from './Usage.svelte';
   import Monitoring from './Monitoring.svelte';
@@ -190,6 +205,7 @@
       if (status.authenticated) {
         projects = await listProjects();
         agentRegistry = await listAgentAdapters();
+        await restoreAppearance();
         enterWorkspace();
       } else view = status.initialized ? 'login' : 'setup';
     } catch (errorValue) {
@@ -209,6 +225,7 @@
       password = '';
       projects = await listProjects();
       agentRegistry = await listAgentAdapters();
+      await restoreAppearance();
       enterWorkspace();
       notice = kind === 'setup' ? 'Setup selesai. Selamat datang di Crewbit.' : 'Login berhasil.';
     } catch (errorValue) {
@@ -321,7 +338,7 @@
       cancel={() => { draft = undefined; error = ''; }} />
   {/if}
   <main id="work" class="frame" tabindex="-1">
-    {#if activeRoute !== 'Overview' && activeRoute !== 'Projects' && activeRoute !== 'Kanban' && activeRoute !== 'PRD Studio' && activeRoute !== 'Roadmap' && activeRoute !== 'Prototype Studio' && activeRoute !== 'Wiki Codebase' && activeRoute !== 'Repository' && activeRoute !== 'Pull Requests' && activeRoute !== 'Issues' && activeRoute !== 'Branches' && activeRoute !== 'CI/CD' && activeRoute !== 'Releases' && activeRoute !== 'Knowledge Base' && activeRoute !== 'Project History' && activeRoute !== 'Template Library' && !['Agents','Skills','Workflows','Agent Health','Recovery Center','Token & Cost Usage','Execution Logs','Resource Monitor'].includes(activeRoute)}
+    {#if activeRoute !== 'Overview' && activeRoute !== 'Projects' && activeRoute !== 'Kanban' && activeRoute !== 'PRD Studio' && activeRoute !== 'Roadmap' && activeRoute !== 'Prototype Studio' && activeRoute !== 'Wiki Codebase' && activeRoute !== 'Repository' && activeRoute !== 'Pull Requests' && activeRoute !== 'Issues' && activeRoute !== 'Branches' && activeRoute !== 'CI/CD' && activeRoute !== 'Releases' && activeRoute !== 'Knowledge Base' && activeRoute !== 'Project History' && activeRoute !== 'Template Library' && !['Agents','Skills','Workflows','Agent Health','Recovery Center','Token & Cost Usage','Execution Logs','Resource Monitor','Integrations','Notifications','Settings'].includes(activeRoute)}
       <div class="page-heading od-row between wrap g16">
         <h1 tabindex="-1">{label(activeRoute)}</h1>
         <div class="od-cluster g12">
@@ -409,6 +426,8 @@
       {:else}
         <button class="btn primary" on:click={()=>navigate('projects')}>{locale==='en'?'Select a project':'Pilih proyek'}</button>
       {/if}
+    {:else if activeRoute==='Integrations'||activeRoute==='Notifications'||activeRoute==='Settings'}
+      {#key activeRoute}<SystemPage route={routeFor(activeRoute)} {locale} {theme} {projects} registry={agentRegistry} {applyAppearance} reauth={()=>{clearProject();projects=[];view='login';}}/>{/key}
     {:else if activeRoute==='Execution Logs'||activeRoute==='Resource Monitor'}
       {#key [activeRoute,selectedProject?.id].join(':')}<Telemetry logs={activeRoute==='Execution Logs'} {locale} {projects} initial={selectedProject?.id}/>{/key}
     {:else if activeRoute==='Token & Cost Usage'}

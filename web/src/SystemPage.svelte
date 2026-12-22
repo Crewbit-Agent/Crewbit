@@ -1,0 +1,176 @@
+<script lang="ts">
+  import {onMount} from 'svelte';
+  import Icon from './Icon.svelte';
+  import {AuthApiError,hasSessionToken,changeNotice,getAppearance,getInbox,saveAppearance,
+    type AgentRegistry,type Appearance,type Notice,type NoticeChange,type Project} from './lib/api/auth';
+  export let route:string;
+  export let reauth:()=>void;
+  export let registry:AgentRegistry|undefined;
+  export let projects:Project[];
+  export let theme:Appearance['theme'];
+  export let locale:Appearance['locale'];
+  export let applyAppearance:(value:Appearance)=>void;
+  const inbox=route==='notifications', integrations=route==='integrations';
+  let tab=inbox?'inbox':integrations?'all':'general';
+  let query='', project='', severity='', selected='', error='', busy=false, ready=false;
+  let notices:Notice[]=[];
+  let saved:Appearance={theme,locale,revision:0};
+  let draft={...saved};
+  let mounted=false;
+  $: en=locale==='en';
+  $: title=inbox?(en?'Notifications':'Notifikasi'):integrations?(en?'Integrations':'Integrasi'):(en?'System settings':'Pengaturan sistem');
+  $: description=inbox?(en?'Latest 200 failed or paused job events across projects.':'200 peristiwa pekerjaan gagal atau dijeda terbaru di semua proyek.'):
+    integrations?(en?'Adapter registry. Connection setup unavailable.':'Registry adapter. Pengaturan koneksi belum tersedia.'):
+    (en?'Saved appearance applies when entering the workspace.':'Tampilan tersimpan diterapkan saat memasuki ruang kerja.');
+  $: tabs=inbox?[['inbox',en?'Inbox':'Kotak masuk','inbox'],['unread',en?'Unread':'Belum dibaca','circle-dot'],['archived',en?'Archived':'Arsip','archive']]:
+    integrations?[['all',en?'Catalog':'Katalog','layout-grid'],['active',en?'Configured':'Terkonfigurasi','link'],['available',en?'Available':'Tersedia','plus']]:
+    [['general',en?'General':'Umum','settings'],['appearance',en?'Appearance':'Tampilan','sun'],['execution',en?'Agent & Execution':'Agen & Eksekusi','bot'],
+    ['development',en?'Development':'Pengembangan','git-branch'],['knowledge',en?'Knowledge & Memory':'Pengetahuan & Memori','book-open'],
+    ['security',en?'Security & Access':'Keamanan & Akses','shield-check'],['storage',en?'Data & Storage':'Data & Penyimpanan','database'],['about',en?'About & System':'Tentang & Sistem','info']];
+  $: current=tabs.find(t=>t[0]===tab);
+  $: unread=notices.filter(n=>!n.is_read&&!n.archived).length;
+  $: q=query.trim().toLowerCase();
+  $: visible=notices.filter(n=>n.archived===(tab==='archived')&&(tab!=='unread'||!n.is_read)&&
+    (!project||project===n.project_id)&&(!severity||severity===n.status)&&
+    [n.job_id,n.status,projectName(n.project_id,projects)].join(' ').toLowerCase().includes(q));
+  $: adapters=(registry?.supported??[]).filter(a=>(tab==='all'||(tab==='active')===configured(a.kind,registry))&&
+    [a.kind,a.transport].join(' ').toLowerCase().includes(q));
+  $: dirty=draft.theme!==saved.theme||draft.locale!==saved.locale||saved.revision===0;
+  const configured=(kind:string,r:AgentRegistry|undefined)=>!!r?.configured.some(a=>a.kind===kind);
+  function projectName(id:string,list:Project[]){return list.find(p=>p.id===id)?.name??id;}
+  async function run(operation:()=>Promise<void>){
+    if(busy)return;
+    busy=true;error='';
+    try{await operation();}
+    catch(e){
+      error=e instanceof AuthApiError&&(e.status===403||e.status===401)?(en?'Sign in again to save.':'Masuk kembali untuk menyimpan.'):
+        e instanceof AuthApiError&&e.status===409?(en?'Settings changed. Reload before saving.':'Pengaturan berubah. Muat ulang sebelum menyimpan.'):
+        (en?'Request failed. Reload to check the current state.':'Permintaan gagal. Muat ulang untuk memeriksa status.');
+    }finally{busy=false;}
+  }
+  onMount(()=>{
+    mounted=true;
+    void run(async()=>{
+      if(inbox)notices=await getInbox();
+      else if(!integrations){saved=await getAppearance()??saved;draft={...saved};}
+      ready=true;
+    });
+    return ()=>{mounted=false;};
+  });
+  function change(n:Notice,action:NoticeChange['action']){
+    if(!hasSessionToken()){reauth();return;}
+    void run(async()=>{
+      await changeNotice({sequence:n.sequence,action});
+      notices=await getInbox();
+    });
+  }
+  function save(){
+    if(!hasSessionToken()){reauth();return;}
+    void run(async()=>{
+      saved=await saveAppearance(draft);
+      draft={...saved};
+      if(mounted)applyAppearance(saved);
+    });
+  }
+</script>
+<div class="sys-page">
+  <div class="sys-heading">
+    <p class="sys-eyebrow"><Icon name="settings" size={15}/> {en?'Workspace':'Ruang kerja'} <span aria-hidden="true">/</span> {title}</p>
+    <div class="page-heading od-row between wrap g16"><h1 tabindex="-1">{title}</h1><div class="od-cluster g12">
+      {#if integrations}<button class="btn primary" data-action="igCatalog" disabled><Icon name="plus"/><span>{en?'Add integration':'Tambah integrasi'}</span></button>
+      {:else if inbox}<button class="btn secondary" data-action="nfPrefs" disabled><Icon name="sliders-horizontal"/><span>{en?'Preferences unavailable':'Preferensi belum tersedia'}</span></button>{/if}
+    </div></div>
+    <p class="sys-deck">{description}</p>
+  </div>
+  <nav class="context-tabs" aria-label={title}>
+    {#each tabs as [id,label,glyph] (id)}
+      <button type="button" data-action={inbox?'nfView':integrations?'igView':'stTab'} data-value={id} aria-current={tab===id?'page':undefined} on:click={()=>{tab=id??'';selected='';}}>
+        <Icon name={glyph??'settings'} size={17}/><span>{label}</span>{#if id==='unread'&&unread}<span class="count">{unread}</span>{/if}
+      </button>
+    {/each}
+  </nav>
+  {#if error}<p role="alert">{error}</p>{/if}
+  {#if !ready&&busy}<p role="status">{en?'Loading…':'Memuat…'}</p>{/if}
+  {#if integrations||inbox}
+    <div class="sys-toolbar">
+      <label class="search"><Icon name="search" size={17}/><span class="sr">{en?'Search':'Cari'}</span><input id={inbox?'nf-search':'ig-search'} type="search" placeholder={en?'Search':'Cari'} bind:value={query}/></label>
+      {#if inbox}
+        <label class="od-field g4"><span>{en?'Severity':'Keparahan'}</span><select id="nf-severity" bind:value={severity}><option value="">{en?'All':'Semua'}</option><option value="failed">{en?'Failed':'Gagal'}</option><option value="paused">{en?'Paused':'Dijeda'}</option></select></label>
+        <label class="od-field g4"><span>{en?'Project':'Proyek'}</span><select id="nf-project" bind:value={project}><option value="">{en?'All projects':'Semua proyek'}</option>{#each projects as p (p.id)}<option value={p.id}>{p.name}</option>{/each}</select></label>
+      {/if}
+    </div>
+  {/if}
+  {#if integrations}
+    <section id="ig-results" class="od-stack g24" aria-label={title}>
+      {#if !registry}<p role="alert">{en?'Registry unavailable':'Registry tidak tersedia'}</p>
+      {:else}
+        <section class="od-stack g12" aria-labelledby="ig-group-agents">
+          <div class="sys-group-head"><h2 id="ig-group-agents">{en?'Agent adapters':'Adapter agen'}</h2><span class="count">{adapters.length}</span></div>
+          <div class="sys-grid">
+            {#each adapters as a (a.kind)}
+              {@const connection=registry.configured.find(c=>c.kind===a.kind)}
+              <article class="panel sys-card">
+                <div class="od-cluster between"><span class="tile-icon sys-card-glyph neutral"><Icon name="bot" size={22}/></span><span class="pill neutral">{connection?.health??(en?'Not configured':'Belum dikonfigurasi')}</span></div>
+                <h3>{a.kind==='open_code'?'OpenCode':a.kind.charAt(0).toUpperCase()+a.kind.slice(1)}</h3>
+                <p>{(connection??a).transport.toUpperCase()}</p>
+                {#if selected===a.kind}<p>{(connection??a).capabilities.join(' · ')}</p>{/if}
+                <footer><small>{connection?.version??'—'}</small><button class="btn secondary compact" data-action="igInspect" data-value={a.kind} aria-expanded={selected===a.kind} on:click={()=>selected=selected===a.kind?'':a.kind}><Icon name="arrow-right"/><span>{en?'Inspect':'Periksa'}</span></button></footer>
+              </article>
+            {:else}<p>{en?'No matching adapters':'Tidak ada adapter yang cocok'}</p>{/each}
+          </div>
+        </section>
+      {/if}
+    </section>
+  {:else if inbox}
+    <div class="od-stack g12" id="nf-results">
+      {#if visible.length}
+        <div class="panel sys-inbox"><section aria-labelledby="nf-group-jobs">
+          <h3 aria-level="2" id="nf-group-jobs">{en?'Execution':'Eksekusi'} <span class="count">{visible.length}</span></h3>
+          <ul class="sys-inbox">
+            {#each visible as n (n.sequence)}
+              {@const failed=n.status==='failed'}
+              {@const readLabel=n.is_read?(en?'Mark unread':'Tandai belum dibaca'):(en?'Mark read':'Tandai dibaca')}
+              {@const fileLabel=n.archived?(en?'Restore':'Pulihkan'):(en?'Archive':'Arsipkan')}
+              <li class="sys-item" data-severity={failed?'warning':'info'} data-read={String(n.is_read)}>
+                <span class="tile-icon neutral"><Icon name={failed?'circle-alert':'info'}/></span>
+                <div class="od-stack g4">
+                  <div class="od-cluster g8"><span class="pill neutral">{failed?(en?'Failed':'Gagal'):(en?'Paused':'Dijeda')}</span><small>{en?'Job':'Pekerjaan'}</small>{#if !n.is_read}<span class="pill neutral">{en?'Unread':'Belum dibaca'}</span>{/if}</div>
+                  <button type="button" class="event-title" data-action="nfOpen" aria-expanded={selected===n.sequence} on:click={()=>selected=selected===n.sequence?'':n.sequence}>{n.job_id}</button>
+                  <small>{projectName(n.project_id,projects)} · {new Date(n.occurred_at).toLocaleString(locale)}</small>
+                  {#if selected===n.sequence}<small>{en?'Execution log':'Log eksekusi'} #{n.sequence} · {en?'Historical event, not current status':'Peristiwa historis, bukan status terkini'}</small>{/if}
+                </div>
+                <aside>
+                  <button class="ib" title={readLabel} aria-label={readLabel} data-action="nfRead" disabled={busy} on:click={()=>change(n,n.is_read?'unread':'read')}><Icon name={n.is_read?'mail':'check'}/></button>
+                  <button class="ib" title={fileLabel} aria-label={fileLabel} data-action="nfFile" disabled={busy} on:click={()=>change(n,n.archived?'restore':'archive')}><Icon name={n.archived?'archive-restore':'archive'}/></button>
+                </aside>
+              </li>
+            {/each}
+          </ul>
+        </section></div>
+      {:else if ready}<div class="empty"><h3 aria-level="2">{en?'No matching notifications':'Tidak ada notifikasi yang cocok'}</h3></div>{/if}
+    </div>
+  {:else}
+    <section class="sys-setting-card od-stack g16" aria-label={current?.[1]}>
+      <section class="panel box sys-section od-stack g16">
+        <div class="od-cluster between"><h2 class="od-row g8"><Icon name={current?.[2]??'settings'}/><span>{current?.[1]}</span></h2></div>
+        {#if tab==='appearance'||tab==='general'}
+          <p class="muted">{en?'Language and theme are saved together.':'Bahasa dan tema disimpan bersama.'}</p>
+          {#if tab==='general'}
+            <div class="sys-fields"><label class="od-field g4"><span>{en?'Language':'Bahasa'}</span><select bind:value={draft.locale} disabled={busy||!ready}><option value="en">English</option><option value="id">Bahasa Indonesia</option></select></label></div>
+          {/if}
+          <div id="st-preview"><div class="sys-fields" role="group" aria-label={en?'Theme':'Tema'}>
+            {#each ['light','dark'] as mode (mode)}
+              {#if tab==='appearance'}<button type="button" class={'sys-swatch '+mode} class:current={draft.theme===mode} data-action="stTheme" data-value={mode} disabled={busy||!ready} aria-pressed={draft.theme===mode} on:click={()=>draft.theme=mode==='light'?'light':'dark'}><strong>{mode==='light'?(en?'Light':'Terang'):(en?'Dark':'Gelap')}</strong><i aria-hidden="true"></i></button>
+              {:else}<div class={'sys-swatch '+mode} class:current={draft.theme===mode}><strong>{mode==='light'?(en?'Light':'Terang'):(en?'Dark':'Gelap')}</strong><i aria-hidden="true"></i></div>{/if}
+            {/each}
+          </div></div>
+          <div class="sys-savebar"><p id="st-draft-status" class="small" role="status">{!ready?'—':dirty?(en?'Not saved':'Belum tersimpan'):(en?'Saved':'Tersimpan')}</p>
+            <div class="od-cluster g8"><button class="btn quiet" data-action="stCancel" disabled={!dirty||busy||!ready} on:click={()=>draft={...saved}}>{en?'Cancel':'Batal'}</button>
+            <button class="btn primary" data-action="stSave" disabled={!dirty||busy||!ready} on:click={save}><Icon name="save"/><span>{en?'Save':'Simpan'}</span></button></div>
+          </div>
+        {:else if tab==='execution'||tab==='about'}<p>{registry?.manual_mode?(en?'Manual mode':'Mode manual'):'Crewbit'} · {registry?.configured.length??'—'} {en?'configured adapters':'adapter terkonfigurasi'}</p>
+        {:else}<p class="muted">{en?'These settings are not available yet.':'Pengaturan ini belum tersedia.'}</p>{/if}
+      </section>
+    </section>
+  {/if}
+</div>
