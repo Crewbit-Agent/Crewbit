@@ -10,6 +10,13 @@
   let live=false, loading=false, failed=false, generation=0, page=1;
   let events:ExecutionLog[]=[];
   let sample:ResourceSnapshot|undefined;
+  let samples:ResourceSnapshot[]=[];
+  $: queueTitle=en?'Queue history':'Riwayat antrean';
+  $: memory=en?'Memory':'Memori';
+  $: maximum=Math.max(6,...samples.map(row=>row.queued));
+  $: step=606/Math.max(1,samples.length);
+  $: barWidth=Math.max(3,Math.min(18,step*.58));
+  const y=(value:number,max:number)=>14+(1-value/max)*154;
   const severity=(row:ExecutionLog)=>row.status==='failed'?'error':row.status==='paused'?'warn':'info';
   const per=20;
   $: en=locale==='en';
@@ -36,7 +43,10 @@
         if(ticket===generation){events=rows;if(!rows.some(r=>r.sequence===expanded))expanded="";}
       }else{
         const result=await resourceSnapshot();
-        if(ticket===generation)sample=result;
+        if(ticket===generation){
+          sample=result;
+          samples=[...samples.slice(-47),result];
+        }
       }
     }catch{
       if(ticket===generation){failed=true;events=[];sample=undefined;live=false;}
@@ -132,6 +142,58 @@
           <div class="mon-kpi panel"><span class="tile-icon neutral"><Icon name="box" size={19}/></span><div><small>SQLite</small><b class="num">{sample.database_bytes.toLocaleString(locale)} B</b><span>{en?'Logical size':'Ukuran logis'}</span></div></div>
           <div class="mon-kpi panel"><span class="tile-icon neutral"><Icon name="list" size={19}/></span><div><small>{states.queued}</small><b class="num">{sample.queued}</b><span>{states.running} {sample.running} · {states.paused} {sample.paused}</span><small>{en?'Stored job states':'Status pekerjaan tersimpan'}</small></div></div>
         </div>
+        <div class="rs-main-grid">
+          <section class="panel mon-pad rs-chart-panel">
+            <div class="od-row between g8 wrap">
+              <div><h2>{en?'Resource history':'Riwayat resource'}</h2><small>{unavailable}</small></div>
+              <div class="us-legend"><span><i class="us-swatch input"></i>CPU</span><span><i class="us-swatch cached"></i>{memory}</span></div>
+            </div>
+            <div class="rs-stale">
+              <svg class="us-chart rs-chart" viewBox="0 0 660 196" role="img" aria-label={`CPU & ${memory}: ${unavailable}`}>
+                <title>CPU &amp; {memory}: {unavailable}</title>
+                {#each [0,25,50,75,100] as value (value)}
+                  <line x1="40" x2="646" y1={y(value,100)} y2={y(value,100)} class="us-grid-line"/>
+                  <text x="33" y={y(value,100)+4} text-anchor="end" class="us-axis">{value}%</text>
+                {/each}
+              </svg>
+            </div>
+          </section>
+          <section class="panel mon-pad rs-chart-panel">
+            <div class="od-row between g8 wrap">
+              <div><h2>{queueTitle}</h2><small>{en?'Samples since opening this page':'Sampel sejak halaman dibuka'} · {samples.length}/48</small></div>
+            </div>
+            <div>
+              <svg class="us-chart rs-chart" viewBox="0 0 660 196" role="img" aria-label={queueTitle}>
+                <title>{queueTitle}</title>
+                {#each [0,Math.round(maximum/2),maximum] as value (value)}
+                  <line x1="40" x2="646" y1={y(value,maximum)} y2={y(value,maximum)} class="us-grid-line"/>
+                  <text x="33" y={y(value,maximum)+4} text-anchor="end" class="us-axis">{value}</text>
+                {/each}
+                {#each samples as row,i (row)}
+                  {#if row.queued>0}
+                    <rect x={40+step*i+(step-barWidth)/2} y={y(row.queued,maximum)} width={barWidth} height={168-y(row.queued,maximum)} rx="2" class="rs-qbar">
+                      <title>{new Date(row.sampled_at).toLocaleString(locale)} · {row.queued}</title>
+                    </rect>
+                  {/if}
+                {/each}
+              </svg>
+            </div>
+          </section>
+        </div>
+        <details class="us-table-details">
+          <summary><Icon name="rows-3" size={15}/> {en?'View latest resource samples':'Lihat sampel resource terbaru'}</summary>
+          <!-- svelte-ignore a11y_no_noninteractive_tabindex (keyboard scrolling of the sample table) -->
+          <div class="mon-table-wrap" role="region" aria-label={queueTitle} tabindex="0">
+            <table class="mon-table">
+              <thead><tr><th>{en?'Sample':'Sampel'}</th><th>CPU</th><th>{memory}</th><th>{queueTitle}</th><th>{en?'Network':'Jaringan'}</th></tr></thead>
+              <tbody>
+                {#each samples.slice(-10) as row (row)}
+                  <tr><td>{new Date(row.sampled_at).toLocaleString(locale)}</td><td class="num">—</td><td class="num">—</td><td class="num">{row.queued}</td><td class="num">—</td></tr>
+                {/each}
+              </tbody>
+            </table>
+          </div>
+        </details>
       {:else if loading}<p role="status">{en?'Loading…':'Memuat…'}</p>{/if}
     </div>
   {/if}

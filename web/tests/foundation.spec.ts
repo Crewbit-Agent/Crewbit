@@ -1009,6 +1009,18 @@ with db:
   await expect(page.locator('.lg-main').first()).toContainText('fixture-184');
   await page.goto('/#/resources');
   await expect(page.locator('.rs-kpis .num').last()).toHaveText(String(before.queued+205));
+  await expect(page.locator('.rs-chart-panel svg')).toHaveCount(2);
+  await expect(page.locator('.rs-qbar title')).toContainText(String(before.queued+205));
+  await page.locator('#rs-body summary').click();
+  await page.keyboard.press("Tab");
+  await expect(page.locator("#rs-body .mon-table-wrap")).toBeFocused();
+  const sampleRows=page.locator('#rs-body tbody tr');
+  await expect(sampleRows).toHaveCount(1);
+  await page.locator('[data-action="rsConnect"]').click();
+  await expect(sampleRows).toHaveCount(2);
+  await page.locator('[data-action="rsConnect"]').click();
+  await expect(sampleRows.last().locator('td').nth(3)).toHaveText(String(before.queued+205));
+  await expect(page.locator('.rs-qbar')).toHaveCount(2);
   expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
 });
 
