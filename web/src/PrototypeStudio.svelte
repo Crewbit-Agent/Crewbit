@@ -14,6 +14,34 @@
   $: panels=[['pages','files',en?'Pages':'Halaman'],['layers','layers',en?'Layers':'Lapisan'],['components','component',en?'Components':'Komponen'],['assets','box',en?'Assets':'Aset']] as const;
   $: document.body.classList.toggle('studio-focus',focus);
   let width=0,zoom=0,side=true,inspect=true;
+  let pan=false,spacePan=false;
+  let drag:{id:number;x:number;y:number}|undefined;
+  let viewport:HTMLDivElement;
+  function stopPan(){
+    spacePan=false;
+    drag=undefined;
+  }
+  function canvasKey(event:KeyboardEvent){
+    if(!draft||tab!=='preview'||dialog?.open||event.defaultPrevented)return;
+    if(event.key==='Escape'){
+      pan=false;
+      stopPan();
+    }else if(event.code==='Space' && (event.target===viewport||event.target===document.body)){
+      event.preventDefault();
+      spacePan=true;
+    }
+  }
+  function startPan(event:PointerEvent){
+    if(!(pan||spacePan)||event.button!==0||!event.isPrimary||drag)return;
+    event.preventDefault();
+    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+    drag={id:event.pointerId,x:event.clientX+viewport.scrollLeft,y:event.clientY+viewport.scrollTop};
+  }
+  function movePan(event:PointerEvent){
+    if(drag?.id!==event.pointerId)return;
+    viewport.scrollLeft=drag.x-event.clientX;
+    viewport.scrollTop=drag.y-event.clientY;
+  }
   let contentHeight=0,leftWidth=236,rightWidth=284;
   $: height=Math.max(640,contentHeight);
   type Pane='left'|'right';
@@ -46,6 +74,7 @@
   let busy=true,alive=true,error='',tab='preview',title='',slug='',text='';
   let kind:Layer['type']='heading';
   let dialog:HTMLDialogElement;
+  $: if(tab!=='preview'||!draft){pan=false;stopPan();}
   $: en=locale==='en';
   $: name=en?'Prototype Studio':'Studio Prototipe';
   $: add=en?'New page':'Halaman baru';
@@ -89,7 +118,7 @@
   }
   async function load(id:string){
     const [next,history]=await Promise.all([getPrototypeDraft(project.id,id),listPrototypeVersions(project.id,id)]);
-    layers=parse(next.tree);draft=next;versions=history;undo=[];redo=[];tab='preview';
+    pan=false;stopPan();layers=parse(next.tree);draft=next;versions=history;undo=[];redo=[];tab='preview';
   }
   function create(){
     if(!writable())return;
@@ -124,11 +153,12 @@
   }
   function newPage(){if(writable())dialog.showModal();}
 </script>
+<svelte:window on:keydown={canvasKey} on:keyup={event=>{if(event.code==='Space')spacePan=false;}} on:blur={stopPan}/>
 <nav class="sys-breadcrumb od-cluster" aria-label={en?'Breadcrumb':'Jejak navigasi'}>
   <button class="btn text-link" on:click={()=>navigate('projects')}><span>{en?'Projects':'Proyek'}</span></button><Icon name="chevron-right" size={13}/><span>{project.name}</span><Icon name="chevron-right" size={13}/><span aria-current="page">{name}</span>
 </nav>
 <div class="od-row between wrap studio-head g16">
-  <div class="od-cluster g12"><h1 tabindex="-1">{name}</h1>{#if draft}<button class="version-chip" type="button" data-action="versionsMenu" on:click={()=>tab='versions'}>r{draft.revision}<Icon name="chevron-down" size={14}/></button><span class="pill planned"><Icon name="pencil" size={14}/>{en?'Draft':'Draf'}</span>{/if}</div>
+  <div class="od-cluster g12"><h1 tabindex="-1">{name}</h1>{#if draft}<button class="version-chip" type="button" data-action="versionsMenu" aria-label={'v'+draft.revision+(en?' · Draft revision history':' · Riwayat revisi draf')} on:click={()=>tab='versions'}>v{draft.revision}<Icon name="chevron-down" size={14}/></button><span class="pill planned"><Icon name="pencil" size={14}/>{en?'Draft':'Draf'}</span>{/if}</div>
   {#if draft}<div class="od-cluster g8"><button class="btn secondary" on:click={download}>{en?'Export JSON':'Ekspor JSON'}</button><button class="btn primary" data-action="saveVersion" disabled={busy||!approved} on:click={snapshot}>{en?'Save version':'Simpan versi'}</button></div>{/if}
 </div>
 {#if error && !dialog?.open}<p role="alert">{error}</p>{/if}
@@ -149,7 +179,7 @@
         <div class="ed-tool-group">
           <button class="ib ed-ib" class:active={side} data-action="edToggleLeft" aria-pressed={side} aria-label={en?'Pages and layers':'Halaman dan lapisan'} on:click={()=>side=!side}><Icon name="panel-left"/></button>
           <label class="studio-select ed-page-pick"><span class="sr">{en?'Page':'Halaman'}</span><select id="ed-page" disabled={busy} value={draft.page.id} on:change={e=>run(()=>load(e.currentTarget.value))}>{#each pages as p (p.id)}<option value={p.id}>{p.title}</option>{/each}</select></label>
-          <div class="segments icons-only" role="group" aria-label="Viewport">{#each devices as d (d[0])}<button data-action="edDevice" data-value={d[0]} aria-label={d[0]} aria-pressed={device===d} on:click={()=>{device=d;zoom=0;}}><Icon name={d[1]}/></button>{/each}</div>
+          <div class="segments icons-only" role="group" aria-label="Viewport">{#each devices as d (d[0])}<button data-action="edDevice" data-value={d[0]} aria-label={d[0]} aria-pressed={device===d} on:click={()=>{device=d;zoom=0;pan=false;stopPan();}}><Icon name={d[1]}/></button>{/each}</div>
         </div>
         <div class="ed-tool-group">
           <button class="ib ed-ib ed-undo" aria-label={en?'Undo':'Urungkan'} disabled={!approved||busy||!undo.length} on:click={()=>change(undo.at(-1)!,'undo')}><Icon name="undo-2"/></button>
@@ -159,9 +189,11 @@
         <div class="ed-tool-group ed-tool-right">
           <label class="ed-zoom-pick"><span class="sr">Zoom</span><select id="ed-zoom" bind:value={zoom}><option value={0}>{en?'Fit to screen':'Sesuaikan layar'}</option>{#each [0.5,0.75,1,1.25,1.5] as n (n)}<option value={n}>{n*100}%</option>{/each}</select></label>
           <span class="ed-zoom-label" id="ed-zoom-label">{Math.round(scale*100)}%</span>
-          {#each ['minus','plus','expand','target'] as icon,i (icon)}
-            <button class="ib ed-ib" aria-label={icon} disabled={i===3} on:click={()=>zoom=i===2?0:Math.min(2,Math.max(.2,Math.round((scale+(i ? .1 : -.1))*100)/100))}><Icon name={icon}/></button>
+          {#each ['minus','plus','expand'] as icon,i (icon)}
+            <button class="ib ed-ib" data-action={['edZoomOut','edZoomIn','edFit'][i]} aria-label={(en?['Zoom out','Zoom in','Fit to screen']:['Perkecil','Perbesar','Sesuaikan layar'])[i]} on:click={()=>zoom=i===2?0:Math.min(2,Math.max(.2,Math.round((scale+(i ? .1 : -.1))*100)/100))}><Icon name={icon}/></button>
           {/each}
+          <button class="ib ed-ib" data-action="edPan" class:active={pan} aria-pressed={pan}
+            aria-label={en?'Pan tool':'Alat geser kanvas'} on:click={()=>{pan=!pan;stopPan();}}><Icon name="target"/></button>
           <button class="btn secondary compact" disabled><Icon name="pin"/><span>{en?'Comment':'Komentar'}</span></button>
           <button class="ib ed-ib" aria-label="JSON" on:click={download}><Icon name="download"/></button>
           <button class="ib ed-ib" aria-label={en?'Focus':'Fokus'} on:click={()=>focus=!focus}><Icon name="maximize-2"/></button>
@@ -195,10 +227,12 @@
         <section class="ed-canvas-pane panel" aria-label={name}>
           <div class="ed-canvas-label"><small class="od-row g4"><Icon name="shield-check" size={14}/>{en?'Isolated · Network disabled':'Terisolasi · Jaringan nonaktif'}</small><span class="ed-canvas-meta"><strong>{draft.page.title}</strong> · {device[0]} · <code>{device[2]} px</code></span></div>
           <!-- svelte-ignore a11y_no_noninteractive_tabindex (keyboard scrolling) -->
-          <div class="ed-viewport" id="ed-viewport" role="region" tabindex="0" aria-label="Viewport" bind:clientWidth={width}>
+          <div class="ed-viewport" id="ed-viewport" role="region" tabindex="0" aria-label="Viewport" bind:this={viewport} bind:clientWidth={width}>
             <div class="ed-artboard" id="ed-artboard" data-width={device[2]} style:width={Math.round(device[2]*scale)+'px'} style:height={Math.round(height*scale)+'px'}>
               <div class="ed-stage" id="ed-stage" style:width={device[2]+'px'} style:height={height+'px'} style:transform={'scale('+scale+')'}><div class="ed-frame" id="ed-frame" style:height={height+'px'} inert><div bind:offsetHeight={contentHeight}>{#each layers as layer (layer.id)}{#if layer.type==='heading'}<h2>{layer.text}</h2>{:else if layer.type==='button'}<button disabled>{layer.text}</button>{:else}<p>{layer.text}</p>{/if}{/each}</div></div></div>
-              <div class="ed-overlay" id="ed-overlay"><div class="ed-hit" id="ed-hit"></div><div id="ed-boxes"></div><div id="ed-pins"></div></div>
+              <div class="ed-overlay" id="ed-overlay"><div class="ed-hit" id="ed-hit" role="presentation"
+                on:pointerdown={startPan} on:pointermove={movePan}
+                on:lostpointercapture={event=>{if(drag?.id===event.pointerId)drag=undefined;}}></div><div id="ed-boxes"></div><div id="ed-pins"></div></div>
             </div>
           </div>
           <div class="ed-canvas-foot"><span><Icon name="target" size={14}/>{draft.page.title}</span><small>{device[0]}</small></div>

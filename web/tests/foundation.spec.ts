@@ -399,7 +399,33 @@ test('owner setup, session persistence and sign-in on mobile', async ({ page }) 
   await page.setViewportSize({width:1440,height:900});
   await expect(page.locator('.ed-right')).toBeVisible();
   await page.locator('#ed-zoom').selectOption({label:'150%'});
+  const panTool=page.locator('[data-action=edPan]');
+  const canvas=page.locator('#ed-viewport');
+  const offset=()=>canvas.evaluate(node=>[node.scrollLeft,node.scrollTop]);
+  async function dragCanvas(){
+    await canvas.scrollIntoViewIfNeeded();
+    const bounds=await canvas.boundingBox();
+    await page.mouse.move(bounds!.x+180,bounds!.y+160);
+    await page.mouse.down();
+    await page.mouse.move(bounds!.x+120,bounds!.y+120);
+    await page.mouse.up();
+  }
+  await panTool.click();
+  await expect(panTool).toHaveAttribute('aria-pressed','true');
+  await dragCanvas();
+  expect(await offset()).toEqual([60,40]);
+  await page.keyboard.press('Escape');
+  await expect(panTool).toHaveAttribute('aria-pressed','false');
+  await canvas.focus();
+  await page.keyboard.down('Space');
+  await dragCanvas();
+  await page.keyboard.up('Space');
+  expect(await offset()).toEqual([120,80]);
+  await dragCanvas();
+  expect(await offset()).toEqual([120,80]);
+  await panTool.click();
   await page.locator('[data-action=edDevice][data-value=mobile]').click();
+  await expect(panTool).toHaveAttribute('aria-pressed','false');
   await expect(page.locator('#ed-zoom-label')).toHaveText('100%');
   await expect(viewport).toHaveAttribute('data-width','390');
   await page.locator('[data-action=edLeftTab][data-value=components]').click();
@@ -409,7 +435,8 @@ test('owner setup, session persistence and sign-in on mobile', async ({ page }) 
   await page.locator('[data-action=saveVersion]').click();
   await expect(page.locator('.version-row')).toHaveCount(1);
   await page.locator('.version-row button').click();
-  await expect(page.locator('.version-chip')).toHaveText('r3');
+  await expect(page.locator('.version-chip')).toHaveText('v3');
+  await expect(page.locator('.version-chip')).toHaveAccessibleName(/^v3 · (Draft revision history|Riwayat revisi draf)$/);
   await page.locator('[data-action=studioTab][data-value=preview]').click();
   await expect(viewport).toBeVisible();
   await page.locator('.version-chip').click();
