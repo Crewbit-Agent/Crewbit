@@ -134,9 +134,9 @@
       </div>
     </section>
   {:else}
-    <p class="mon-page-desc">{en?'Monitor stored job counts and SQLite size across all projects. Running jobs may include expired leases.':'Pantau jumlah pekerjaan tersimpan dan ukuran SQLite di semua proyek. Pekerjaan berjalan bisa mencakup sewa kedaluwarsa.'}</p>
+    <p class="mon-page-desc">{en?'Monitor stored job counts and the logical size of the SQLite database across all projects. Running jobs may include expired leases.':'Pantau jumlah pekerjaan tersimpan dan ukuran SQLite di semua proyek. Pekerjaan berjalan bisa mencakup sewa kedaluwarsa.'}</p>
     <div class="mon-toolbar rs-toolbar">
-      <span class="meta"><Icon name="server" size={15}/> SQLite · {en?'All projects · Last collected':'Semua proyek · Terakhir diambil'}: {sample?new Date(sample.sampled_at).toLocaleString(locale):'—'}</span>
+      <span class="meta"><Icon name="server" size={15}/> SQLite · {en?'Logical size excluding WAL':'Ukuran logis tanpa WAL'}: {sample?sample.database_bytes.toLocaleString(locale)+' B':'—'} · {en?'Last sample':'Sampel terakhir'}: {sample?new Date(sample.sampled_at).toLocaleString(locale,{dateStyle:'long',timeStyle:'long'}):'—'}</span>
       <div class="aw-cluster">
         <span class="pill neutral"><Icon name="wifi-off" size={14}/>{en?'Resource pressure':'Tekanan resource'}: {unavailable}</span>
         <button class={live?'btn quiet compact':'btn primary compact'} data-action="rsConnect" disabled={loading} on:click={()=>{live=!live;if(live)void refresh(project);}}>
@@ -150,8 +150,8 @@
           <div class="notice warning od-row-top">
             <Icon name="wifi-off" size={18}/>
             <div class="od-fill">
-              <strong>{en?'Host telemetry unavailable':'Telemetri host tidak tersedia'}</strong><br/>
-              <span>{en?'Refreshing updates job counts and SQLite size only.':'Penyegaran hanya memperbarui jumlah pekerjaan dan ukuran SQLite.'}</span>
+              <strong>{en?'Host telemetry unavailable · showing stored data only':'Telemetri host tidak tersedia · hanya data tersimpan'}</strong><br/>
+              <span>{en?'Refresh to update job counts and the SQLite database size.':'Penyegaran hanya memperbarui jumlah pekerjaan dan ukuran SQLite.'}</span>
             </div>
           </div>
           <button class="btn secondary compact" data-action="rsRefresh" disabled={loading} on:click={()=>refresh(project)}>
@@ -174,7 +174,7 @@
             <div>
               <small>{states.queued}</small><b class="num">{sample.queued}</b>
               <span>{states.running} {sample.running} · {states.paused} {sample.paused}</span>
-              <small>{en?'Stored job states':'Status pekerjaan tersimpan'}</small>
+              <small>{en?'Host telemetry unavailable':'Telemetri host tidak tersedia'}</small>
             </div>
           </div>
         </div>
