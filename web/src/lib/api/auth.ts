@@ -201,3 +201,21 @@ export type DeliveryObservation = components['schemas']['DeliveryObservation'];
 export function deliveryHistory(projectId:string,ci:boolean){
   return request<DeliveryObservation[]>('/api/v1/projects/'+encodeURIComponent(projectId)+(ci?'/ci/runs':'/releases'));
 }
+
+function libraryPath(scope:string,path:string,q=''){
+  const params=new URLSearchParams();
+  if(scope)params.set('project_id',scope);
+  if(q)params.set('q',q);
+  return '/api/v1/knowledge/'+path+(params.size?'?'+params:'');
+}
+export function libraryNotes(scope:string,q:string){
+  return request<WikiItem[]>(libraryPath(scope,q?'search':'notes',q));
+}
+export function noteVersions(scope:string,id:string){
+  return request<WikiVersion[]>(libraryPath(scope,'notes/'+encodeURIComponent(id)+'/versions'));
+}
+export function saveNote(scope:string,title:string,markdown:string,base?:WikiVersion,restore?:string){
+  const path=base?'notes/'+encodeURIComponent(base.note_id)+(restore?'/restore':'/draft'):'notes';
+  const body=base?{base_version_id:base.id,...(restore?{version_id:restore}:{markdown})}:{title,markdown};
+  return request<WikiVersion>(libraryPath(scope,path),{method:base&&!restore?'PATCH':'POST',body:JSON.stringify(body)});
+}

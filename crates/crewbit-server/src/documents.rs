@@ -1,4 +1,5 @@
 //! Authenticated PRD Studio and Wiki Codebase endpoints.
+mod library;
 use crate::app::RequestId;
 use crate::auth::routes::{csrf_header, problem_response, session_cookie};
 use crate::auth::service::{AuthProblem, AuthState, now_ms};
@@ -94,6 +95,26 @@ pub fn routes(state: DocumentRouteState) -> Router {
         .route(
             "/api/v1/projects/{project_id}/wiki/{note_id}/versions",
             axum::routing::get(wiki_versions).post(wiki_version),
+        )
+        .route(
+            "/api/v1/knowledge/notes",
+            axum::routing::get(library::list).post(library::create),
+        )
+        .route(
+            "/api/v1/knowledge/search",
+            axum::routing::get(library::list),
+        )
+        .route(
+            "/api/v1/knowledge/notes/{note_id}/versions",
+            axum::routing::get(library::versions),
+        )
+        .route(
+            "/api/v1/knowledge/notes/{note_id}/draft",
+            axum::routing::patch(library::edit),
+        )
+        .route(
+            "/api/v1/knowledge/notes/{note_id}/restore",
+            axum::routing::post(library::restore),
         )
         .with_state(state)
 }
@@ -424,7 +445,8 @@ async fn wiki_versions(
         return problem_response(AuthProblem::new(ErrorCode::InternalError, &req.0));
     };
     let owned = KnowledgeRepository.get_note_by_id(&mut c, &note_id).await;
-    if !matches!(owned, Ok(ref note) if note.project_id.as_deref() == Some(project_id.as_str())) {
+    if !matches!(owned, Ok(ref note) if note.scope!="library" && note.project_id.as_deref() == Some(project_id.as_str()))
+    {
         return problem_response(AuthProblem::new(ErrorCode::NotFound, &req.0));
     }
     match KnowledgeRepository.list_versions(&mut c, &note_id).await {
@@ -453,7 +475,7 @@ async fn wiki_version(
         let note = KnowledgeRepository
             .get_note_by_id(&mut tx, &note_id)
             .await?;
-        if note.project_id.as_deref() != Some(project_id.as_str()) {
+        if note.scope == "library" || note.project_id.as_deref() != Some(project_id.as_str()) {
             return Err(crewbit_store::StoreError::NotFound("wiki note".into()));
         }
         if let Some(expected) = headers.get(axum::http::header::IF_MATCH) {

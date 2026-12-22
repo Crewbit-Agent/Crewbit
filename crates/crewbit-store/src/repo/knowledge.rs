@@ -284,7 +284,7 @@ impl KnowledgeRepository {
         let limit = limit.clamp(1, 200);
         let rows: Vec<(String, String, String, Option<String>, i64)> = sqlx::query_as(
             "SELECT id, title, status, current_version_id, updated_at
-             FROM knowledge_notes WHERE project_id = ?1
+             FROM knowledge_notes WHERE project_id = ?1 AND scope != 'library'
              ORDER BY updated_at DESC LIMIT ?2",
         )
         .bind(project_id)
@@ -321,7 +321,7 @@ impl KnowledgeRepository {
         let rows: Vec<(String, i64, String)> = sqlx::query_as(
             "SELECT note_id, version_no, title
              FROM knowledge_fts
-             WHERE note_id IN (SELECT id FROM knowledge_notes WHERE project_id = ?1)
+             WHERE note_id IN (SELECT id FROM knowledge_notes WHERE project_id = ?1 AND scope != 'library')
                AND knowledge_fts MATCH ?2
              ORDER BY rank LIMIT ?3",
         )

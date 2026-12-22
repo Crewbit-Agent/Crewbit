@@ -208,3 +208,14 @@ observations (observed_at in Unix milliseconds, newest first). The connection
 ID, revision and repository ID must all match the selected project. Empty
 means no matching observations, not a successful sync. There is no browser
 ingestion endpoint, retry, approval or publication capability in this slice.
+
+### Native library
+
+Owner-only /api/v1/knowledge routes use optional project_id; omission means
+global only. GET /notes and /search?q= return up to 200 newest summaries;
+search matches a literal FTS phrase in the current revision only. POST /notes
+takes title and markdown. GET /notes/{note_id}/versions returns newest first.
+PATCH /notes/{note_id}/draft takes base_version_id and markdown; POST
+/notes/{note_id}/restore takes base_version_id and version_id from that note.
+Mutations require CSRF, append atomically (201), and reject stale bases (409).
+Library rows have scope library and are excluded from Wiki reads and writes.

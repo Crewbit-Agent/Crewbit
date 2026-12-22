@@ -499,6 +499,57 @@ with db:
   expect(after[0].digest).not.toBe(before[0].digest);
   expect(after[0].sections.security_requirements).toBe('Offline');
   expect(after[0].preserved).toEqual({users:'Pilots'});
+  await page.evaluate(()=>{location.hash='#/knowledge';});
+  const newNote=page.locator('[data-action=kNewNote]');
+  await expect(newNote).toBeEnabled();
+  await newNote.click();
+  await modal.locator('#field-title').fill('Atlas native');
+  await modal.locator('#field-body').fill('## Archipelago');
+  await modal.locator('.primary').click();
+  const reader=page.locator('.k-note-body');
+  await expect(reader).toContainText('Archipelago');
+  await page.locator('.k-note-entry').click();
+  await expect(modal).toContainText('Archipelago');
+  await modal.locator('[data-action=kNoteEdit]').click();
+  await modal.locator('#field-body').fill('## Meridian');
+  let replay=0;
+  await page.route('**/knowledge/notes/*/draft',async route=>{
+    const saved=await route.fetch();
+    replay=(await route.fetch()).status();
+    await route.fulfill({response:saved});
+  },{times:1});
+  await modal.locator('.primary').click();
+  await expect(reader).toContainText('Meridian');
+  expect(replay).toBe(409);
+  await page.locator('#library-query').fill('Archipelago');
+  await expect(page.locator('#k-results .empty')).toBeVisible();
+  await page.locator('#library-query').fill('Meridian');
+  await expect(reader).toContainText('Meridian');
+  await page.locator('.k-note-entry').click();
+  await modal.locator('[data-action=kNoteHistory]').click();
+  await modal.locator('summary').last().click();
+  await modal.locator('[data-action=kRestoreNote]').click();
+  await modal.locator('.primary').click();
+  await expect(reader).toContainText('v3');
+  await expect(reader).toContainText('Archipelago');
+  await page.locator('#k-scope').selectOption(projectId!);
+  await expect(page.locator('#k-results .empty')).toBeVisible();
+  await newNote.click();
+  await modal.locator('#field-title').fill('Private atlas');
+  await modal.locator('#field-body').fill('## Equatorial');
+  await modal.locator('.primary').click();
+  await expect(reader).toContainText('Equatorial');
+  const library='/api/v1/knowledge/notes';
+  const noteId=(await (await page.request.get(library+'?project_id='+projectId)).json())[0].id;
+  expect((await page.request.get(library+'/'+noteId+'/versions')).status()).toBe(404);
+  expect((await page.request.get(library+'/'+noteId+'/versions?project_id='+legacy)).status()).toBe(404);
+  const wikiBase='/api/v1/projects/'+projectId+'/wiki';
+  expect((await page.request.get(wikiBase+'/'+noteId+'/versions')).status()).toBe(404);
+  expect(await (await page.request.get(wikiBase+'/search?q=Equatorial')).json()).toEqual([]);
+  expect(await (await page.request.get(wikiBase)).json()).toHaveLength(1);
+  expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
+  await page.evaluate(id=>{location.hash='#/p/'+id+'/prd';},legacy);
+  await expect(page.locator('#work details')).toContainText('Pilots');
   if(process.env.CREWBIT_COMPARE_PROTO==='1'){
     test.setTimeout(300000);
     await page.evaluate(id=>{location.hash='#/p/'+id+'/prototype';},projectId);
@@ -646,5 +697,11 @@ with db:
     data:{repository_owner:'fixture',repository_name:'other',actor_login:'offline',policy_verified:true}})).status()).toBe(200);
   for(const suffix of ['/ci/runs','/releases']){
     expect(await (await page.request.get(deliveryBase+suffix)).json()).toEqual([]);
+  }
+  if(process.env.CREWBIT_COMPARE_KNOWLEDGE==='1'){
+    test.setTimeout(300000);
+    await page.evaluate(()=>{location.hash='#/knowledge';});
+    await expect(page.locator('.k-note-body')).toContainText('Archipelago');
+    await (await import('./compare-shell')).compareShell(page,true,'knowledge');
   }
 });
