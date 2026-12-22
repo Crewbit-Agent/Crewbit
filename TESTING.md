@@ -213,3 +213,8 @@ Resource Monitor matrix cases fix only the disconnected reference sample to
 22 December 2026 at 12:00 browser-local time. The test verifies the localized
 toolbar text and records it as `referenceCollectionTime`. The authenticated
 SPA still displays the server timestamp and counts, so wrapping can vary.
+Before comparing resources, the test reads the authenticated
+/api/v1/resources/current counts once and supplies them to the reference.
+Each case verifies both localized queue lines against that snapshot and
+records the three counts in `queue`. An isolated telemetry run can have an
+empty queue while the full suite retains jobs from earlier fixtures.
