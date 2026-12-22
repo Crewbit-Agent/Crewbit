@@ -11,6 +11,7 @@
   {:else if name === 'arrow-up'}<path d="m5 12 7-7 7 7" /><path d="M12 19V5" />
   {:else if name === 'arrow-down'}<path d="M12 5v14" /><path d="m19 12-7 7-7-7" />
   {:else if name === 'smartphone'}<rect x="6" y="2" width="12" height="20" rx="2" ry="2" /><path d="M12 18h.01" />
+  {:else if name === 'rows-3'}<rect width="18" height="18" x="3" y="3" rx="2" /><path d="M21 9H3" /><path d="M21 15H3" />
   {:else if name === 'tablet'}<rect width="16" height="20" x="4" y="2" rx="2" ry="2" /><line x1="12" x2="12.01" y1="18" y2="18" />
   {:else if name === 'settings-2'}<path d="M14 17H5" /><path d="M19 7h-9" /><circle cx="17" cy="17" r="3" /><circle cx="7" cy="7" r="3" />
   {:else if name === 'file'}<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /><path d="M14 2v5a1 1 0 0 0 1 1h5" />
