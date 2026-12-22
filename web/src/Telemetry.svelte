@@ -179,7 +179,7 @@
               <small>{en?'Concurrency & queue':'Konkurensi & antrean'}</small>
               <b class="num">— / —</b>
               <span>{states.running} {sample.running} · {en?'Waiting':'Menunggu'} {sample.queued} · {states.paused} {sample.paused}</span>
-              <small>{en?'Concurrency unavailable · stored job counts only':'Konkurensi tidak tersedia · hanya jumlah pekerjaan tersimpan'}</small>
+              <small>{en?'Concurrency unavailable · showing stored job counts only':'Konkurensi tidak tersedia · jumlah pekerjaan tersimpan'}</small>
             </div>
           </div>
         </div>
