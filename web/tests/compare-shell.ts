@@ -27,9 +27,21 @@ async function geometry(page: Page, populated:boolean,route:string) {
   },{populated,route});
 }
 
+async function queueSnapshot(app: Page) {
+  const response=await app.request.get('/api/v1/resources/current');
+  expect(response.ok()).toBe(true);
+  const {running,queued,paused}=await response.json();
+  for(const count of [running,queued,paused]){
+    expect(Number.isSafeInteger(count)).toBe(true);
+    expect(count).toBeGreaterThanOrEqual(0);
+  }
+  return {queueRunning:running,queueWaiting:queued,queuePaused:paused};
+}
+
 // Local opt-in: the immutable export and screenshots never enter the production bundle.
 export async function compareShell(app: Page,populated=false,route='overview') {
   await mkdir(directory, {recursive:true});
+  const queue=route==='resources' ? await queueSnapshot(app) : undefined;
   const reference = await app.context().newPage();
   await reference.goto(pathToFileURL(source).href+'?preview=1#/'+(route === 'wizard' ? 'projects' : route));
   await reference.locator('#shell .brand').waitFor({timeout:5000});
@@ -41,7 +53,7 @@ export async function compareShell(app: Page,populated=false,route='overview') {
   for (const [width,height] of sizes) {
     for (const page of [app,reference]) await page.setViewportSize({width,height});
     for (const theme of ['light','dark']) for (const lang of ['en','id']) {
-      const referenceCollectionTime=await reference.evaluate(({theme,lang,populated,route,matrix}) => {
+      const referenceCollectionTime=await reference.evaluate(({theme,lang,populated,route,matrix,queue}) => {
         const cb = Reflect.get(window,'CB');
         cb.db.projects = populated ? [{...cb.db.projects[0],id:'atlas',name:'Atlas',stage:'active',setup:5,goal:'Objective: Plan a local map',tasks:[],updated:'2026-12-01'}] : [];
         cb.S.pid = 'all';
@@ -129,7 +141,7 @@ export async function compareShell(app: Page,populated=false,route='overview') {
             // Local wall time: OpenDesign formats the sample in the browser's zone.
             m.resources.lastCollected=new Date(2026,11,22,12,0).toISOString();
           }
-          Object.assign(m.resources.current,{queueWaiting:0,queueRunning:0,queuePaused:0});
+          Object.assign(m.resources.current,queue ?? {queueWaiting:0,queueRunning:0,queuePaused:0});
         }
         if(route==='usage'){
           cb.S.route='usage';
@@ -171,7 +183,7 @@ export async function compareShell(app: Page,populated=false,route='overview') {
         if(matrix && route==='resources'){
           return cb.mon.when(cb.mon.store().resources.lastCollected) as string;
         }
-      },{theme,lang,populated,route,matrix});
+      },{theme,lang,populated,route,matrix,queue});
       await app.evaluate(({theme,lang}) => {
         localStorage.setItem('crewbit.theme',theme);
         localStorage.setItem('crewbit.locale',lang);
@@ -226,6 +238,15 @@ export async function compareShell(app: Page,populated=false,route='overview') {
               .toEqual([width,height,theme,lang]);
           }
         }
+        if(queue){
+          const {queueRunning,queueWaiting,queuePaused}=queue;
+          const line=lang==='en'
+            ? `Running ${queueRunning} · Waiting ${queueWaiting} · Paused / held ${queuePaused}`
+            : `Berjalan ${queueRunning} · Menunggu ${queueWaiting} · Ditahan ${queuePaused}`;
+          for(const page of [reference,app]){
+            await expect(page.locator('.rs-kpis > .mon-kpi:last-child b + span')).toHaveText(line);
+          }
+        }
         const [original,actual] = await Promise.all([geometry(reference,populated,route),geometry(app,populated,route)]);
         const [a,b] = await Promise.all([reference,app].map(async (page,i) => {
           const bytes = await page.screenshot({path:directory+'/'+key+'-'+i+'.png',animations:'disabled'});
@@ -262,7 +283,7 @@ export async function compareShell(app: Page,populated=false,route='overview') {
           expect(referenceCollectionTime).toBeTruthy();
           await expect(reference.locator('.rs-toolbar .meta')).toContainText(referenceCollectionTime!);
         }
-        results.push({key,route,width,height,theme,lang,referenceCollectionTime,previewStripRemoved:matrix,original,actual,differences,headerPixels:comparison.header,fullPixels:comparison.full});
+        results.push({key,route,width,height,theme,lang,queue,referenceCollectionTime,previewStripRemoved:matrix,original,actual,differences,headerPixels:comparison.header,fullPixels:comparison.full});
         console.log(key,differences,comparison.header,comparison.full);
         expect(await app.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       }
