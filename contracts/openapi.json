@@ -2374,6 +2374,26 @@
           }
         ]
       }
+    },
+    "/api/v1/recovery/incidents": {
+      "get": {
+        "summary": "Owner-only local job signals",
+        "responses": {
+          "200": {
+            "description": "Latest 200 recovery signals",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RecoverySignal"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -4507,6 +4527,44 @@
           },
           "row_version": {
             "type": "integer"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RecoverySignal": {
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "attempts",
+          "max_attempts",
+          "updated_at",
+          "lease_expires_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "failed",
+              "paused",
+              "lease_expired"
+            ]
+          },
+          "attempts": {
+            "type": "integer"
+          },
+          "max_attempts": {
+            "type": "integer"
+          },
+          "updated_at": {
+            "type": "integer"
+          },
+          "lease_expires_at": {
+            "type": "integer",
+            "nullable": true
           }
         },
         "additionalProperties": false

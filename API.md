@@ -239,3 +239,11 @@ row_version, with stale or wrong-kind writes rejected as 409. Agents use
 custom instructions, skills global Markdown, and manual workflows a linear
 outline of 1–32 nonempty lines of up to 200 characters. These records are
 not runtime identities, validated skills, executable DAGs or authorizations.
+
+### Local monitoring
+Owner-only GET /api/v1/recovery/incidents returns at most 200 current job
+signals, newest update first. Failed and paused jobs retain their status;
+running jobs with lease_expires_at <= server time are labelled lease_expired.
+This is a read-only projection, not incident history or a heartbeat diagnosis.
+Only job ID, status, attempt counts, update and lease timestamps are returned.
+Agent Health reads configured adapters from GET /api/v1/agent-adapters.

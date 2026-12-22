@@ -2104,6 +2104,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/recovery/incidents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Owner-only local job signals */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Latest 200 recovery signals */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RecoverySignal"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2574,6 +2610,15 @@ export interface components {
             category: string;
             content: string;
             row_version: number;
+        };
+        RecoverySignal: {
+            id: string;
+            /** @enum {string} */
+            status: "failed" | "paused" | "lease_expired";
+            attempts: number;
+            max_attempts: number;
+            updated_at: number;
+            lease_expires_at: number | null;
         };
     };
     responses: {

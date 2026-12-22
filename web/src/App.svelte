@@ -44,6 +44,7 @@
     view = 'login';
     error = locale === 'en' ? 'Sign in again and review the draft before submitting.' : 'Login kembali dan tinjau draf sebelum mengirim.';
   }
+  import Monitoring from './Monitoring.svelte';
   import Automation from './Automation.svelte';
   import Catalog from './Catalog.svelte';
   import Knowledge from './Knowledge.svelte';
@@ -318,7 +319,7 @@
       cancel={() => { draft = undefined; error = ''; }} />
   {/if}
   <main id="work" class="frame" tabindex="-1">
-    {#if activeRoute !== 'Overview' && activeRoute !== 'Projects' && activeRoute !== 'Kanban' && activeRoute !== 'PRD Studio' && activeRoute !== 'Roadmap' && activeRoute !== 'Prototype Studio' && activeRoute !== 'Wiki Codebase' && activeRoute !== 'Repository' && activeRoute !== 'Pull Requests' && activeRoute !== 'Issues' && activeRoute !== 'Branches' && activeRoute !== 'CI/CD' && activeRoute !== 'Releases' && activeRoute !== 'Knowledge Base' && activeRoute !== 'Project History' && activeRoute !== 'Template Library' && !['Agents','Skills','Workflows'].includes(activeRoute)}
+    {#if activeRoute !== 'Overview' && activeRoute !== 'Projects' && activeRoute !== 'Kanban' && activeRoute !== 'PRD Studio' && activeRoute !== 'Roadmap' && activeRoute !== 'Prototype Studio' && activeRoute !== 'Wiki Codebase' && activeRoute !== 'Repository' && activeRoute !== 'Pull Requests' && activeRoute !== 'Issues' && activeRoute !== 'Branches' && activeRoute !== 'CI/CD' && activeRoute !== 'Releases' && activeRoute !== 'Knowledge Base' && activeRoute !== 'Project History' && activeRoute !== 'Template Library' && !['Agents','Skills','Workflows','Agent Health','Recovery Center'].includes(activeRoute)}
       <div class="page-heading od-row between wrap g16">
         <h1 tabindex="-1">{label(activeRoute)}</h1>
         <div class="od-cluster g12">
@@ -406,6 +407,8 @@
       {:else}
         <button class="btn primary" on:click={()=>navigate('projects')}>{locale==='en'?'Select a project':'Pilih proyek'}</button>
       {/if}
+    {:else if activeRoute==='Agent Health'||activeRoute==='Recovery Center'}
+      {#key activeRoute}<Monitoring health={activeRoute==='Agent Health'} {locale} {navigate}/>{/key}
     {:else if activeRoute==='Agents'||activeRoute==='Skills'||activeRoute==='Workflows'}
       {#key activeRoute}<Automation kind={activeRoute==='Agents'?'agents':activeRoute==='Skills'?'skills':'workflows'} {locale} {projects} registry={agentRegistry} reauth={()=>{clearProject();projects=[];view='login';}}/>{/key}
     {:else if activeRoute === 'Project History' || activeRoute === 'Template Library'}
