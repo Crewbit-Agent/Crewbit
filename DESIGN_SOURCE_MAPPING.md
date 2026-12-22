@@ -8,7 +8,7 @@ The authoritative source is `docs/design-reference/Crewbit-Design-Source/`. Prod
 | Overview | `overview.js`, `overview.css` | `App.svelte` Overview route | projects API; metrics unavailable shown honestly | verified data panels; 756-case route/theme/locale/viewport smoke passed |
 | Projects | `projects.js`, `work.css` | `App.svelte` Projects route | `listProjects/createProject` real | API verified; browser pending |
 | PRD/Wiki | `documents.js`, `studio.css`, `knowledge.css` | native data panel | existing APIs integrated | pending |
-| Prototype | `prototype-editor.js`, `prototype-editor.css` | route shell | existing page API; editor integration pending | pending |
+| Prototype | `prototype-editor.js`, `prototype-editor.css` | PrototypeStudio.svelte: layoutCanvas, zScale, panel breakpoints and splitters | persisted pages and inert native layers; advanced editing pending | responsive E2E and matrix; parity pending |
 | Kanban/Roadmap | `kanban.js`, `roadmap.js`, `board.css`, `roadmap.css` | route shells | existing read APIs | pending |
 | Source control | `source.js`, `repository.js`, `tracking.js`, `reviews.js`, `pipelines.js`, `releases.js` | route shells | capability-dependent | unavailable states only |
 | Knowledge/automation/monitoring/system | corresponding prototype JS/CSS files | route shells | capability-dependent | unavailable states only |
