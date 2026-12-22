@@ -247,3 +247,6 @@ export function saveAutomation(kind:AutomationKind,input:components['schemas']['
     method:base?'PATCH':'POST',body:JSON.stringify(base?{...input,row_version:base.row_version}:input)
   });
 }
+
+export type RecoverySignal=components['schemas']['RecoverySignal'];
+export const recoverySignals=()=>request<RecoverySignal[]>('/api/v1/recovery/incidents');

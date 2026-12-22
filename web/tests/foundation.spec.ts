@@ -863,3 +863,49 @@ test('automation: manual drafts, isolated revisions and no activation',async({pa
   }
   expect(await (await page.request.get('/api/v1/agent-adapters')).json()).toMatchObject({manual_mode:true,configured:[]});
 });
+
+test('monitoring: manual registry and privacy-bounded recovery signals',async({page,request,baseURL})=>{
+  const url='/api/v1/recovery/incidents';
+  expect((await request.get(url)).status()).toBe(401);
+  await libraryFixture(page,baseURL!,'monitor');
+  await page.goto('/#/health');
+  await expect(page.locator('#mh-agents .empty')).toBeVisible();
+  expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
+  if(process.env.CREWBIT_COMPARE_MONITOR==='1'){
+    test.setTimeout(300000);
+    await (await import('./compare-shell')).compareShell(page,false,'health');
+  }
+  await page.locator('[data-action=mhIncidents]').click();
+  await expect(page.locator('#rc-body .empty')).toBeVisible();
+  if(process.env.CREWBIT_COMPARE_MONITOR==='1'){
+    await (await import('./compare-shell')).compareShell(page,false,'recovery');
+  }
+  execFileSync('python3',['-c',`
+import os,sqlite3
+from pathlib import Path
+d=Path(Path(os.environ['CREWBIT_E2E_HINT']).read_text()).resolve()
+assert d.name.startswith('crewbit-e2e-')
+db=sqlite3.connect((d/'crewbit.sqlite').as_uri()+'?mode=rw',uri=True)
+with db:
+    for n,(status,lease) in enumerate([('running',1),('paused',None),('failed',None),('running',9999999999999),('queued',None),('succeeded',None)]):
+        db.execute("""INSERT INTO execution_jobs(id,idempotency_key,kind,payload_json,status,max_attempts,lease_expires_at,last_error,created_at,updated_at)
+        VALUES(?,?, 'private-kind','{"private":true}',?,3,?,'private-error',1,?)""",('signal-'+str(n),'private-'+str(n),status,lease,n))
+`]);
+  const jobs=await (await page.request.get(url)).json();
+  expect(jobs.map((j:{status:string})=>j.status)).toEqual(['failed','paused','lease_expired']);
+  expect(JSON.stringify(jobs)).not.toContain('private');
+  await page.setViewportSize({width:390,height:844});
+  await page.locator('[data-value=live][data-action=monStream]').click();
+  await expect(page.locator('.rc-inc-link')).toHaveCount(3);
+  await page.locator('[data-value=paused][data-action=monStream]').click();
+  await page.locator('#rc-status').selectOption('lease_expired');
+  await expect(page.locator('.rc-inc-link')).toHaveText('signal-0');
+  await page.locator('.rc-inc-link').click();
+  await expect(page.locator('dialog[open]')).toContainText('0/3');
+  await page.keyboard.press('Escape');
+  await page.locator('#rc-q').fill('signal-2');
+  await page.locator('[data-action=rcReset]').click();
+  await expect(page.locator('.rc-inc-link')).toHaveCount(3);
+  expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
+  expect(await (await page.request.get(url)).json()).toEqual(jobs);
+});
