@@ -94,6 +94,7 @@
   {:else if name === 'arrow-down-up'}<path d="m3 16 4 4 4-4" /><path d="M7 20V4" /><path d="m21 8-4-4-4 4" /><path d="M17 4v16" />
   {:else if name === 'list'}<path d="M3 5h.01" /><path d="M3 12h.01" /><path d="M3 19h.01" /><path d="M8 5h13" /><path d="M8 12h13" /><path d="M8 19h13" />
   {:else if name === 'ellipsis'}<circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /><circle cx="5" cy="12" r="1" />
+  {:else if name === 'refresh-ccw'}<path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" /><path d="M16 16h5v5" />
   {:else if name === 'rotate-ccw'}<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" />
   {:else if name === 'chevron-left'}<path d="m15 18-6-6 6-6" />
   {:else if name === 'arrow-left'}<path d="m12 19-7-7 7-7" /><path d="M19 12H5" />

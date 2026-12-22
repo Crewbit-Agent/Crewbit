@@ -11,6 +11,7 @@ The authoritative source is `docs/design-reference/Crewbit-Design-Source/`. Prod
 | Prototype | `prototype-editor.js`, `prototype-editor.css` | PrototypeStudio.svelte: layoutCanvas, zScale, panel breakpoints, splitters and startPan (pointer, Space, Escape) | persisted pages and inert native layers; advanced editing pending | responsive E2E and matrix; parity pending |
 | Kanban/Roadmap | `kanban.js`, `roadmap.js`, `board.css`, `roadmap.css` | route shells | existing read APIs | pending |
 | Source control | `source.js`, `repository.js`, `tracking.js`, `reviews.js`, `pipelines.js`, `releases.js` | route shells | capability-dependent | unavailable states only |
+| Recovery | `recovery.js` kpis, incTable, lifecycle, providerTable; `monitoring.css` | Monitoring.svelte | up to 200 job signals; recovery outcomes and provider telemetry unavailable | monitoring E2E and matrix; parity pending |
 | Knowledge/automation/monitoring/system | corresponding prototype JS/CSS files | route shells | capability-dependent | unavailable states only |
 
 All 27 module IDs/routes are defined by `DESIGN.md` §2 and `DESIGN_FREEZE.md` §2. A route shell is not considered module completion; each row remains incomplete until real integration and browser visual/functional evidence exists.

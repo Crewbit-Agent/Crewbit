@@ -935,6 +935,11 @@ test('monitoring: manual registry and privacy-bounded recovery signals',async({p
   }
   await page.locator('[data-action=mhIncidents]').click();
   await expect(page.locator('#rc-body .empty')).toBeVisible();
+  const metrics=page.locator('#rc-body .mon-kpi .num');
+  await expect(metrics).toHaveText(['0','—','—','—']);
+  await expect(page.locator('#rc-body .mon-flow li.todo')).toHaveCount(9);
+  await expect(page.locator('.rc-provider-table thead th')).toHaveCount(7);
+  await expect(page.locator('.rc-provider-table tbody tr')).toHaveCount(0);
   if (matrix || process.env.CREWBIT_COMPARE_MONITOR === '1'){
     await (await import('./compare-shell')).compareShell(page,false,'recovery');
   }
@@ -958,6 +963,8 @@ with db:
   await page.locator('[data-value=paused][data-action=monStream]').click();
   await page.locator('#rc-status').selectOption('lease_expired');
   await expect(page.locator('.rc-inc-link')).toHaveText('signal-0');
+  await expect(metrics).toHaveText(['3','—','—','—']);
+  await expect(page.locator('#rc-incident-title .count')).toHaveText('1');
   await page.locator('.rc-inc-link').click();
   await expect(page.locator('dialog[open]')).toContainText('0/3');
   await page.keyboard.press('Escape');
