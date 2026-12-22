@@ -161,7 +161,7 @@
         <div class="mon-kpis four rs-kpis">
           {#each [
             {label:'CPU',icon:'cpu',detail:en?'Load average':'Beban rata-rata'},
-            {label:memory,icon:'layers',detail:en?'Memory and swap usage':'Penggunaan memori dan swap'},
+            {label:memory,icon:'layers',detail:en?'Memory and swap usage':'Memori dan swap'},
             {label:'Disk',icon:'box',detail:en?'Used and total space':'Ruang terpakai dan total'}
           ] as metric (metric.icon)}
             <div class="mon-kpi panel">
@@ -178,15 +178,15 @@
             <div>
               <small>{en?'Concurrency & queue':'Konkurensi & antrean'}</small>
               <b class="num">— / —</b>
-              <span>{states.running} {sample.running} · {en?'Waiting':'Menunggu'} {sample.queued} · {states.paused} {sample.paused}</span>
-              <small>{en?'Concurrency unavailable · showing stored job counts only':'Konkurensi tidak tersedia · jumlah pekerjaan tersimpan'}</small>
+              <span>{states.running} {sample.running} · {en?'Waiting':'Menunggu'} {sample.queued} · {en?'Paused / held':'Ditahan'} {sample.paused}</span>
+              <small>{en?'Concurrency unavailable · only stored job counts are shown':'Konkurensi tidak tersedia · data antrean yang tersimpan'}</small>
             </div>
           </div>
         </div>
         <div class="rs-main-grid">
           <section class="panel mon-pad rs-chart-panel">
             <div class="od-row between g8 wrap">
-              <div><h2>{en?'Resource history':'Riwayat resource'}</h2><small>{unavailable}</small></div>
+              <div><h2>{en?'Resource history · 24 hours':'Riwayat resource · 24 jam'}</h2><small>{en?'Host telemetry unavailable · This server does not provide historical CPU or memory usage readings.':'Telemetri host tidak tersedia · Server tidak menyediakan riwayat CPU dan memori.'}</small></div>
               <div class="us-legend"><span><i class="us-swatch input"></i>CPU</span><span><i class="us-swatch cached"></i>{memory}</span></div>
             </div>
             <div class="rs-stale">
