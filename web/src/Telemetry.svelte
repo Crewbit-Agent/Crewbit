@@ -176,9 +176,10 @@
           <div class="mon-kpi panel">
             <span class="tile-icon neutral"><Icon name="list" size={19}/></span>
             <div>
-              <small>{en?'Queued jobs':'Pekerjaan dalam antrean'}</small><b class="num">{sample.queued}</b>
-              <span>{states.running} {sample.running} · {states.paused} {sample.paused}</span>
-              <small>{en?'Concurrency limit unavailable':'Batas konkurensi tidak tersedia'}</small>
+              <small>{en?'Concurrency & queue':'Konkurensi & antrean'}</small>
+              <b class="num">— / —</b>
+              <span>{states.running} {sample.running} · {en?'Waiting':'Menunggu'} {sample.queued} · {states.paused} {sample.paused}</span>
+              <small>{en?'Concurrency unavailable · stored job counts only':'Konkurensi tidak tersedia · hanya jumlah pekerjaan tersimpan'}</small>
             </div>
           </div>
         </div>

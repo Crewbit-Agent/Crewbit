@@ -1009,7 +1009,8 @@ with db:
   await expect(page.locator('.lg-main').first()).toContainText('fixture-184');
   const snapshot=page.waitForResponse(r=>r.url().endsWith(resources)&&r.ok());
   await page.goto('/#/resources');
-  await expect(page.locator('.rs-kpis .num').last()).toHaveText(String(before.queued+205));
+  const queueCounts=page.locator('.rs-kpis .mon-kpi').last().locator('b + span');
+  await expect(queueCounts).toContainText(new RegExp('(Waiting|Menunggu) '+(before.queued+205)+' ·'));
   const observed=await (await snapshot).json();
   await expect(page.locator('.rs-guard-stats b')).toHaveText(['—',String(observed.running),String(observed.queued),String(observed.paused),'—']);
   await expect(page.locator('.rs-guard .mon-flow li')).toHaveCount(6);
@@ -1031,7 +1032,8 @@ with db:
   await expect(sampleRows.last().locator('td').nth(3)).toHaveText(String(before.queued+205));
   await expect(page.locator('.rs-qbar')).toHaveCount(2);
   await expect(page.locator('.rs-toolbar .pill.neutral')).toBeVisible();
-  await expect(page.locator('.rs-kpis b')).toHaveText(['—','—','—',String(observed.queued)]);
+  await expect(page.locator('.rs-kpis b')).toHaveText(['—','—','—','— / —']);
+  expect((await queueCounts.innerText()).match(/[0-9]+/g)?.map(Number)).toEqual([observed.running,observed.queued,observed.paused]);
   await page.locator('[data-action="rsRefresh"]').click();
   await expect(sampleRows).toHaveCount(3);
   await expect(page.locator('.rs-offline strong')).toBeVisible();
