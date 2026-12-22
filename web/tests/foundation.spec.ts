@@ -599,4 +599,52 @@ with db:
   await page.locator('.git-work [data-action=newTask]').click();
   await expect(modal.locator('#field-title')).toBeVisible();
   await page.keyboard.press('Escape');
+  const deliveryBase='/api/v1/projects/'+projectId;
+  for(const route of ['ci','releases']){
+    await page.evaluate(({id,route})=>{location.hash='#/p/'+id+'/'+route;},{id:projectId,route});
+    await expect(page.locator('#git-list .empty')).toBeVisible();
+    if(process.env.CREWBIT_COMPARE_DELIVERY==='1'){
+      test.setTimeout(300000);
+      await (await import('./compare-shell')).compareShell(page,true,route);
+    }
+  }
+  // Only the isolated E2E store receives synthetic provider observations.
+  execFileSync('python3',['-c',`
+import os,sys,sqlite3
+from pathlib import Path
+d=Path(Path(os.environ['CREWBIT_E2E_HINT']).read_text()).resolve()
+assert d.name.startswith('crewbit-e2e-')
+db=sqlite3.connect((d/'crewbit.sqlite').as_uri()+'?mode=rw',uri=True)
+with db:
+    db.execute('UPDATE scm_connections SET repository_id=29 WHERE project_id=?',(sys.argv[1],))
+    cid,rev=db.execute('SELECT id,row_version FROM scm_connections WHERE project_id=?',(sys.argv[1],)).fetchone()
+    for rid,version in [(29,rev),(30,rev),(29,rev+2)]:
+        for kind,label,status in [('ci','Atlas workflow','failed'),('release','v1.2.3','published')]:
+            db.execute('INSERT INTO scm_delivery_observations VALUES(?,?,?,?,?,?,?,?,?,?)',(cid,version,rid,kind,'42',label,'development','b'*40,status,1))
+`,projectId!]);
+  await page.reload();
+  const release=page.locator('[data-action=gitRelease]');
+  await expect(release).toHaveText(/v1[.]2[.]3/);
+  await release.click();
+  await expect(modal).toContainText('b'.repeat(40));
+  await page.keyboard.press('Escape');
+  await page.evaluate(id=>{location.hash='#/p/'+id+'/ci';},projectId);
+  const run=page.locator('[data-action=gitRun]');
+  await expect(run).toContainText('Atlas workflow');
+  await page.locator('#git-filter-period').selectOption('7');
+  await expect(run).toHaveCount(0);
+  await page.locator('[data-action=gitClear]').click();
+  await page.locator('#git-filter-state').selectOption('failed');
+  await expect(run).toHaveCount(1);
+  expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
+  for(const suffix of ['/ci/runs','/releases']){
+    expect(await (await page.request.get(deliveryBase+suffix)).json()).toHaveLength(1);
+    expect(await (await page.request.get('/api/v1/projects/'+legacy+suffix)).json()).toEqual([]);
+  }
+  const renewed=await page.request.post('/api/v1/auth/login',{headers:{origin},data:{password:value}});
+  expect((await page.request.post(scm+'/connect',{headers:{origin,'X-CSRF-Token':(await renewed.json()).csrf_token},
+    data:{repository_owner:'fixture',repository_name:'other',actor_login:'offline',policy_verified:true}})).status()).toBe(200);
+  for(const suffix of ['/ci/runs','/releases']){
+    expect(await (await page.request.get(deliveryBase+suffix)).json()).toEqual([]);
+  }
 });

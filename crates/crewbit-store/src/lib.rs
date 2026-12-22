@@ -20,12 +20,13 @@ pub use crypto::{
 };
 pub use error::{Result, StoreError};
 pub use repo::{
-    AttributionPreferences, AuthRepository, Event, EventsRepository, ExecutionJob,
-    ExecutionRepository, JobLease, JobState, KnowledgeNote, KnowledgeNoteRow, KnowledgeRepository,
-    KnowledgeSearchHit, KnowledgeVersionRow, LocalStorageState, LoginLimitBucket, Milestone,
-    OutboxEntry, OutboxRepository, OwnerAuth, PRD_SECTION_KEYS, PrdDocument, PrdRepository,
-    PrdVersion, Project, ProjectRepository, PrototypeDraft, PrototypePage, PrototypeRepository,
-    PrototypeVersion, RoadmapRepository, RoadmapTask, ScmConnection, ScmPullRequest, ScmRepository,
-    Setting, SettingsRepository, SourceKind, TaskDependency, ValidSession,
+    AttributionPreferences, AuthRepository, DeliveryObservation, Event, EventsRepository,
+    ExecutionJob, ExecutionRepository, JobLease, JobState, KnowledgeNote, KnowledgeNoteRow,
+    KnowledgeRepository, KnowledgeSearchHit, KnowledgeVersionRow, LocalStorageState,
+    LoginLimitBucket, Milestone, OutboxEntry, OutboxRepository, OwnerAuth, PRD_SECTION_KEYS,
+    PrdDocument, PrdRepository, PrdVersion, Project, ProjectRepository, PrototypeDraft,
+    PrototypePage, PrototypeRepository, PrototypeVersion, RoadmapRepository, RoadmapTask,
+    ScmConnection, ScmPullRequest, ScmRepository, Setting, SettingsRepository, SourceKind,
+    TaskDependency, ValidSession,
 };
 pub use store::{Store, StoreOptions};

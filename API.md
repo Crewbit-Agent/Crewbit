@@ -200,3 +200,11 @@ returns at most 100 local records ordered by created_at and id descending.
 POST rejects duplicate (project, issue, head) and unavailable or out-of-project
 task references with 409. A 202 records local intent only. Neither this record
 nor a client-provided policy flag proves GitHub access, protection, or CI.
+
+### Delivery history
+
+Owner-only GET P/ci/runs and GET P/releases return up to 100 cached
+observations (observed_at in Unix milliseconds, newest first). The connection
+ID, revision and repository ID must all match the selected project. Empty
+means no matching observations, not a successful sync. There is no browser
+ingestion endpoint, retry, approval or publication capability in this slice.

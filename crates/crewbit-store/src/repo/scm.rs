@@ -51,7 +51,35 @@ pub struct ScmPullRequest {
 }
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ScmRepository;
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub struct DeliveryObservation {
+    pub external_id: String,
+    pub title: String,
+    pub branch: String,
+    pub head_sha: String,
+    pub state: String,
+    pub observed_at: i64,
+}
+
 impl ScmRepository {
+    pub async fn delivery(
+        &self,
+        c: &mut SqliteConnection,
+        project: &str,
+        kind: &str,
+    ) -> Result<Vec<DeliveryObservation>> {
+        Ok(sqlx::query_as(
+            "SELECT o.external_id,o.title,o.branch,o.head_sha,o.state,o.observed_at
+ FROM scm_connections c JOIN scm_delivery_observations o
+ ON o.connection_id=c.id AND o.connection_revision=c.row_version AND o.repository_id=c.repository_id
+ WHERE c.project_id=?1 AND o.kind=?2 ORDER BY o.observed_at DESC,o.external_id DESC LIMIT 100",
+        )
+        .bind(project)
+        .bind(kind)
+        .fetch_all(c)
+        .await?)
+    }
+
     pub async fn connection(
         &self,
         c: &mut SqliteConnection,
