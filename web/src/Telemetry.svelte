@@ -159,22 +159,26 @@
           </button>
         </div>
         <div class="mon-kpis four rs-kpis">
-          {#each ['CPU',memory,'Disk'] as metric,i (metric)}
+          {#each [
+            {label:'CPU',icon:'cpu',detail:en?'Load average':'Beban rata-rata'},
+            {label:memory,icon:'layers',detail:en?'Memory and swap usage':'Penggunaan memori dan swap'},
+            {label:'Disk',icon:'box',detail:en?'Used and total space':'Ruang terpakai dan total'}
+          ] as metric (metric.icon)}
             <div class="mon-kpi panel">
-              <span class="tile-icon neutral"><Icon name={i===0?'cpu':i===1?'layers':'box'} size={19}/></span>
+              <span class="tile-icon neutral"><Icon name={metric.icon} size={19}/></span>
               <div>
-                <small>{metric}</small><b class="num">—</b>
-                <span>{i===0?'Load average: ':i===1?'Swap: ':''}{unavailable}</span>
-                <div class="rs-meter"></div>
+                <small>{metric.label}</small><b class="num">—</b>
+                <span>{metric.detail}: {unavailable}</span>
+                <div class="rs-meter" aria-hidden="true"><div class="progress"></div></div>
               </div>
             </div>
           {/each}
           <div class="mon-kpi panel">
             <span class="tile-icon neutral"><Icon name="list" size={19}/></span>
             <div>
-              <small>{states.queued}</small><b class="num">{sample.queued}</b>
+              <small>{en?'Queued jobs':'Pekerjaan dalam antrean'}</small><b class="num">{sample.queued}</b>
               <span>{states.running} {sample.running} · {states.paused} {sample.paused}</span>
-              <small>{en?'Host telemetry unavailable':'Telemetri host tidak tersedia'}</small>
+              <small>{en?'Concurrency limit unavailable':'Batas konkurensi tidak tersedia'}</small>
             </div>
           </div>
         </div>
@@ -232,7 +236,7 @@
           <div class="rs-guard-stats">
             <div><small>{en?'Concurrency':'Konkurensi'}</small><b class="num">—</b></div>
             <div><small>{states.running}</small><b class="num">{sample.running}</b></div>
-            <div><small>{states.queued}</small><b class="num">{sample.queued}</b></div>
+            <div><small>{en?'Queued jobs':'Pekerjaan dalam antrean'}</small><b class="num">{sample.queued}</b></div>
             <div><small>{states.paused}</small><b class="num">{sample.paused}</b></div>
             <div><small>{en?'Affected workflows':'Workflow terdampak'}</small><b class="num">—</b></div>
           </div>
