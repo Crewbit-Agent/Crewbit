@@ -1040,9 +1040,12 @@ with db:
   await expect(page.locator('.rs-meter[aria-hidden="true"] > .progress:empty')).toHaveCount(3);
   await expect(page.locator('.rs-kpis [aria-valuenow]')).toHaveCount(0);
   const initialViewport=page.viewportSize();
-  for(const width of [1024,390,360]){
+  for(const width of [1280,1024,390,360]){
     await page.setViewportSize({width,height:800});
     const cards=await page.locator('.rs-kpis .mon-kpi').evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().bottom));
+    expect(cards).toHaveLength(4);
+    expect(cards[0]).toEqual(cards[1]);
+    expect(cards[2]).toEqual(cards[3]);
     const chart=await page.locator('.rs-main-grid').boundingBox();
     expect(chart?.y).toBeGreaterThan(Math.max(...cards));
     for(const selector of ['.rs-toolbar','.rs-offline','.rs-kpis']){
