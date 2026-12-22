@@ -1189,6 +1189,28 @@
             }
           }
         }
+      },
+      "get": {
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Latest 100 local requests, newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ScmPullRequest"
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/projects/{project_id}/prototypes": {

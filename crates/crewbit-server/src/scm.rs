@@ -103,7 +103,7 @@ pub fn routes(state: ScmRouteState) -> Router {
         )
         .route(
             "/api/v1/projects/{project_id}/scm/pull-requests",
-            axum::routing::post(request_pr),
+            axum::routing::get(recent_requests).post(request_pr),
         )
         .with_state(state)
 }
@@ -235,6 +235,24 @@ async fn request_pr(
         .await
     {
         Ok(v) => (StatusCode::ACCEPTED, Json(v)).into_response(),
+        Err(e) => map_error(&e, &request_id.0),
+    }
+}
+
+async fn recent_requests(
+    State(state): State<ScmRouteState>,
+    Extension(request_id): Extension<RequestId>,
+    headers: HeaderMap,
+    Path(project_id): Path<String>,
+) -> Response {
+    if let Err(r) = guard(&state, &headers, &request_id.0, false).await {
+        return r;
+    }
+    let Ok(mut conn) = state.auth.pool().acquire().await else {
+        return problem_response(AuthProblem::new(ErrorCode::InternalError, &request_id.0));
+    };
+    match ScmRepository.recent_requests(&mut conn, &project_id).await {
+        Ok(v) => Json(v).into_response(),
         Err(e) => map_error(&e, &request_id.0),
     }
 }

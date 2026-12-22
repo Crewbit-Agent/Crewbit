@@ -191,3 +191,8 @@ export async function saveWiki(project:string,title:string,markdown:string,base?
   });
   return (await request<components['schemas']['WikiResponse']>(wikiPath(project),{method:'POST',body})).version;
 }
+
+export type ScmRequest = components['schemas']['ScmPullRequest'];
+export function recentRequests(projectId:string){
+  return request<ScmRequest[]>('/api/v1/projects/'+encodeURIComponent(projectId)+'/scm/pull-requests');
+}
