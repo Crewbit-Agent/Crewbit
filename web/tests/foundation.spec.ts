@@ -800,3 +800,66 @@ test('catalog: immutable drafts, pin CAS and archived project coverage',async({p
   await page.keyboard.press('Escape');
   expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
 });
+
+test('automation: manual drafts, isolated revisions and no activation',async({page,request,baseURL})=>{
+  const {origin,headers}=await libraryFixture(page,baseURL!,'automation');
+  const kinds=['agents','skills','workflows'];
+  const input={name:'Map',content:'Plan',category:'custom'};
+  for(const kind of kinds){
+    const url='/api/v1/'+kind;
+    expect((await request.get(url)).status()).toBe(401);
+    expect((await page.request.post(url,{headers:{origin},data:input})).status()).toBe(403);
+  }
+  for(const content of ['a\n\nb','x'.repeat(201),Array(33).fill('x').join('\n')]){
+    const r=await page.request.post('/api/v1/workflows',{headers,data:{...input,category:'delivery',content}});
+    expect([400,422]).toContain(r.status());
+  }
+  if(process.env.CREWBIT_COMPARE_AUTOMATION==='1'){
+    test.setTimeout(300000);
+    for(const kind of kinds){
+      await page.goto('/#/'+kind);
+      await expect(page.locator('.aw-page .empty')).toBeVisible();
+      await (await import('./compare-shell')).compareShell(page,false,kind);
+    }
+  }
+  await page.goto('/#/agents');
+  await page.locator('[data-action=agNew]').click();
+  await page.locator('#auth-login-password').fill(ownerSecret);
+  await page.locator('[data-auth-submit]').click();
+  const modal=page.locator('dialog[open]');
+  for(const [i,kind] of kinds.entries()){
+    await page.setViewportSize({width:i===1?390:1440,height:900});
+    await page.evaluate(k=>{location.hash='#/'+k;},kind);
+    const prefix=['ag','sk','wf'][i]!;
+    await page.locator('[data-action='+prefix+'New]').click();
+    await modal.locator('#field-name').fill(kind+' atlas');
+    await modal.locator('#field-content').fill('Review\nPlan');
+    await modal.locator('.btn.primary').click();
+    const link=page.locator('.aw-agent-link');
+    await expect(link).toContainText('v1');
+    await link.click();
+    await modal.locator('[data-action='+prefix+'Edit]').click();
+    await modal.locator('#field-content').fill('Review\nVerify');
+    await modal.locator('.btn.primary').click();
+    await expect(link).toContainText('v2');
+    await page.locator('#'+prefix+'-query').fill('absent');
+    await expect(link).toHaveCount(0);
+    await page.locator('[data-action='+prefix+'Reset]').click();
+    await expect(link).toBeVisible();
+    expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
+  }
+  const login=await page.request.post('/api/v1/auth/login',{headers:{origin},data:{password:ownerSecret}});
+  const fresh={origin,'X-CSRF-Token':(await login.json()).csrf_token};
+  for(const kind of kinds){
+    const url='/api/v1/'+kind;
+    const [item]=await (await page.request.get(url)).json();
+    expect(item.steps).toBe(kind==='workflows'?2:0);
+    const data={...input,category:item.category,row_version:1};
+    expect((await page.request.patch(url+'/'+item.id,{headers:fresh,data})).status()).toBe(409);
+    const versions=await (await page.request.get(url+'/'+item.id+'/versions')).json();
+    expect(versions.map((v:{content:string})=>v.content)).toEqual(['Review\nVerify','Review\nPlan']);
+    const other=kind==='skills'?'agents':'skills';
+    expect((await page.request.get('/api/v1/'+other+'/'+item.id+'/versions')).status()).toBe(404);
+  }
+  expect(await (await page.request.get('/api/v1/agent-adapters')).json()).toMatchObject({manual_mode:true,configured:[]});
+});
