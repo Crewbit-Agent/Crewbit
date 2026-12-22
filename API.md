@@ -247,3 +247,22 @@ running jobs with lease_expires_at <= server time are labelled lease_expired.
 This is a read-only projection, not incident history or a heartbeat diagnosis.
 Only job ID, status, attempt counts, update and lease timestamps are returned.
 Agent Health reads configured adapters from GET /api/v1/agent-adapters.
+
+### Project token charges
+
+Owner session required. Under /api/v1/projects/{project_id}/usage:
+
+- POST /events requires CSRF and one confirmed, final billing record. Send
+  confirmed=true, provider (lowercase), request_id (provider-unique), model,
+  occurred_at (Unix ms), input_tokens and output_tokens (inclusive counts),
+  cost_micros (integer millionths of currency), currency (three uppercase
+  letters), and optionally a job_id already bound to this project. A historical
+  receipt without a job contributes to the project only. Send both money fields
+  null for unavailable pricing; explicit zero means a reported free request.
+  Do not submit provisional values: records are immutable. Exact replay returns
+  204, new import 201, conflicting provider/request_id 409. The server labels
+  imports owner_import; they are not independently verified provider data.
+- GET /summary returns lifetime totals grouped by currency and pricing_source.
+  consumed_units is the sum of cost_micros in that group. Monetary and token
+  totals are decimal integer strings. Empty results mean no records. Do not
+  add currencies together or interpret missing reports as free usage.

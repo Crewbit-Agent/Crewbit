@@ -3,6 +3,7 @@ mod automation;
 mod catalog;
 mod library;
 mod monitoring;
+mod usage;
 use crate::app::RequestId;
 use crate::auth::routes::{csrf_header, problem_response, session_cookie};
 use crate::auth::service::{AuthProblem, AuthState, now_ms};
@@ -142,6 +143,14 @@ pub fn routes(state: DocumentRouteState) -> Router {
         .route(
             "/api/v1/recovery/incidents",
             axum::routing::get(monitoring::incidents),
+        )
+        .route(
+            "/api/v1/projects/{project_id}/usage/summary",
+            axum::routing::get(usage::summary),
+        )
+        .route(
+            "/api/v1/projects/{project_id}/usage/events",
+            axum::routing::post(usage::import),
         )
         .with_state(state)
 }

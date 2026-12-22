@@ -157,3 +157,13 @@ roadmap_publications stores immutable per-project snapshots (including task
 IDs) linked to approved PRD versions. Single-writer transactions validate the
 current plan before editing. Back up first; retain both tables and stop legacy
 writers on rollback. Existing milestones require details before publication.
+
+Migration 0013 preserves the original queue counter as checkpoint_units;
+budget_units still limits that counter. The new nullable consumed_units
+records billed token cost in millionths of cost_currency. Bind the job to
+a project with ExecutionRepository::bind_project in its enqueue transaction.
+Only linked usage_events increment a job. No reports, missing prices or mixed
+currencies yield NULL. Owner imports and provider observations share one
+(provider, request_id) key. Legacy checkpoints are not billing evidence.
+Do not downgrade to a binary that writes consumed_units from checkpoints;
+use a forward correction or restore a consistent pre-upgrade backup.
