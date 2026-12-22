@@ -1030,6 +1030,12 @@ with db:
   await page.locator('[data-action="rsConnect"]').click();
   await expect(sampleRows.last().locator('td').nth(3)).toHaveText(String(before.queued+205));
   await expect(page.locator('.rs-qbar')).toHaveCount(2);
+  await expect(page.locator('.rs-toolbar .pill.neutral')).toBeVisible();
+  await expect(page.locator('.rs-kpis b')).toHaveText(['—','—','—',String(observed.queued)]);
+  await page.locator('[data-action="rsRefresh"]').click();
+  await expect(sampleRows).toHaveCount(3);
+  await expect(page.locator('.rs-offline strong')).toBeVisible();
+  await expect(page.locator('[data-action="rsConnect"]')).toBeEnabled();
   expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
 });
 
