@@ -1,4 +1,5 @@
 //! Authenticated PRD Studio and Wiki Codebase endpoints.
+mod automation;
 mod catalog;
 mod library;
 use crate::app::RequestId;
@@ -134,6 +135,9 @@ pub fn routes(state: DocumentRouteState) -> Router {
             axum::routing::post(catalog::pin),
         )
         .route("/api/v1/history", axum::routing::get(catalog::history))
+        .nest("/api/v1/agents", automation::routes("agents"))
+        .nest("/api/v1/skills", automation::routes("skills"))
+        .nest("/api/v1/workflows", automation::routes("workflows"))
         .with_state(state)
 }
 

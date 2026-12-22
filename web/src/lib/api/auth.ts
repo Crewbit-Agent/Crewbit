@@ -235,3 +235,15 @@ export function saveTemplate(title:string,category:string,markdown:string,item?:
     method:item?'PATCH':'POST',body:JSON.stringify(item?{title,markdown,row_version:item.row_version}:{title,markdown,category})
   });
 }
+
+export type AutomationKind='agents'|'skills'|'workflows';
+export type AutomationSummary=components['schemas']['AutomationSummary'];
+export type AutomationRevision=components['schemas']['AutomationRevision'];
+export const automationList=(kind:AutomationKind)=>request<AutomationSummary[]>('/api/v1/'+kind);
+export const automationVersions=(kind:AutomationKind,id:string)=>
+  request<AutomationRevision[]>('/api/v1/'+kind+'/'+encodeURIComponent(id)+'/versions');
+export function saveAutomation(kind:AutomationKind,input:components['schemas']['AutomationCreate'],base?:AutomationSummary){
+  return request<AutomationSummary>('/api/v1/'+kind+(base?'/'+encodeURIComponent(base.id):''),{
+    method:base?'PATCH':'POST',body:JSON.stringify(base?{...input,row_version:base.row_version}:input)
+  });
+}

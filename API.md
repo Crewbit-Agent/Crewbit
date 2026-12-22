@@ -229,3 +229,13 @@ revision. POST /templates/{id}/pin changes pinned only. Both require row_version
 the latest 50 snapshots. GET /api/v1/history lists up to 200 archived projects
 or nonempty projects with all tasks done and completed, with live local counts
 including connection-fenced release observations. Counts are not archive snapshots.
+
+### Automation authoring slice
+Owner-only GET/POST /api/v1/{agents,skills,workflows}, PATCH /:id and GET
+/:id/versions operate on local inert drafts only (200 latest summaries,
+50 latest revisions per draft). Writes require CSRF. Supply name (1–100
+characters), category and content (up to 30000 bytes); PATCH also requires
+row_version, with stale or wrong-kind writes rejected as 409. Agents use
+custom instructions, skills global Markdown, and manual workflows a linear
+outline of 1–32 nonempty lines of up to 200 characters. These records are
+not runtime identities, validated skills, executable DAGs or authorizations.
