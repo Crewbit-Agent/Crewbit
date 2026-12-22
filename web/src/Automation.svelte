@@ -14,8 +14,14 @@
     workflows:['delivery','planning','quality','recovery','knowledge','release','maintenance']
   };
   const states=['idle','running','waiting','stalled','recovering','offline','failed'];
+  const tones=['neutral','info','planned','warning','info','neutral','danger'];
+  const statusLabel=(key:string,english:boolean)=>english?key.charAt(0).toUpperCase()+key.slice(1):labels[key];
   const icons=['circle','loader-circle','hourglass','triangle-alert','refresh-ccw','wifi-off','octagon-x'];
-  const labels:Record<string,string>={custom:'Kustom',planning:'Perencanaan',design:'Desain',engineering:'Rekayasa',quality:'Kualitas',security:'Keamanan',operations:'Operasi',knowledge:'Pengetahuan',writing:'Penulisan',delivery:'Pengiriman',recovery:'Pemulihan',release:'Rilis',maintenance:'Pemeliharaan',idle:'Siaga',running:'Berjalan',waiting:'Menunggu',stalled:'Terhenti',recovering:'Memulihkan',offline:'Luring',failed:'Gagal'};
+  const labels:Record<string,string>={custom:'Kustom',planning:'Perencanaan',design:'Desain',engineering:'Rekayasa',quality:'Kualitas',security:'Keamanan',operations:'Operasi',knowledge:'Pengetahuan',writing:'Penulisan',delivery:'Pengiriman',recovery:'Pemulihan',release:'Rilis',maintenance:'Pemeliharaan',idle:'Siaga',running:'Berjalan',waiting:'Menunggu',stalled:'Tersendat',recovering:'Memulihkan',offline:'Luring',failed:'Gagal'};
+  let view='cards';
+  $: activeProjects=projects.filter(p=>p.archived_at==null&&p.status!=='archived');
+  $: views=[['cards','layout-grid',en?'Cards':'Kartu'],['list','list',en?'List':'Daftar']] as const;
+  $: unassigned=en?'Unassigned':'Belum ditugaskan';
   let rows:AutomationSummary[]=[],versions:AutomationRevision[]=[];
   let base:AutomationSummary|undefined;
   let query='',filter='',sort='recent',state='',name='',category='',content='',error='';
@@ -74,13 +80,25 @@
     <div class="aw-status-strip" role="group" aria-label="Status">
       <button type="button" class="aw-stat-chip" class:on={!state} data-action="agStatusFilter" aria-pressed={!state} on:click={()=>state=''}><span>{en?'All':'Semua'}</span><b class="num">{rows.length}</b></button>
       {#each states as key,i (key)}
-        <button type="button" class="aw-stat-chip" class:on={state===key} data-action="agStatusFilter" data-value={key} aria-pressed={state===key} on:click={()=>state=state===key?'':key}><Icon name={icons[i]!} size={15}/><span>{en?key:labels[key]}</span><b class="num">0</b></button>
+        <button type="button" class="aw-stat-chip" class:on={state===key} data-action="agStatusFilter" data-value={key} aria-pressed={state===key} on:click={()=>state=state===key?'':key}><Icon name={icons[i]!} size={15} tone={'tone '+tones[i]}/><span>{statusLabel(key,en)}</span><b class="num">0</b></button>
       {/each}
     </div>
-    {#if projects.length}
-      <section class="panel aw-team"><div class="od-row between wrap g8"><div class="od-field g4"><h3 aria-level="2">{en?'Project teams':'Tim proyek'}</h3><small>{registry?.manual_mode?(en?'Manual mode':'Mode manual'):'—'}</small></div><span class="pill neutral"><Icon name="users" size={14}/>{registry?.configured.filter(a=>a.enabled).length??'—'} adapter</span></div>
-        <div class="aw-team-grid">{#each projects.filter(p=>!p.archived_at) as p (p.id)}
-          <div class="aw-team-row"><span class="aw-team-name"><Icon name="folder" size={15}/><span class="od-field g4"><strong class="od-truncate">{p.name}</strong><small>0 {heading.toLowerCase()}</small></span></span><span class="aw-team-avatars"><small>{en?'Unassigned':'Belum ditugaskan'}</small></span></div>
+    {#if activeProjects.length}
+      <section class="panel aw-team">
+        <div class="od-row between wrap g8">
+          <div class="od-field g4">
+            <h3 aria-level="2">{en?'Team composition':'Komposisi tim'}</h3>
+            <small>{en?'Only enabled profiles count toward each active project’s team. Draft profiles cannot be assigned or provide capacity.':'Hanya profil aktif yang dihitung dalam tim setiap proyek aktif. Profil draf belum dapat ditugaskan atau menyediakan kapasitas.'}</small>
+          </div>
+          <span class="pill neutral"><Icon name="users" size={14}/>{loading||error?'—':0} {en?'enabled':'aktif'}</span>
+        </div>
+        <div class="aw-team-grid">{#each activeProjects as p (p.id)}
+          <div class="aw-team-row">
+            <span class="aw-team-name"><Icon name={p.status==='planned'?'folder-closed':'folder'} size={15}/>
+              <span class="od-field g4"><strong class="od-truncate">{p.name}</strong><small>{loading||error?'—':0} {heading.toLowerCase()} · {loading||error?'—':0} {en?'slots':'slot'}</small></span>
+            </span>
+            <span class="aw-team-avatars"><small>{loading||error?'—':unassigned}</small></span>
+          </div>
         {/each}</div>
       </section>
     {/if}
@@ -90,10 +108,17 @@
     {#if !agent}
       <label class="drop"><Icon name="layers" size={16}/><span class="sr">{en?'Category':'Kategori'}</span><select id={prefix+'-category'} bind:value={filter}><option value="">{en?'All categories':'Semua kategori'}</option>{#each categories[kind] as c (c)}<option value={c}>{en?c:labels[c]??c}</option>{/each}</select><Icon name="chevron-down" size={14}/></label>
     {/if}
-    <label class="drop"><Icon name="circle-dot" size={16}/><span class="sr">Status</span><select id={prefix+(agent?'-status':'-state')} bind:value={state}><option value="">{en?'All statuses':'Semua status'}</option><option value="draft">{draft}</option>{#if agent}{#each states as k (k)}<option value={k}>{en?k:labels[k]}</option>{/each}{/if}</select><Icon name="chevron-down" size={14}/></label>
+    <label class="drop"><Icon name="circle-dot" size={16}/><span class="sr">Status</span><select id={prefix+(agent?'-status':'-state')} bind:value={state}><option value="">{en?'All statuses':'Semua status'}</option><option value="draft">{draft}</option>{#if agent}{#each states as k (k)}<option value={k}>{statusLabel(k,en)}</option>{/each}{/if}</select><Icon name="chevron-down" size={14}/></label>
     <label class="drop"><Icon name={kind==='workflows'?'zap':'folder'} size={16}/><span class="sr">{en?'Scope':'Lingkup'}</span><select disabled id={agent?'ag-project':skill?'sk-scope':'wf-trigger'}><option>{agent?(en?'All projects':'Semua proyek'):skill?'Global':'Manual'}</option></select><Icon name="chevron-down" size={14}/></label>
     <span class="od-fill"></span>
     <label class="drop"><Icon name="arrow-down-up" size={16}/><span class="sr">{en?'Sort':'Urutkan'}</span><select id={prefix+'-sort'} bind:value={sort}><option value="recent">{en?'Recent':'Terbaru'}</option><option value="name">A–Z</option></select><Icon name="chevron-down" size={14}/></label>
+    {#if agent}
+      <div class="segments icons-only" role="group" aria-label={en?'View':'Tampilan'}>
+        {#each views as [key,icon,label] (key)}
+          <button type="button" data-action="agView" data-value={key} aria-label={label} title={label} aria-pressed={view===key} on:click={()=>view=key}><Icon name={icon} size={17}/></button>
+        {/each}
+      </div>
+    {/if}
   </div>
   <div id={prefix+'-results'} aria-live="polite">
     {#if loading}<p role="status">{en?'Loading…':'Memuat…'}</p>
@@ -104,6 +129,32 @@
         <p>{agent?(en?'Clear the filters or create a new profile.':'Hapus filter atau buat profil baru.'):(en?'Clear the filters or create a draft.':'Hapus filter atau buat draf.')}</p>
         <button class="btn secondary" data-action={prefix+'Reset'} on:click={reset}><Icon name="rotate-ccw"/><span>{en?'Clear filters':'Hapus filter'}</span></button>
       </div></section>
+    {:else if agent&&view==='cards'}
+      <div class="aw-grid">
+        {#each visible as r (r.id)}
+          <article class="panel aw-card aw-off">
+            <button type="button" class="aw-card-main" data-action="agOpen" data-value={r.id} disabled={busy} on:click={()=>open(r)}>
+              <span class="aw-card-top">
+                <span class="aw-avatar"><Icon name="bot"/></span>
+                <span class="od-field od-fill g4"><strong class="od-truncate">{r.name}</strong><small>{en?r.category:labels[r.category]??r.category} · v{r.row_version}</small></span>
+                <span class="pill planned"><Icon name="pencil" size={14}/>{draft}</span>
+              </span>
+              <span class="aw-current aw-quiet od-row g8"><Icon name="minus" size={15}/><small>{en?'No current task':'Tidak ada tugas saat ini'}</small></span>
+              <span class="aw-tags"><span class="aw-tag aw-more">{en?'No skills assigned':'Belum ada skill'}</span></span>
+              <span class="aw-card-meta">
+                <span class="od-row g4"><Icon name="cpu" size={14}/><span class="od-truncate">Model —</span></span>
+                <span class="aw-meta-sep"></span><span class="od-row g4"><Icon name="server" size={14}/><span>Adapter —</span></span>
+                <span class="aw-fill"></span><span class="num">—</span>
+              </span>
+            </button>
+            <div class="aw-card-foot">
+              <span class="small od-row g8"><Icon name="folder" size={14}/><span class="od-truncate">{unassigned}</span></span>
+              <span class="aw-fill"></span><span class="pill neutral"><Icon name="circle-pause" size={14}/>{en?'Disabled':'Nonaktif'}</span>
+              <button type="button" class="btn secondary compact" data-action="agQuick" disabled><Icon name="circle-play" size={15}/><span>{en?'Enable':'Aktifkan'}</span></button>
+            </div>
+          </article>
+        {/each}
+      </div>
     {:else}
       <div class="panel aw-table {agent?'':prefix+'-table'}" role="table" aria-label={heading}>
         <div class="aw-row aw-labels" role="row">{#each columns as col (col)}<span role="columnheader">{col}</span>{/each}<span role="columnheader"><span class="sr">{en?'Actions':'Aksi'}</span></span></div>

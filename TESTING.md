@@ -218,3 +218,9 @@ Before comparing resources, the test reads the authenticated
 Each case verifies both localized queue lines against that snapshot and
 records the three counts in `queue`. An isolated telemetry run can have an
 empty queue while the full suite retains jobs from earlier fixtures.
+
+The Agents comparison reads the authenticated test project list, excludes
+archived entries and sends only display names, synthetic IDs and display
+stages to the local reference. It checks both ordered team rosters and
+records `teamCount`. Compare runs with matching counts: earlier tests
+create additional projects that change the grid height.
