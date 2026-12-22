@@ -45,7 +45,10 @@ pub struct ExecutionJob {
     pub checkpoint_json: serde_json::Value,
     pub deadline_at: Option<i64>,
     pub budget_units: Option<i64>,
-    pub consumed_units: i64,
+    pub checkpoint_units: i64,
+    /// Recorded token charges in millionths of `cost_currency`; unknown for incomplete or mixed costs.
+    pub consumed_units: Option<i64>,
+    pub cost_currency: Option<String>,
     pub last_error: Option<String>,
     pub created_at: i64,
     pub updated_at: i64,
@@ -102,6 +105,30 @@ impl ExecutionRepository {
         .execute(&mut *conn)
         .await?;
         self.get_by_key(conn, idempotency_key).await
+    }
+
+    /// Bind a newly enqueued job inside the same enqueue transaction.
+    /// Replays cannot reassign an existing binding or adopt a running job.
+    /// # Errors
+    /// Returns a conflict for a different scope or an already started unbound job.
+    pub async fn bind_project(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+        job_id: &str,
+        project_id: &str,
+    ) -> Result<()> {
+        let result = sqlx::query(
+            "UPDATE execution_jobs SET project_id=?2 WHERE id=?1 AND
+            (project_id=?2 OR (project_id IS NULL AND status='queued' AND attempts=0))",
+        )
+        .bind(job_id)
+        .bind(project_id)
+        .execute(&mut **tx)
+        .await?;
+        if result.rows_affected() != 1 {
+            return Err(StoreError::Conflict("job scope".into()));
+        }
+        Ok(())
     }
 
     /// Claim the oldest ready job. Expired leases are reclaimed with a new
@@ -165,18 +192,18 @@ impl ExecutionRepository {
         conn: &mut SqliteConnection,
         lease: &JobLease,
         checkpoint: &serde_json::Value,
-        consumed_units: i64,
+        checkpoint_units: i64,
         now_ms: i64,
     ) -> Result<()> {
-        if consumed_units < 0 {
+        if checkpoint_units < 0 {
             return Err(StoreError::Invalid(
-                "consumed_units cannot be negative".to_owned(),
+                "checkpoint_units cannot be negative".to_owned(),
             ));
         }
         let checkpoint = serde_json::to_string(checkpoint)
             .map_err(|err| StoreError::Invalid(format!("checkpoint: {err}")))?;
         let updated = sqlx::query(
-            "UPDATE execution_jobs SET checkpoint_json=?3, consumed_units=?4, updated_at=?5
+            "UPDATE execution_jobs SET checkpoint_json=?3, checkpoint_units=?4, updated_at=?5
              WHERE id=?1 AND fence=?2 AND status='running' AND lease_owner IS NOT NULL
              AND lease_expires_at > ?5
              AND (budget_units IS NULL OR ?4 <= budget_units)",
@@ -184,7 +211,7 @@ impl ExecutionRepository {
         .bind(&lease.id)
         .bind(lease.fence)
         .bind(checkpoint)
-        .bind(consumed_units)
+        .bind(checkpoint_units)
         .bind(now_ms)
         .execute(&mut *conn)
         .await?;
@@ -271,7 +298,7 @@ impl ExecutionRepository {
     /// # Errors
     /// Returns not-found when the key is unknown, or a query error.
     pub async fn get_by_key(&self, conn: &mut SqliteConnection, key: &str) -> Result<ExecutionJob> {
-        let row: JobRow = sqlx::query_as("SELECT id,idempotency_key,kind,payload_json,status,attempts,max_attempts,next_attempt_at,lease_owner,lease_expires_at,fence,checkpoint_json,deadline_at,budget_units,consumed_units,last_error,created_at,updated_at FROM execution_jobs WHERE idempotency_key=?1")
+        let row: JobRow = sqlx::query_as("SELECT id,idempotency_key,kind,payload_json,status,attempts,max_attempts,next_attempt_at,lease_owner,lease_expires_at,fence,checkpoint_json,deadline_at,budget_units,checkpoint_units,consumed_units,cost_currency,last_error,created_at,updated_at FROM execution_jobs WHERE idempotency_key=?1")
             .bind(key).fetch_optional(&mut *conn).await?.ok_or_else(|| StoreError::NotFound(format!("job `{key}`")))?;
         Ok(row.into())
     }
@@ -308,7 +335,9 @@ struct JobRow {
     checkpoint_json: String,
     deadline_at: Option<i64>,
     budget_units: Option<i64>,
-    consumed_units: i64,
+    checkpoint_units: i64,
+    consumed_units: Option<i64>,
+    cost_currency: Option<String>,
     last_error: Option<String>,
     created_at: i64,
     updated_at: i64,
@@ -330,7 +359,9 @@ impl From<JobRow> for ExecutionJob {
             checkpoint_json: serde_json::from_str(&r.checkpoint_json).unwrap_or_default(),
             deadline_at: r.deadline_at,
             budget_units: r.budget_units,
+            checkpoint_units: r.checkpoint_units,
             consumed_units: r.consumed_units,
+            cost_currency: r.cost_currency,
             last_error: r.last_error,
             created_at: r.created_at,
             updated_at: r.updated_at,
@@ -353,6 +384,61 @@ mod tests {
         .await
         .unwrap();
         (pool, dir)
+    }
+
+    #[tokio::test]
+    async fn checkpoint_does_not_replace_billed_cost() {
+        let (pool, _dir) = pool().await;
+        let repo = ExecutionRepository;
+        let mut tx = pool.begin().await.unwrap();
+        for id in ["a", "b"] {
+            sqlx::query("INSERT INTO projects(id,slug,name,status,local_storage_state,storage_relpath,scm_state,created_at,updated_at)
+                VALUES(?1,?1,?1,'active','ready',?1,'not_configured',1,1)")
+                .bind(id).execute(&mut *tx).await.unwrap();
+        }
+        let job = repo
+            .enqueue(
+                &mut tx,
+                "metered",
+                "model",
+                &serde_json::json!({}),
+                2,
+                None,
+                Some(10),
+                10,
+            )
+            .await
+            .unwrap();
+        assert_eq!(job.consumed_units, None);
+        repo.bind_project(&mut tx, &job.id, "a").await.unwrap();
+        assert!(repo.bind_project(&mut tx, &job.id, "b").await.is_err());
+        tx.commit().await.unwrap();
+        let mut c = pool.acquire().await.unwrap();
+        let lease = repo
+            .claim_next(&mut c, "model", "worker", 11, 100)
+            .await
+            .unwrap()
+            .unwrap();
+        for (id, cost, expected) in [
+            ("a", Some(17), Some(17)),
+            ("b", None, None),
+            ("c", Some(2), None),
+        ] {
+            sqlx::query("INSERT INTO usage_events(provider,request_id,project_id,job_id,model,input_tokens,output_tokens,cost_micros,currency,pricing_source,occurred_at)
+                VALUES('fixture',?1,'a',?2,'fixture',1,1,?3,?4,'provider',12)")
+                .bind(id).bind(&job.id).bind(cost).bind(cost.map(|_|"USD")).execute(&mut *c).await.unwrap();
+            repo.checkpoint(&mut c, &lease, &serde_json::json!({}), 7, 15)
+                .await
+                .unwrap();
+            let saved = repo.get_by_key(&mut c, "metered").await.unwrap();
+            assert_eq!(saved.consumed_units, expected);
+            assert_eq!(saved.checkpoint_units, 7);
+        }
+        assert!(
+            repo.checkpoint(&mut c, &lease, &serde_json::json!({}), 11, 16)
+                .await
+                .is_err()
+        );
     }
 
     #[tokio::test]

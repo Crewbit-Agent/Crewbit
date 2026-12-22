@@ -250,3 +250,7 @@ export function saveAutomation(kind:AutomationKind,input:components['schemas']['
 
 export type RecoverySignal=components['schemas']['RecoverySignal'];
 export const recoverySignals=()=>request<RecoverySignal[]>('/api/v1/recovery/incidents');
+
+export type UsageTotal = components['schemas']['UsageTotal'];
+export const projectUsage = (id: string) =>
+  request<UsageTotal[]>(`/api/v1/projects/${encodeURIComponent(id)}/usage/summary`);

@@ -909,3 +909,44 @@ with db:
   expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
   expect(await (await page.request.get(url)).json()).toEqual(jobs);
 });
+
+test('usage: precise project receipts, privacy, scope and replay',async({page,request,baseURL})=>{
+  const {projectId,legacy,headers,origin}=await libraryFixture(page,baseURL!,'usage');
+  const path=(id:string)=>'/api/v1/projects/'+id+'/usage/';
+  const summary=async(id=projectId)=>(await page.request.get(path(id)+'summary')).json();
+  expect((await request.get(path(projectId)+'summary')).status()).toBe(401);
+  expect(await summary()).toEqual([]);
+  await page.goto('/#/usage');
+  await page.locator('#us-project').selectOption(projectId);
+  await expect(page.locator('#us-body .empty')).toBeVisible();
+  if(process.env.CREWBIT_COMPARE_USAGE==='1'){
+    test.setTimeout(300000);
+    await (await import('./compare-shell')).compareShell(page,false,'usage');
+    await page.locator('#us-project').selectOption(projectId);
+  }
+  const data={confirmed:true,provider:'fixture',model:'test',request_id:'req-one',input_tokens:100,output_tokens:12,cost_micros:1234567,currency:'USD',occurred_at:1000};
+  const post=async(change:Record<string,unknown>={},id=projectId)=>(await page.request.post(path(id)+'events',{headers,data:{...data,...change}})).status();
+  expect((await page.request.post(path(projectId)+'events',{headers:{origin},data})).status()).toBe(403);
+  expect(await post({confirmed:false})).toBe(400);
+  expect(await post({cost_micros:-1})).toBe(400);
+  expect(await post({currency:null})).toBe(400);
+  expect(await post({job_id:'missing'})).toBe(404);
+  expect((await Promise.all([post(),post()])).sort()).toEqual([201,204]);
+  expect(await post({cost_micros:0})).toBe(409);
+  expect(await post({},legacy)).toBe(409);
+  expect(await post({request_id:'req-two',cost_micros:1})).toBe(201);
+  expect(await summary()).toEqual([{pricing_source:'owner_import',currency:'USD',consumed_units:'1234568',requests:2,input_tokens:'200',output_tokens:'24'}]);
+  await page.locator('[data-action=usReset]').click();
+  await expect(page.locator('.mon-kpi .num').nth(1)).toHaveText(/USD 1[.,]234568/);
+  expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
+  expect(await post({request_id:'req-free',cost_micros:0,currency:'EUR'})).toBe(201);
+  expect(await post({request_id:'req-unknown',cost_micros:null,currency:null})).toBe(201);
+  expect((await summary()).map((r:{consumed_units:string|null})=>r.consumed_units)).toEqual([null,'0','1234568']);
+  await page.reload();
+  await page.locator('#us-project').selectOption(projectId);
+  await expect(page.locator('#us-body tbody tr')).toHaveCount(3);
+  await expect(page.locator('.mon-kpi .num').nth(1)).toHaveText('—');
+  await page.locator('#us-project').selectOption(legacy);
+  await expect(page.locator('#us-body .empty')).toBeVisible();
+  expect(await summary(legacy)).toEqual([]);
+});
