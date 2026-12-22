@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { AuthApiError, changePassword, createProject, createRoadmapTask, editRoadmapTask, type DraftEdit, getAuthStatus, getPrd, listAgentAdapters, listPrdVersions, listProjects, listWiki, listRoadmapTasks, getScmConnection, listPrototypePages, login, logout, setup, type AgentRegistry, type Project, type PrdDocument, type PrdVersion, type WikiItem, type RoadmapTask, type ScmConnection, type PrototypePage } from './lib/api/auth';
+  import { AuthApiError, changePassword, createProject, createRoadmapTask, editRoadmapTask, type DraftEdit, getAuthStatus, getPrd, listAgentAdapters, listPrdVersions, listProjects, listRoadmapTasks, getScmConnection, listPrototypePages, login, logout, setup, type AgentRegistry, type Project, type PrdDocument, type PrdVersion, type RoadmapTask, type ScmConnection, type PrototypePage } from './lib/api/auth';
 
   type View = 'loading' | 'setup' | 'login' | 'workspace';
   let view: View = 'loading';
@@ -16,7 +16,7 @@
   let selectedProject: Project | undefined;
   let prd: PrdDocument | undefined;
   let prdVersions: PrdVersion[] = [];
-  let wiki: WikiItem[] = [];
+
   let prdProblem = '';
   let taskState: 'loading' | 'ready' | 'error' = 'loading';
   let roadmapTasks: RoadmapTask[] = [];
@@ -44,6 +44,7 @@
     view = 'login';
     error = locale === 'en' ? 'Sign in again and review the draft before submitting.' : 'Login kembali dan tinjau draf sebelum mengirim.';
   }
+  import Wiki from './Wiki.svelte';
   import PrototypeStudio from './PrototypeStudio.svelte';
   import Roadmap from './Roadmap.svelte';
   import Icon from './Icon.svelte';
@@ -91,7 +92,7 @@
   function toggleTheme(): void { theme = theme === 'dark' ? 'light' : 'dark'; applyPreferences(); }
   function toggleLocale(): void { locale = locale === 'en' ? 'id' : 'en'; applyPreferences(); }
   function label(name: string): string { if (locale === 'en') return name; const labels: Record<string,string> = { Overview:'Ringkasan', Projects:'Proyek', 'PRD Studio':'Studio PRD', 'Prototype Studio':'Studio Prototipe', Kanban:'Kanban', Roadmap:'Peta Jalan', 'Wiki Codebase':'Wiki Kode', Repository:'Repositori', Issues:'Isu', Branches:'Cabang', 'Pull Requests':'Pull Request', 'CI/CD':'CI/CD', Releases:'Rilis', 'Template Library':'Pustaka Template', 'Knowledge Base':'Basis Pengetahuan', 'Project History':'Riwayat Proyek', Agents:'Agen', Skills:'Keahlian', Workflows:'Alur Kerja', 'Agent Health':'Kesehatan Agen', 'Recovery Center':'Pusat Pemulihan', 'Execution Logs':'Log Eksekusi', 'Token & Cost Usage':'Penggunaan Token & Biaya', 'Resource Monitor':'Monitor Sumber Daya', Integrations:'Integrasi', Notifications:'Notifikasi', Settings:'Pengaturan' }; return labels[name] ?? name; }
-  void agentRegistry; void prd; void prdVersions; void wiki; void prdProblem; void roadmapTasks; void scmConnection; void prototypePages; void editorZoom; void updatePassword;
+  void agentRegistry; void prd; void prdVersions; void prdProblem; void roadmapTasks; void scmConnection; void prototypePages; void editorZoom; void updatePassword;
 
 
   let projectStage: Project['status'] | '' = '';
@@ -237,7 +238,7 @@
     selectedProject = undefined;
     prd = undefined;
     prdVersions = [];
-    wiki = [];
+
     taskState = 'loading';
     roadmapTasks = [];
     scmConnection = null;
@@ -260,16 +261,16 @@
     selectedProject = project;
     localStorage.setItem('crewbit.selectedProject', project.id);
     const results = await Promise.allSettled([
-      getPrd(project.id).then(async doc => ({doc,versions:await listPrdVersions(project.id)})), listWiki(project.id),
+      getPrd(project.id).then(async doc => ({doc,versions:await listPrdVersions(project.id)})),
       listRoadmapTasks(project.id), getScmConnection(project.id), listPrototypePages(project.id)
     ]);
     if (revision !== documentRevision) return;
-    const [doc, entries, tasks, scm, pages] = results;
+    const [doc, tasks, scm, pages] = results;
     if (doc.status === 'fulfilled') {
       prd = doc.value.doc;
       prdVersions = doc.value.versions;
     }
-    if (entries.status === 'fulfilled') wiki = entries.value;
+
     taskState = tasks.status === 'fulfilled' ? 'ready' : 'error';
     if (tasks.status === 'fulfilled') roadmapTasks = tasks.value;
     if (scm.status === 'fulfilled') scmConnection = scm.value;
@@ -310,7 +311,7 @@
       cancel={() => { draft = undefined; error = ''; }} />
   {/if}
   <main id="work" class="frame" tabindex="-1">
-    {#if activeRoute !== 'Overview' && activeRoute !== 'Projects' && activeRoute !== 'Kanban' && activeRoute !== 'PRD Studio' && activeRoute !== 'Roadmap' && activeRoute !== 'Prototype Studio'}
+    {#if activeRoute !== 'Overview' && activeRoute !== 'Projects' && activeRoute !== 'Kanban' && activeRoute !== 'PRD Studio' && activeRoute !== 'Roadmap' && activeRoute !== 'Prototype Studio' && activeRoute !== 'Wiki Codebase'}
       <div class="page-heading od-row between wrap g16">
         <h1 tabindex="-1">{label(activeRoute)}</h1>
         <div class="od-cluster g12">
@@ -363,7 +364,12 @@
             }} />
         {/key}
       {/if}
-    {:else if activeRoute === 'Wiki Codebase'}<section class="surface"><p class="eyebrow">Knowledge</p><h2>Wiki Codebase</h2>{#if wiki.length}<div class="stack-list">{#each wiki as item (item.id)}<article><h3>{item.title}</h3><p class="muted">{item.slug}</p></article>{/each}</div>{:else}<p class="muted">No wiki entries for the selected project.</p>{/if}</section>
+    {:else if activeRoute === 'Wiki Codebase'}
+      {#if selectedProject}
+        {#key selectedProject.id}
+          <Wiki project={selectedProject} {locale} {navigate} reauth={()=>{clearProject();projects=[];view='login';}}/>
+        {/key}
+      {:else}<button class="btn primary" on:click={()=>navigate('projects')}>{locale==='en'?'Select a project':'Pilih proyek'}</button>{/if}
     {:else if activeRoute === 'Kanban'}
       {#if taskDraft && selectedProject && taskDraft.projectId === selectedProject.id}
         <TaskDrawer {theme} {toggleTheme} {toggleLocale} {locale} {busy} {taskState}

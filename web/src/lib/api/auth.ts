@@ -175,3 +175,19 @@ export function snapshotPrototype(project:string,page:string,revision:number) {
   });
 }
 export function hasSessionToken(){return !!csrfToken;}
+
+export type WikiVersion=components['schemas']['KnowledgeVersion'];
+function wikiPath(project:string){return '/api/v1/projects/'+encodeURIComponent(project)+'/wiki';}
+export function wikiVersions(project:string,id:string){
+  return request<WikiVersion[]>(wikiPath(project)+'/'+encodeURIComponent(id)+'/versions');
+}
+export function wikiSearch(project:string,q:string){
+  return request<components['schemas']['WikiSearchHit'][]>(wikiPath(project)+'/search?q='+encodeURIComponent(q));
+}
+export async function saveWiki(project:string,title:string,markdown:string,base?:WikiVersion){
+  const body=JSON.stringify({title,markdown});
+  if(base)return request<WikiVersion>(wikiPath(project)+'/'+encodeURIComponent(base.note_id)+'/versions',{
+    method:'POST',headers:{'If-Match':JSON.stringify(base.id)},body
+  });
+  return (await request<components['schemas']['WikiResponse']>(wikiPath(project),{method:'POST',body})).version;
+}

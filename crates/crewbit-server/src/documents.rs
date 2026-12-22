@@ -10,6 +10,7 @@ use crewbit_core::ErrorCode;
 use crewbit_store::{KnowledgeRepository, PrdRepository, SourceKind};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use sqlx::Connection;
 use std::sync::Arc;
 
 #[derive(Clone)]
@@ -378,9 +379,10 @@ async fn wiki_create(
     };
     let id = format!("wiki_{}", uuid::Uuid::new_v4().simple());
     let result = async {
+        let mut tx = c.begin_with("BEGIN IMMEDIATE").await?;
         let note = KnowledgeRepository
             .create_note(
-                &mut c,
+                &mut tx,
                 &id,
                 Some(&project_id),
                 &format!("project:{project_id}"),
@@ -392,7 +394,7 @@ async fn wiki_create(
             .await?;
         let version = KnowledgeRepository
             .create_version(
-                &mut c,
+                &mut tx,
                 &id,
                 &body.markdown,
                 &digest(&body.markdown),
@@ -400,6 +402,7 @@ async fn wiki_create(
                 now_ms(),
             )
             .await?;
+        tx.commit().await?;
         Ok::<_, crewbit_store::StoreError>(WikiResponse { note, version })
     }
     .await;
@@ -445,21 +448,40 @@ async fn wiki_version(
     let Ok(mut c) = state.auth.pool().acquire().await else {
         return problem_response(AuthProblem::new(ErrorCode::InternalError, &req.0));
     };
-    let owned = KnowledgeRepository.get_note_by_id(&mut c, &note_id).await;
-    if !matches!(owned, Ok(ref note) if note.project_id.as_deref() == Some(project_id.as_str())) {
-        return problem_response(AuthProblem::new(ErrorCode::NotFound, &req.0));
+    let result = async {
+        let mut tx = c.begin_with("BEGIN IMMEDIATE").await?;
+        let note = KnowledgeRepository
+            .get_note_by_id(&mut tx, &note_id)
+            .await?;
+        if note.project_id.as_deref() != Some(project_id.as_str()) {
+            return Err(crewbit_store::StoreError::NotFound("wiki note".into()));
+        }
+        if let Some(expected) = headers.get(axum::http::header::IF_MATCH) {
+            let current = format!(
+                "\"{}\"",
+                note.current_version_id.as_deref().unwrap_or_default()
+            );
+            if expected.as_bytes() != current.as_bytes() {
+                return Err(crewbit_store::StoreError::Conflict(
+                    "stale wiki version".into(),
+                ));
+            }
+        }
+        let saved = KnowledgeRepository
+            .create_version(
+                &mut tx,
+                &note_id,
+                &body.markdown,
+                &digest(&body.markdown),
+                None,
+                now_ms(),
+            )
+            .await?;
+        tx.commit().await?;
+        Ok(saved)
     }
-    match KnowledgeRepository
-        .create_version(
-            &mut c,
-            &note_id,
-            &body.markdown,
-            &digest(&body.markdown),
-            None,
-            now_ms(),
-        )
-        .await
-    {
+    .await;
+    match result {
         Ok(v) => (StatusCode::CREATED, Json(v)).into_response(),
         Err(e) => err(&e, &req.0),
     }
