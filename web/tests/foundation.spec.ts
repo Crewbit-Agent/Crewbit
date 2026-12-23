@@ -1299,7 +1299,9 @@ with db:
   await expect(page.locator('html')).toHaveAttribute('data-theme','light');
   const fields=page.locator('.sys-setting-card .field');
   await expect(fields).toHaveCount(9);
-  await expect(fields.locator('input:disabled, select:disabled')).toHaveCount(7);
+  await expect(fields.locator('input:disabled, select:disabled, select[aria-disabled=true]')).toHaveCount(7);
+  await expect(page.locator('#field-st-branding')).toHaveAttribute('aria-disabled','true');
+  await expect(page.locator('#field-st-branding')).toHaveAttribute('tabindex','-1');
   await page.locator('#field-st-language').selectOption('en');
   await page.locator('#field-st-theme').selectOption('dark');
   await expect(page.locator('#st-draft-status')).toHaveText('Perubahan belum disimpan');
@@ -1309,21 +1311,43 @@ with db:
   await expect(page.locator('#field-st-language')).toHaveValue('id');
   await expect(page.locator('#field-st-theme')).toHaveValue('light');
   expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
-  for(const [tab,count] of [['execution',10],['development',9],['knowledge',7],['security',4],['storage',2]] as const){
+  for(const [tab,count,stars] of [['execution',10,5],['development',9,0],['knowledge',7,3],['security',4,1],['storage',2,1]] as const){
     await page.locator('[data-action=stTab][data-value='+tab+']').click();
-    await expect(fields.locator('input:disabled, select:disabled')).toHaveCount(count);
+    await expect(fields.locator('input:disabled, select:disabled, select[aria-disabled=true]')).toHaveCount(count);
+    await expect(fields.locator('.required')).toHaveCount(stars);
     await expect(page.locator('[data-action=stSave]')).toBeDisabled();
     expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
   }
+  await page.locator('[data-action=stTab][data-value=execution]').click();
+  await expect(page.locator('#field-st-fallbackPolicy').locator('xpath=..')).toContainText('Model cadangan tidak dapat mengulangi permintaan yang ditolak karena kebijakan atau izin.');
+  await expect(page.locator('#field-st-fallbackPolicy')).toHaveAttribute('aria-describedby','hint-field-st-fallbackPolicy');
+  await page.locator('[data-action=stTab][data-value=storage]').click();
+  await expect(page.locator('#field-st-retention').locator('xpath=..')).toContainText('Retensi menghapus entri lama dari penampil log.');
+  await expect(page.locator('#field-st-retention')).toHaveAttribute('aria-describedby','hint-field-st-retention');
+  await expect(page.locator('[data-action=stPurge]')).toBeDisabled();
+  await expect(page.locator('[data-action=stMigrate]')).toContainText('Tinjau migrasi ruang kerja');
   await expect(page.locator('[data-action=stRestore]')).toBeDisabled();
   await page.locator('.sys-setting-card [data-value=resources]').click();
   await expect(page).toHaveURL(/#\/resources$/);
   await page.goto('/#/settings');
   await page.locator('[data-action=stTab][data-value=about]').click();
   await expect(page.locator('.sys-setting-card dl')).toContainText('MIT');
+  for(const label of ['Versi desain Crewbit','Versi backend','Kompatibilitas runtime','Informasi sistem','Ketersediaan pembaruan','Informasi lisensi']){
+    await expect(page.locator('.sys-setting-card dl')).toContainText(label);
+  }
+  for(const [name,file] of [['Lucide','Lucide-LICENSE.txt'],['Manrope','Manrope-LICENSE.txt'],['JetBrains Mono','JetBrainsMono-LICENSE.txt']] as const){
+    const link=page.locator('.sys-setting-card dl a', {hasText:name});
+    await expect(link).toHaveAttribute('href','/assets/'+file);
+    await expect(link).toHaveAttribute('download',file);
+  }
+  await expect(page.locator('.sys-setting-card .btn.quiet')).toContainText('Sistem desain');
   expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
   await page.locator('[data-action=stTab][data-value=knowledge]').click();
+  await expect(page.locator('#field-st-vault').locator('xpath=..')).toContainText('Gunakan folder relatif seperti workspace/vault.');
+  await expect(page.locator('#field-st-vault')).toHaveAttribute('aria-describedby','hint-field-st-vault');
+  await expect(page.locator('.sys-setting-card section h2', {hasText:'Obsidian Vault'})).toBeVisible();
   await expect(page.locator('[data-action=stVault]')).toBeDisabled();
+  await expect(page.locator('[data-action=stVault]')).toContainText('Tinjau sinkronisasi vault');
   for(const target of ['knowledge','recovery','integrations']){
     const tab=target==='knowledge'?'knowledge':'execution';
     await page.locator('[data-action=stTab][data-value='+tab+']').click();
@@ -1332,7 +1356,9 @@ with db:
     await page.goto('/#/settings');
   }
   await page.locator('[data-action=stTab][data-value=appearance]').click();
-  await expect(fields.locator('select:disabled')).toHaveCount(5);
+  await expect(fields.locator('select:disabled, select[aria-disabled=true]')).toHaveCount(5);
+  await expect(page.locator('#field-st-performance').locator('xpath=..')).toContainText('Kurangi animasi, gradasi, dan efek blur.');
+  await expect(page.locator('#field-st-performance')).toHaveAttribute('aria-describedby','hint-field-st-performance');
   await page.locator('[data-action=stTheme][data-value=dark]').click();
   await page.locator('[data-action=stSave]').click();
   await page.locator('#auth-login-password').fill(ownerSecret);

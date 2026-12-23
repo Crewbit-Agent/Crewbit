@@ -1,4 +1,4 @@
-type Field = readonly [key:string, label:string, local:string, control:'select'|'number'|'text'];
+type Field = readonly [key:string, label:string, local:string, control:'select'|'number'|'text', hint?:readonly [en:string, id:string]];
 
 export const policyFields:Partial<Record<string,readonly Field[]>>={
   security:[
@@ -8,7 +8,7 @@ export const policyFields:Partial<Record<string,readonly Field[]>>={
     ["masking","Secret masking","Penyamaran rahasia","select"],
   ],
   storage:[
-    ["retention","Log retention (days)","Retensi log (hari)","number"],
+    ["retention","Log retention (days)","Retensi log (hari)","number",["Retention cuts older log entries from the viewer. Applying a shorter period can remove log history.","Retensi menghapus entri lama dari penampil log. Periode lebih pendek dapat menghapus riwayat log."]],
     ["migration","Migration policy","Kebijakan migrasi","select"],
   ],
   execution:[
@@ -16,7 +16,7 @@ export const policyFields:Partial<Record<string,readonly Field[]>>={
     ["provider", "Default provider", "Provider default", "select"],
     ["model", "Default primary model", "Model utama default", "select"],
     ["fallback", "Fallback model", "Model cadangan", "select"],
-    ["fallbackPolicy", "Fallback policy", "Kebijakan cadangan", "select"],
+    ["fallbackPolicy", "Fallback policy", "Kebijakan cadangan", "select", ["The fallback cannot retry a policy or permission denial.","Model cadangan tidak dapat mengulangi permintaan yang ditolak karena kebijakan atau izin."]],
     ["concurrency", "Maximum concurrent agents", "Jumlah agent bersamaan maksimum", "number"],
     ["timeout", "Execution timeout (seconds)", "Batas waktu eksekusi (detik)", "number"],
     ["retries", "Maximum recovery retries", "Percobaan pemulihan maksimum", "number"],
@@ -35,7 +35,7 @@ export const policyFields:Partial<Record<string,readonly Field[]>>={
     ["benchmark", "Benchmark", "Benchmark", "select"],
   ],
   knowledge:[
-    ["vault", "Obsidian vault folder", "Folder vault Obsidian", "text"],
+    ["vault", "Obsidian vault folder", "Folder vault Obsidian", "text", ["Use a relative folder such as workspace/vault.","Gunakan folder relatif seperti workspace/vault."]],
     ["retrieval", "Maximum retrieved notes", "Jumlah maksimum catatan yang diambil", "number"],
     ["context", "Context budget (tokens)", "Anggaran konteks (token)", "number"],
     ["sync", "Vault synchronization", "Sinkronisasi vault", "select"],
