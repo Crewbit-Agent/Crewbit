@@ -774,9 +774,14 @@ test('native Knowledge: mobile revision, scoped search, restore and Wiki isolati
   await modal.locator('.primary').click();
   const reader=page.locator('.k-note-body');
   await expect(reader).toContainText('Archipelago');
+  await expect(page.locator('#k-scope option').first()).toHaveText(/Global · /);
   await page.locator('.k-note-entry').click();
   await expect(modal).toContainText('Archipelago');
-  await expect(modal.locator('dl .pair')).toHaveCount(2);
+  await expect(modal.locator('.notice')).toContainText(/Validate this draft|Validasi draf ini/);
+  await expect(modal.locator('dl .pair')).toHaveCount(3);
+  await expect(modal.locator('dl .pair').nth(1)).toContainText(/Unavailable|Belum tersedia/);
+  await expect(modal.locator('details summary')).toContainText('—');
+  await expect(modal.locator('[aria-label="Archive"], [aria-label="Arsipkan"]')).toBeDisabled();
   await modal.locator('details > summary').click();
   await expect(modal.locator('details p')).toBeVisible();
   await modal.locator('[data-action=kNoteEdit]').click();
