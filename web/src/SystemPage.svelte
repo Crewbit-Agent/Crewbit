@@ -1,9 +1,11 @@
 <script lang="ts">
   import {onMount} from 'svelte';
   import {groups,integrationCatalog} from './integrationCatalog';
+  import {policyFields} from './settingsPolicy';
   import Icon from './Icon.svelte';
   import {AuthApiError,hasSessionToken,changeNotice,getAppearance,getInbox,saveAppearance,
     type AgentRegistry,type Appearance,type Notice,type NoticeChange,type Project} from './lib/api/auth';
+  export let navigate:(key:string)=>void;
   export let route:string;
   export let reauth:()=>void;
   export let registry:AgentRegistry|undefined;
@@ -47,6 +49,7 @@
     [['general',en?'General':'Umum','settings'],['appearance',en?'Appearance':'Tampilan','sun'],['execution',en?'Agent & Execution':'Agen & Eksekusi','bot'],
     ['development',en?'Development':'Pengembangan','git-branch'],['knowledge',en?'Knowledge & Memory':'Pengetahuan & Memori','book-open'],
     ['security',en?'Security & Access':'Keamanan & Akses','shield-check'],['storage',en?'Data & Storage':'Data & Penyimpanan','database'],['about',en?'About & System':'Tentang & Sistem','info']];
+  $: policies=policyFields[tab];
   $: current=tabs.find(t=>t[0]===tab);
   $: unread=notices.filter(n=>!n.is_read&&!n.archived).length;
   $: q=query.trim().toLowerCase();
@@ -251,9 +254,57 @@
             <div class="od-cluster g8"><button class="btn quiet" data-action="stCancel" disabled={!changed||busy||!ready} on:click={()=>draft={...saved}}>{en?'Discard draft':'Buang draf'}</button>
             <button class="btn primary" data-action="stSave" disabled={!dirty||busy||!ready} on:click={save}><Icon name="save"/><span>{en?'Save':'Simpan'}</span></button></div>
           </div>
-        {:else if tab==='execution'||tab==='about'}<p>{registry?.manual_mode?(en?'Manual mode':'Mode manual'):'Crewbit'} · {registry?.configured.length??'—'} {en?'configured adapters':'adapter terkonfigurasi'}</p>
+        {:else if policies}
+          <p class="muted">
+            {#if tab==='execution'&&registry}
+              {registry.manual_mode?(en?'Manual mode':'Mode manual'):''}
+              {registry.configured.length} {en?'configured adapters.':'adapter terkonfigurasi.'}
+            {:else if tab==='development'}
+              {en?'Promotion to main requires separate owner approval.':'Promosi ke main memerlukan persetujuan pemilik secara terpisah.'}
+            {:else if tab==='knowledge'}
+              {en?'Local knowledge works without Obsidian.':'Pengetahuan lokal berfungsi tanpa Obsidian.'}
+            {/if}
+            {en?'These settings are unavailable.':'Pengaturan ini belum tersedia.'}
+          </p>
+          <div class="sys-fields">
+            {#each policies as [key,label,local,control] (key)}
+              {@const id='field-st-'+key}
+              <div class="od-field field">
+                <label for={id}>{en?label:local}</label>
+                {#if control==='select'}
+                  <select {id} disabled><option>{en?'Unavailable':'Belum tersedia'}</option></select>
+                {:else}
+                  <input {id} type={control} disabled placeholder={en?'Unavailable':'Belum tersedia'}/>
+                {/if}
+              </div>
+            {/each}
+          </div>
+          <div class="sys-savebar">
+            <p id="st-draft-status" class="small" role="status">{en?'Read only':'Hanya baca'}</p>
+            <div class="od-cluster g8">
+              <button class="btn quiet" data-action="stCancel" disabled>{en?'Discard draft':'Buang draf'}</button>
+              <button class="btn primary" data-action="stSave" disabled><Icon name="save"/><span>{en?'Save':'Simpan'}</span></button>
+            </div>
+          </div>
+        {:else if tab==='about'}<p>{registry?.manual_mode?(en?'Manual mode':'Mode manual'):'Crewbit'} · {registry?.configured.length??'—'} {en?'configured adapters':'adapter terkonfigurasi'}</p>
         {:else}<p class="muted">{en?'These settings are not available yet.':'Pengaturan ini belum tersedia.'}</p>{/if}
       </section>
+      {#if tab==='execution'||tab==='knowledge'}
+        {@const execution=tab==='execution'}
+        {@const target=execution?'integrations':'knowledge'}
+        {@const recovery=en?'Recovery Center':'Pusat Pemulihan'}
+        <section class="panel box sys-section od-stack g16">
+          <div class="od-cluster between"><h2 class="od-row g8"><Icon name={execution?'heart-pulse':'cloud'}/><span>{execution?recovery:'Obsidian'}</span></h2></div>
+          {#if execution}
+            <button class="btn secondary" data-action="route" data-value="recovery" on:click={()=>navigate('recovery')}><Icon name="arrow-right"/><span>{recovery}</span></button>
+          {:else}
+            <button class="btn secondary" data-action="stVault" disabled><Icon name="arrow-right"/><span>{en?'Connect vault':'Hubungkan vault'}</span></button>
+          {/if}
+          <button class="btn quiet" data-action="route" data-value={target} on:click={()=>navigate(target)}>
+            <Icon name={execution?'plug':'book-open'}/><span>{execution?(en?'Integrations':'Integrasi'):(en?'Knowledge Base':'Basis Pengetahuan')}</span>
+          </button>
+        </section>
+      {/if}
     </section>
   {/if}
 </div>

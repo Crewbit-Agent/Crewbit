@@ -1,0 +1,36 @@
+type Field = readonly [key:string, label:string, local:string, control:'select'|'number'|'text'];
+
+export const policyFields:Partial<Record<string,readonly Field[]>>={
+  execution:[
+    ["runtime", "Default runtime", "Runtime default", "select"],
+    ["provider", "Default provider", "Provider default", "select"],
+    ["model", "Default primary model", "Model utama default", "select"],
+    ["fallback", "Fallback model", "Model cadangan", "select"],
+    ["fallbackPolicy", "Fallback policy", "Kebijakan cadangan", "select"],
+    ["concurrency", "Maximum concurrent agents", "Jumlah agent bersamaan maksimum", "number"],
+    ["timeout", "Execution timeout (seconds)", "Batas waktu eksekusi (detik)", "number"],
+    ["retries", "Maximum recovery retries", "Percobaan pemulihan maksimum", "number"],
+    ["cooldown", "Recovery cooldown (seconds)", "Jeda pemulihan (detik)", "number"],
+    ["checkpoint", "Checkpoint interval (seconds)", "Interval checkpoint (detik)", "number"],
+  ],
+  development:[
+    ["owner", "Default repository owner", "Pemilik repositori default", "select"],
+    ["main", "Release branch policy", "Kebijakan branch rilis", "select"],
+    ["develop", "Integration branch policy", "Kebijakan branch integrasi", "select"],
+    ["issueName", "Issue naming format", "Format nama issue", "select"],
+    ["branchName", "Issue branch format", "Format branch issue", "select"],
+    ["approval", "Pull request approval", "Persetujuan pull request", "select"],
+    ["ci", "CI/CD quality gates", "Quality gate CI/CD", "select"],
+    ["testing", "Test suite", "Rangkaian pengujian", "select"],
+    ["benchmark", "Benchmark", "Benchmark", "select"],
+  ],
+  knowledge:[
+    ["vault", "Obsidian vault folder", "Folder vault Obsidian", "text"],
+    ["retrieval", "Maximum retrieved notes", "Jumlah maksimum catatan yang diambil", "number"],
+    ["context", "Context budget (tokens)", "Anggaran konteks (token)", "number"],
+    ["sync", "Vault synchronization", "Sinkronisasi vault", "select"],
+    ["validation", "Knowledge validation", "Validasi pengetahuan", "select"],
+    ["scope", "Default knowledge scope", "Cakupan pengetahuan default", "select"],
+    ["preference", "Global preference proposals", "Usulan preferensi global", "select"],
+  ],
+};
