@@ -29,6 +29,8 @@
   $: sorted=sort==='recent'?rows:[...rows].sort((a,b)=>a.title.localeCompare(b.title,locale));
   $: pages=Math.ceil(sorted.length/12);
   $: current=versions[0];
+  const date=(value:number)=>new Date(value).toLocaleDateString(locale,{year:'numeric',month:'short',day:'numeric'});
+  const dateTime=(value:number)=>new Date(value).toLocaleString(locale,{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});
   onMount(()=>{void load();});
   onDestroy(()=>{serial++;clearTimeout(timer);});
   async function load(id='',refresh=true){
@@ -110,15 +112,15 @@
   <div class="toolbar k-toolbar od-cluster">
     <label class="search"><Icon name="search" size={17}/><span class="sr">{find}</span><input id="library-query" type="search" placeholder={find} maxlength="50" autocomplete="off" bind:value={query} on:input={search}/></label>
     <label class="drop"><Icon name={scope?'folder':'globe'} size={16}/><span class="sr">{en?'Scope':'Lingkup'}</span>
-      <select id="k-scope" value={scope} on:change={e=>{scope=e.currentTarget.value;query='';void load();}}><option value="">Global</option>
-        {#each projects as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
+      <select id="k-scope" value={scope} on:change={e=>{scope=e.currentTarget.value;query='';void load();}}><option value="">{en?'Global · all projects':'Global · semua proyek'}</option>
+        {#each projects as p (p.id)}<option value={p.id}>{p.name}{p.status==='archived'?(en?' · Archived':' · Diarsipkan'):''}</option>{/each}
       </select><Icon name="chevron-down" size={14}/>
     </label>
     {#each [['kind','layers',en?'All types':'Semua jenis'],['status','list-filter',en?'All statuses':'Semua status']] as item (item[0])}
       <label class="drop"><Icon name={item[1]!} size={16}/><span class="sr">{item[2]}</span><select id={'kl-'+item[0]} disabled><option>{item[2]}</option></select><Icon name="chevron-down" size={14}/></label>
     {/each}
-    <button class="btn secondary" disabled data-action="kFilters"><Icon name="sliders-horizontal"/><span>Filter</span></button><span class="od-fill"></span>
-    <label class="drop"><Icon name="arrow-down-up" size={16}/><span class="sr">{en?'Sort':'Urutkan'}</span><select id="kl-sort" value={sort} on:change={e=>{sort=e.currentTarget.value;void load();}}><option value="recent">{en?'Recent':'Terbaru'}</option><option value="az">A–Z</option></select><Icon name="chevron-down" size={14}/></label>
+    <button class="btn secondary" disabled data-action="kFilters"><Icon name="sliders-horizontal"/><span>{en?'Filters':'Filter'}</span></button><span class="od-fill"></span>
+    <label class="drop"><Icon name="arrow-down-up" size={16}/><span class="sr">{en?'Sort':'Urutkan'}</span><select id="kl-sort" value={sort} on:change={e=>{sort=e.currentTarget.value;void load();}}><option value="recent">{en?'Recently updated':'Baru diperbarui'}</option><option value="az">{en?'Name A–Z':'Nama A–Z'}</option></select><Icon name="chevron-down" size={14}/></label>
   </div>
   <div id="k-results">
     {#if loading}<p role="status">{en?'Loading…':'Memuat…'}</p>
@@ -140,10 +142,10 @@
       <div class="k-reader"><div class="panel k-index"><div class="k-index-top od-row between"><strong>{project?.name??'Global'}</strong><span class="count neutral">{rows.length}</span></div>
         {#each sorted.slice((page-1)*12,page*12) as row (row.id)}
           <button type="button" class="k-note-entry" data-action="kSelectNote" data-value={row.id} aria-current={row.id===active.id?'true':undefined} on:click={()=>selectNote(row.id)}>
-            <span class="od-row between"><span class="od-row g4 meta"><Icon name="file-text" size={15}/>Markdown</span><span class="pill neutral">{en?'Draft':'Draf'}</span></span>
+            <span class="od-row between"><span class="od-row g4 meta"><Icon name="file-text" size={15}/>Markdown</span>{#if row.status==='validated'}<span class="pill success"><Icon name="shield-check" size={14}/>{en?'Validated':'Tervalidasi'}</span>{:else}<span class="pill planned"><Icon name="pencil" size={14}/>{en?'Draft':'Draf'}</span>{/if}</span>
             <strong class="od-clamp-2">{row.title}</strong>
             {#if excerpts.has(row.id)}<span class="small od-clamp-2">{excerpts.get(row.id)}</span>{/if}
-            <span class="meta od-row between"><span class="od-truncate">Crewbit</span><span class="od-fixed">{new Date(row.updated_at).toLocaleDateString(locale)}</span></span>
+            <span class="meta od-row between"><span class="od-truncate">Crewbit</span><span class="od-fixed">{date(row.updated_at)}</span></span>
           </button>
         {/each}
         {#if pages>1}<div class="od-row center">
@@ -183,21 +185,24 @@
 {#snippet article()}
   {#if active&&current}
 <div class="od-stack g16">
-        <div class="od-cluster between"><div class="od-cluster"><span class="pill neutral">{en?'Draft':'Draf'}</span>
-          <span class="pill neutral"><Icon name="file-text" size={14}/>{en?'Local note':'Catatan lokal'}</span></div>
+        <div class="od-cluster between"><div class="od-cluster">{#if active.status==='validated'}<span class="pill success"><Icon name="shield-check" size={14}/>{en?'Validated':'Tervalidasi'}</span>{:else}<span class="pill planned"><Icon name="pencil" size={14}/>{en?'Draft':'Draf'}</span>{/if}
+          <span class="pill neutral"><Icon name="clock-3" size={14}/>{en?'Local draft':'Draf lokal'}</span></div>
           <button class="ib" data-action="kNoteHistory" aria-label={history} on:click={()=>open('history')}><Icon name="history"/></button></div>
         <h2>{active.title}</h2>
-        <div class="od-cluster k-meta"><span class="od-row g4"><Icon name="file-text" size={15}/>Markdown</span><span>v{current.version_no}</span><span class="od-row g4"><Icon name={scope?'folder':'globe'} size={14}/>{project?.name??'Global'}</span><span>{new Date(current.created_at).toLocaleString(locale)}</span></div>
+        <div class="od-cluster k-meta"><span class="od-row g4"><Icon name="file-text" size={15}/>Markdown</span><span>v{current.version_no}</span><span class="od-row g4"><Icon name={scope?'folder':'globe'} size={14}/>{project?.name??'Global'}</span><span>{dateTime(current.created_at)}</span></div>
+        <div class="od-cluster g8"></div>
+        {#if active.status==='draft'}<div class="notice neutral od-row-top"><Icon name="pencil" size={18}/><div class="od-fill">{en?'Validate this draft before reusing it.':'Validasi draf ini sebelum menggunakannya lagi.'}</div></div>{/if}
         <div class="od-cluster g8 k-note-actions">
           <button class="btn secondary" data-action="kNoteEdit" disabled={locked} on:click={()=>open('edit')}><Icon name="pencil"/><span>{edit}</span></button>
-          <button class="ib" disabled aria-label={en?'Archive':'Arsipkan'}><Icon name="archive"/></button>
-          <button class="btn primary" disabled><Icon name="shield-check"/><span>{en?'Validate':'Validasi'}</span></button>
+          <button class="ib" disabled aria-label={en?'Archive':'Arsipkan'} title={unavailable}><Icon name="archive"/></button>
+          <button class="btn primary" disabled title={unavailable}><Icon name="shield-check"/><span>{en?'Validate':'Validasi'}</span></button>
         </div><hr/><PrdMarkdown source={current.markdown} {en}/><hr/>
         <dl>
           <div class="pair"><dt>{en?'Source':'Sumber'}</dt><dd>Crewbit</dd></div>
+          <div class="pair"><dt>{en?'Validated by':'Divalidasi oleh'}</dt><dd>{unavailable}</dd></div>
           <div class="pair"><dt>{en?'Vault path':'Lokasi vault'}</dt><dd><code>{unavailable}</code></dd></div>
         </dl>
-        <details><summary>{en?'Usage history':'Riwayat penggunaan'}</summary><p>{unavailable}</p></details>
+        <details><summary>{en?'Usage history':'Riwayat penggunaan'} · —</summary><p>{unavailable}</p></details>
       </div>
   {/if}
 {/snippet}
