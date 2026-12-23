@@ -1067,6 +1067,9 @@ test('usage: precise project receipts, privacy, scope and replay',async({page,re
   expect(await post({request_id:'req-two',cost_micros:1})).toBe(201);
   expect(await summary()).toEqual([{pricing_source:'owner_import',currency:'USD',consumed_units:'1234568',requests:2,input_tokens:'200',output_tokens:'24'}]);
   await page.locator('[data-action=usReset]').click();
+  await expect(page.locator('#us-project')).toHaveValue(projectId);
+  await expect(page.locator('.mon-kpi').first()).toContainText('200 input · 24 output');
+  await expect(page.locator('.mon-kpi .num').first()).toHaveText('224');
   await expect(page.locator('.mon-kpi .num').nth(1)).toHaveText(/USD 1[.,]234568/);
   expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
   expect(await post({request_id:'req-free',cost_micros:0,currency:'EUR'})).toBe(201);
