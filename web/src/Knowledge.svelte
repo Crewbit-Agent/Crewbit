@@ -10,6 +10,8 @@
   let scope='',query='',sort='recent',page=1,serial=0;
   let rows:WikiItem[]=[],versions:WikiVersion[]=[],active:WikiItem|undefined;
   let preview=false;
+  let excerpts=new Map<string,string>();
+  $: unavailable=en?'Unavailable':'Belum tersedia';
   let loading=true,busy=false,failed=false,error='',mode='',title='',body='';
   let reading=false;
   let mobile:HTMLDialogElement;
@@ -37,6 +39,7 @@
       if(refresh){
         const values=await libraryNotes(scope,query.trim());
         if(key!==serial)return;
+        excerpts=new Map();
         rows=values;page=1;
         await tick();
         if(key!==serial)return;
@@ -46,9 +49,19 @@
       const data=await noteVersions(scope,target.id);
       if(key!==serial)return;
       if(!data.length)throw Error();
+      const markdown=data[0]!.markdown;
+      const firstBreak=markdown.indexOf('\n');
+      const text=markdown.startsWith('#')&&firstBreak>=0?markdown.slice(firstBreak+1):markdown;
+      const excerpt=text.replace(/[`#*]/g,'').trim().slice(0,170);
+      excerpts=new Map(excerpts).set(target.id,excerpt);
       active=target;versions=data;
     }catch{if(key===serial)failed=true;}
     finally{if(key===serial)loading=false;}
+  }
+  function resetSearch(){
+    query='';
+    document.getElementById('library-query')?.focus();
+    void load();
   }
   function search(){
     clearTimeout(timer);serial++;loading=true;
@@ -101,7 +114,7 @@
         {#each projects as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
       </select><Icon name="chevron-down" size={14}/>
     </label>
-    {#each [['kind','layers',en?'All types':'Semua tipe'],['status','list-filter',en?'All statuses':'Semua status']] as item (item[0])}
+    {#each [['kind','layers',en?'All types':'Semua jenis'],['status','list-filter',en?'All statuses':'Semua status']] as item (item[0])}
       <label class="drop"><Icon name={item[1]!} size={16}/><span class="sr">{item[2]}</span><select id={'kl-'+item[0]} disabled><option>{item[2]}</option></select><Icon name="chevron-down" size={14}/></label>
     {/each}
     <button class="btn secondary" disabled data-action="kFilters"><Icon name="sliders-horizontal"/><span>Filter</span></button><span class="od-fill"></span>
@@ -110,9 +123,17 @@
   <div id="k-results">
     {#if loading}<p role="status">{en?'Loading…':'Memuat…'}</p>
     {:else if failed}<div role="alert" class="notice danger od-row-top">{en?'Notes unavailable':'Catatan tidak tersedia'}<button class="btn text-link" on:click={()=>load()}>{en?'Retry':'Coba lagi'}</button></div>
+    {:else if (!active||!current)&&query.trim()}
+      <div class="empty">
+        <span class="tile-icon neutral"><Icon name="search" size={22}/></span>
+        <h3 aria-level="2">{en?'No results':'Tidak ada hasil'}</h3>
+        <p>{en?'Choose a different search term or clear the filters.':'Coba kata lain atau hapus filter.'}</p>
+        <button class="btn quiet compact" data-action="kReset" on:click={resetSearch}><Icon name="rotate-ccw"/><span>{en?'Clear filters':'Hapus filter'}</span></button>
+      </div>
     {:else if !active||!current}
-      <section class="panel"><div class="empty"><span class="tile-icon neutral"><Icon name="book-open" size={22}/></span><h3 aria-level="2">{query?(en?'No results':'Tidak ada hasil'):(en?'No notes yet':'Belum ada catatan')}</h3>
-        <p>{en?'Search or create local Markdown notes.':'Cari atau buat catatan Markdown lokal.'}</p>
+      <section class="panel"><div class="empty"><span class="tile-icon neutral"><Icon name="book-open" size={22}/></span>
+        <h3 aria-level="2">{en?'No knowledge in this scope':'Belum ada catatan dalam cakupan ini'}</h3>
+        <p>{en?'Add a local Markdown note or visit Project History.':'Buat catatan Markdown lokal atau buka Riwayat Proyek.'}</p>
         <button class="btn secondary" data-action="route" data-value="history" on:click={()=>navigate('history')}><Icon name="history"/><span>{en?'Project History':'Riwayat Proyek'}</span></button>
       </div></section>
     {:else}
@@ -120,7 +141,9 @@
         {#each sorted.slice((page-1)*12,page*12) as row (row.id)}
           <button type="button" class="k-note-entry" data-action="kSelectNote" data-value={row.id} aria-current={row.id===active.id?'true':undefined} on:click={()=>selectNote(row.id)}>
             <span class="od-row between"><span class="od-row g4 meta"><Icon name="file-text" size={15}/>Markdown</span><span class="pill neutral">{en?'Draft':'Draf'}</span></span>
-            <strong class="od-clamp-2">{row.title}</strong><span class="meta od-row between"><span class="od-truncate">Crewbit</span><span class="od-fixed">{new Date(row.updated_at).toLocaleDateString(locale)}</span></span>
+            <strong class="od-clamp-2">{row.title}</strong>
+            {#if excerpts.has(row.id)}<span class="small od-clamp-2">{excerpts.get(row.id)}</span>{/if}
+            <span class="meta od-row between"><span class="od-truncate">Crewbit</span><span class="od-fixed">{new Date(row.updated_at).toLocaleDateString(locale)}</span></span>
           </button>
         {/each}
         {#if pages>1}<div class="od-row center">
@@ -160,7 +183,8 @@
 {#snippet article()}
   {#if active&&current}
 <div class="od-stack g16">
-        <div class="od-cluster between"><div class="od-cluster"><span class="pill neutral">{en?'Draft':'Draf'}</span></div>
+        <div class="od-cluster between"><div class="od-cluster"><span class="pill neutral">{en?'Draft':'Draf'}</span>
+          <span class="pill neutral"><Icon name="file-text" size={14}/>{en?'Local note':'Catatan lokal'}</span></div>
           <button class="ib" data-action="kNoteHistory" aria-label={history} on:click={()=>open('history')}><Icon name="history"/></button></div>
         <h2>{active.title}</h2>
         <div class="od-cluster k-meta"><span class="od-row g4"><Icon name="file-text" size={15}/>Markdown</span><span>v{current.version_no}</span><span class="od-row g4"><Icon name={scope?'folder':'globe'} size={14}/>{project?.name??'Global'}</span><span>{new Date(current.created_at).toLocaleString(locale)}</span></div>
@@ -168,7 +192,12 @@
           <button class="btn secondary" data-action="kNoteEdit" disabled={locked} on:click={()=>open('edit')}><Icon name="pencil"/><span>{edit}</span></button>
           <button class="ib" disabled aria-label={en?'Archive':'Arsipkan'}><Icon name="archive"/></button>
           <button class="btn primary" disabled><Icon name="shield-check"/><span>{en?'Validate':'Validasi'}</span></button>
-        </div><hr/><PrdMarkdown source={current.markdown} {en}/><hr/><dl><dt>{en?'Source':'Sumber'}</dt><dd>Crewbit</dd></dl>
+        </div><hr/><PrdMarkdown source={current.markdown} {en}/><hr/>
+        <dl>
+          <div class="pair"><dt>{en?'Source':'Sumber'}</dt><dd>Crewbit</dd></div>
+          <div class="pair"><dt>{en?'Vault path':'Lokasi vault'}</dt><dd><code>{unavailable}</code></dd></div>
+        </dl>
+        <details><summary>{en?'Usage history':'Riwayat penggunaan'}</summary><p>{unavailable}</p></details>
       </div>
   {/if}
 {/snippet}

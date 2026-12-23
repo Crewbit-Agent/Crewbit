@@ -776,6 +776,9 @@ test('native Knowledge: mobile revision, scoped search, restore and Wiki isolati
   await expect(reader).toContainText('Archipelago');
   await page.locator('.k-note-entry').click();
   await expect(modal).toContainText('Archipelago');
+  await expect(modal.locator('dl .pair')).toHaveCount(2);
+  await modal.locator('details > summary').click();
+  await expect(modal.locator('details p')).toBeVisible();
   await modal.locator('[data-action=kNoteEdit]').click();
   await modal.locator('#field-body').fill('## Meridian');
   let replay=0;
@@ -789,6 +792,9 @@ test('native Knowledge: mobile revision, scoped search, restore and Wiki isolati
   expect(replay).toBe(409);
   await page.locator('#library-query').fill('Archipelago');
   await expect(page.locator('#k-results .empty')).toBeVisible();
+  await page.locator('#k-results [data-action=kReset]').click();
+  await expect(page.locator('#library-query')).toBeFocused();
+  await expect(page.locator('.k-note-entry .small')).toHaveText('Meridian');
   await page.locator('#library-query').fill('Meridian');
   await expect(reader).toContainText('Meridian');
   await page.locator('.k-note-entry').click();
@@ -805,6 +811,11 @@ test('native Knowledge: mobile revision, scoped search, restore and Wiki isolati
   await modal.locator('#field-body').fill('## Equatorial');
   await modal.locator('.primary').click();
   await expect(reader).toContainText('Equatorial');
+  await expect(page.locator('.k-note-entry .small')).toHaveText('Equatorial');
+  await page.locator('#library-query').fill('Archipelago');
+  await page.locator('#k-results [data-action=kReset]').click();
+  await expect(page.locator('#k-scope')).toHaveValue(projectId);
+  await expect(page.locator('.k-note-entry .small')).toHaveText('Equatorial');
   const library='/api/v1/knowledge/notes';
   const noteId=(await (await page.request.get(library+'?project_id='+projectId)).json())[0].id;
   expect((await page.request.get(library+'/'+noteId+'/versions')).status()).toBe(404);
