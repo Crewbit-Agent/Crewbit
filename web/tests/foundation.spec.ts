@@ -850,6 +850,11 @@ test('catalog: immutable drafts, pin CAS and archived project coverage',async({p
   await modal.locator('.btn.primary').click();
   const card=page.locator('.k-card-main');
   await expect(card).toContainText(data.title);
+  await page.locator('[data-action=kView][data-value=list]').click();
+  await expect(page.locator('.k-mode-list .k-card-main')).toContainText(data.title);
+  await page.locator('[data-action=kPins]').click();
+  await page.locator('#k-results > .empty [data-action=kReset]').click();
+  await expect(page.locator('#library-query')).toBeFocused();
   const [first]=await (await page.request.get(url)).json();
   await page.locator('.k-star').click();
   await expect(page.locator('.k-star')).toHaveAttribute('aria-pressed','true');
@@ -872,6 +877,9 @@ test('catalog: immutable drafts, pin CAS and archived project coverage',async({p
   await page.setViewportSize({width:390,height:844});
   await page.goto('/#/history');
   await expect(page.locator('.k-hname').filter({hasText:'catalog-atlas'})).toBeVisible();
+  await page.locator('#library-query').fill('missing-project-xyz');
+  await page.locator('#k-results > .empty [data-action=kReset]').click();
+  await expect(page.locator('#library-query')).toBeFocused();
   const history=await (await page.request.get('/api/v1/history')).json();
   expect(history.some((h:{id:string})=>h.id===legacy)).toBe(false);
   await page.locator('.k-hname').filter({hasText:'catalog-atlas'}).click();

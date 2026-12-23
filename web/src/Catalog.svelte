@@ -20,7 +20,14 @@
   $: en=locale==='en';
   $: heading=archive?(en?'Project History':'Riwayat Proyek'):(en?'Template Library':'Pustaka Template');
   $: create=en?'Create template':'Buat template';
-  $: search=en?'Search':'Cari';
+  let mode:'cards'|'list'='cards';
+  $: search=archive?(en?'Search project history':'Cari riwayat proyek'):(en?'Search templates':'Cari template');
+  function clearFilters(){
+    query=filter='';
+    onlyPin=false;
+    page=1;
+    document.getElementById('library-query')?.focus();
+  }
   $: close=en?'Close':'Tutup';
   $: edit=en?'Edit':'Sunting';
   $: q=query.trim().toLowerCase();
@@ -87,13 +94,27 @@
     {/if}
     <span class="od-fill"></span>
     <label class="drop"><Icon name="arrow-down-up" size={16}/><span class="sr">{en?'Sort':'Urutkan'}</span><select id="kl-sort" bind:value={sort} on:change={()=>page=1}><option value="recent">{en?'Recent':'Terbaru'}</option><option value="az">A–Z</option></select><Icon name="chevron-down" size={14}/></label>
+    {#if !archive}
+      <div class="segments icons-only" role="group" aria-label={en?'View':'Tampilan'}>
+        {#each (['cards','list'] as const) as value (value)}
+          {@const label=value==='cards'?(en?'Cards':'Kartu'):(en?'List':'Daftar')}
+          <button type="button" data-action="kView" data-value={value} title={label} aria-label={label} aria-pressed={mode===value} on:click={()=>mode=value}><Icon name={value==='cards'?'layout-grid':'list'}/></button>
+        {/each}
+      </div>
+    {/if}
   </div>
   <div id="k-results" aria-live="polite">
     {#if loading}<p role="status">{en?'Loading…':'Memuat…'}</p>
     {:else if error}<p role="alert">{error}<button class="btn secondary" on:click={load}>{en?'Retry':'Coba lagi'}</button></p>
     {:else if archive&&!projects.length}
-      <section class="panel"><div class="empty"><span class="tile-icon neutral"><Icon name="folder" size={22}/></span><h3 aria-level="2">{en?'No completed or archived projects':'Belum ada proyek selesai atau diarsipkan'}</h3><p>{en?'Completed work appears here once every active task is verified.':'Pekerjaan muncul di sini setelah semua tugas aktif terverifikasi.'}</p><button class="btn secondary" data-action="route" data-value="projects" on:click={()=>navigate('projects')}><Icon name="folder"/><span>{en?'Projects':'Proyek'}</span></button></div></section>
-    {:else if !max}<section class="panel"><div class="empty"><h3 aria-level="2">{en?'No results':'Tidak ada hasil'}</h3></div></section>
+      <div class="empty"><span class="tile-icon neutral"><Icon name="inbox" size={22}/></span><h3 aria-level="2">{en?'No completed or archived projects':'Belum ada proyek selesai atau diarsipkan'}</h3><p>{en?'Completed work appears here once every active task is verified.':'Pekerjaan muncul di sini setelah semua tugas aktif terverifikasi.'}</p><button class="btn secondary" data-action="route" data-value="projects" on:click={()=>navigate('projects')}><Icon name="folder"/><span>{en?'Projects':'Proyek'}</span></button></div>
+    {:else if !max}
+      <div class="empty">
+        <span class="tile-icon neutral"><Icon name="search" size={22}/></span>
+        <h3 aria-level="2">{en?'No results':'Tidak ada hasil'}</h3>
+        <p>{en?'Choose a different search term or clear the filters.':'Coba kata lain atau hapus filter.'}</p>
+        <button class="btn quiet compact" data-action="kReset" on:click={clearFilters}><Icon name="rotate-ccw"/><span>{en?'Clear filters':'Hapus filter'}</span></button>
+      </div>
     {:else if archive}
       <div class="k-history">{#each histories.slice((n-1)*10,n*10) as h (h.id)}
         {@const coverage=counts(h).filter(Boolean).length}
@@ -105,7 +126,7 @@
         </section>
       {/each}</div>
     {:else}
-      <div class="k-grid k-mode-list">{#each templates.slice((n-1)*12,n*12) as a (a.id)}
+      <div class="k-grid k-mode-{mode}">{#each templates.slice((n-1)*12,n*12) as a (a.id)}
         {@const kind=kinds[a.category]!}
         <article class="panel k-card"><button class="k-card-main" type="button" data-action="kInspect" disabled={busy} on:click={()=>inspect(a)}><span class="tile-icon mint"><Icon name={kind[2]} size={20}/></span><span class="k-card-copy"><span class="k-card-kind od-row g4"><Icon name={kind[2]} size={15}/>{kind[en?0:1]}<i></i><span>v{a.version_no}</span></span><strong class="od-clamp-2">{a.title}</strong><span class="k-card-meta od-row between"><span class="od-row g4 small"><Icon name="folder" size={14}/><span class="od-truncate">Crewbit</span></span><span class="pill neutral">{en?'Draft':'Draf'}</span></span></span><span class="k-list-date small">{new Date(a.updated_at).toLocaleDateString(locale)}</span></button><button class="ib k-star" data-action="kPin" disabled={busy} aria-pressed={a.pinned} aria-label={(en?'Pin':'Sematkan')+' · '+a.title} on:click={()=>write(a)}><Icon name="star" size={18}/></button></article>
       {/each}</div>
