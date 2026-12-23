@@ -1025,6 +1025,11 @@ test('usage: precise project receipts, privacy, scope and replay',async({page,re
   await page.goto('/#/usage');
   await page.locator('#us-project').selectOption(projectId);
   await expect(page.locator('#us-body .empty')).toBeVisible();
+  await expect(page.locator('[data-action=usRange]:disabled')).toHaveCount(4);
+  await expect(page.locator('.us-filterbar select:disabled')).toHaveCount(3);
+  await expect(page.locator('[data-action=usBudgetModal]')).toBeDisabled();
+  await expect(page.locator('.us-life-step')).toHaveCount(5);
+  await expect(page.locator('.us-budget')).toContainText('usage-atlas');
   if (matrix || process.env.CREWBIT_COMPARE_USAGE === '1'){
     test.setTimeout(300000);
     await (await import('./compare-shell')).compareShell(page,false,'usage');
