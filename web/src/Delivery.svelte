@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ScmBreadcrumb from './ScmBreadcrumb.svelte';
   import {onMount} from 'svelte';
   import Icon from './Icon.svelte';
   import {deliveryHistory,type DeliveryObservation} from './lib/api/auth';
@@ -39,10 +40,7 @@
   function show(row:DeliveryObservation){selected=row;dialog.showModal();}
   onMount(()=>{void load();});
 </script>
-<nav class="sys-breadcrumb od-cluster" aria-label={en?'Breadcrumb':'Jejak navigasi'}>
-  <button class="btn text-link" data-action="route" data-value="projects" on:click={()=>navigate('projects')}><span>{en?'Projects':'Proyek'}</span></button>
-  <Icon name="chevron-right" size={13}/><span>{projectName}</span><Icon name="chevron-right" size={13}/><span aria-current="page">{heading}</span>
-</nav>
+<ScmBreadcrumb {projectName} {navigate} {en} {heading}/>
 <div class="git-work">
   <div class="page-heading od-row between wrap g16"><h1 tabindex="-1">{heading}</h1><div class="od-cluster g12">
     {#if ci}<button class="btn text-link" data-action="route" data-value="pull-requests" on:click={()=>navigate('pull-requests')}><Icon name="git-pull-request"/><span>{en?'Pull Requests':'Pull Request'}</span></button>
