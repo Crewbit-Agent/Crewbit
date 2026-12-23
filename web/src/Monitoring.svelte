@@ -16,12 +16,18 @@
     {failed:'Gagal',paused:'Dijeda',lease_expired:'Masa sewa habis'};
   $: streamLabel=en?'Live · every 15 seconds':'Live · tiap 15 detik';
   $: recovery=en?'Recovery Center':'Pusat Pemulihan';
-  $: heading=health?(en?'Agent Health':'Kesehatan Agen'):recovery;
+  $: heading=health?(en?'Agent Health':'Kesehatan Agent'):recovery;
   $: search=health?(en?'Search adapters':'Cari adapter'):(en?'Search jobs':'Cari pekerjaan');
   $: q=query.trim().toLowerCase();
   $: rows=signals.filter(r=>(!status||status===r.status)&&[r.id,r.status,labels[r.status]].join(' ').toLowerCase().includes(q));
   $: agents=registry?.configured.filter(a=>[a.kind,a.transport,a.health].join(' ').includes(q))??[];
   $: columns=en?['Job','Severity','Status','Agent / Task','Attempts','Updated','Actions']:['Pekerjaan','Keparahan','Status','Agen / Tugas','Percobaan','Diperbarui','Aksi'];
+  const chipsByLocale:{en:[string,string,string][];id:[string,string,string][]}={
+    en:[['active','Active','activity'],['idle','Idle','circle'],['running','Running','loader-circle'],['waiting','Waiting','hourglass'],['stalled','Stalled','triangle-alert'],['recovering','Recovering','refresh-ccw'],['offline','Offline','wifi-off'],['failed','Failed','octagon-x']],
+    id:[['active','Aktif','activity'],['idle','Idle','circle'],['running','Berjalan','loader-circle'],['waiting','Menunggu','hourglass'],['stalled','Tersendat','triangle-alert'],['recovering','Pemulihan','refresh-ccw'],['offline','Offline','wifi-off'],['failed','Gagal','octagon-x']]
+  };
+  $: agentChips=chipsByLocale[locale];
+  $: hasAdapters=(registry?.configured.length??0)>0;
   $: cards=[
     ['warning','shield-alert',en?'Job signals':'Sinyal pekerjaan',String(signals.length),en?'Failed, paused or lease expired jobs':'Gagal, dijeda, atau masa sewa habis'],
     ['info','refresh-ccw',en?'Recovering':'Dalam pemulihan','—',en?'Recovery status unavailable':'Status pemulihan tidak tersedia dari server'],
@@ -77,11 +83,43 @@
     {:else if busy&&!registry&&!signals.length}<p role="status">{en?'Loading…':'Memuat…'}</p>
     {:else if health}
       <section class="mon-block" aria-labelledby="mh-agent-title">
-        <div class="mon-section-head"><div><h2 id="mh-agent-title">{en?'Configured adapters':'Adapter terkonfigurasi'} <span class="count neutral">{agents.length}</span></h2><small>{registry?.manual_mode?(en?'Manual mode':'Mode manual'):''}</small></div><span class="mon-legend"><Icon name="info" size={15}/><span>{en?'Heartbeat unavailable':'Heartbeat tidak tersedia'}</span></span></div>
-        <div id="mh-agents">
-          {#each agents as a (a.kind)}<div class="panel mon-pad"><strong>{a.kind}</strong> · {a.transport} · {a.health}</div>
-          {:else}{@render empty()}{/each}
+        <div class="mon-section-head">
+          <div>
+            <h2 id="mh-agent-title">{en?'Agents':'Agent'} <span class="count neutral">{registry?.configured.length??0}</span></h2>
+            <small>{en?'Heartbeat, progress and provider availability are not reported for agents.':'Heartbeat, progres, dan ketersediaan provider tidak dilaporkan untuk agent.'}</small>
+          </div>
+          <span class="mon-legend"><Icon name="info" size={15}/><span>{en?'Agent runtime telemetry is not reported; only configured adapters are listed.':'Telemetri runtime agent tidak dilaporkan; hanya adapter terkonfigurasi yang ditampilkan.'}</span></span>
         </div>
+        <div class="mon-chips" role="group" aria-label={en?'Agent state unavailable':'Status agent tidak tersedia'}>
+          {#each agentChips as [key,label,glyph] (key)}
+            <button type="button" class="mon-chip" aria-pressed="false" disabled title={en?'Agent state telemetry unavailable':'Telemetri status agent tidak tersedia'}><Icon name={glyph} size={15}/><span>{label}</span><b class="num">{hasAdapters?'—':'0'}</b></button>
+          {/each}
+        </div>
+        <div id="mh-agents">
+          {#if agents.length}
+            <div class="mon-agent-grid">
+              {#each agents as a (a.kind)}
+                <article class="mon-agent panel neutral" data-agent={a.kind}>
+                  <div class="mon-agent-top">
+                    <span class="tile-icon neutral"><Icon name="bot" size={18}/></span>
+                    <div class="od-field od-fill g2"><strong>{a.kind}</strong><small>{a.transport} · {a.enabled?(en?'Enabled':'Aktif'):(en?'Disabled':'Nonaktif')}</small></div>
+                    <span class="pill neutral">{a.health}</span>
+                  </div>
+                  <div class="mon-mini-grid">
+                    <span><small>{en?'Heartbeat':'Heartbeat'}</small><b class="num">—</b></span>
+                    <span><small>{en?'Last progress':'Progres terakhir'}</small><b class="num">—</b></span>
+                    <span><small>{en?'Provider':'Penyedia'}</small><b class="num">—</b></span>
+                    <span><small>{en?'Agent telemetry':'Telemetri agent'}</small><b class="num">{en?'Unavailable':'Tidak tersedia'}</b></span>
+                  </div>
+                </article>
+              {/each}
+            </div>
+          {:else}{@render empty()}{/if}
+        </div>
+      </section>
+      <section class="mon-section" aria-labelledby="mh-provider-title">
+        <div class="mon-section-head"><div><h2 id="mh-provider-title">{en?'Provider & model availability':'Ketersediaan provider & model'}</h2><small>{en?'Provider health, rate windows, quota and billing data are unavailable from this server. Job signals do not indicate provider availability.':'Kesehatan provider, jendela rate limit, kuota, dan data tagihan tidak tersedia dari server ini. Sinyal pekerjaan tidak menunjukkan ketersediaan provider.'}</small></div></div>
+        <div class="mon-provider-grid"></div>
       </section>
     {:else}
       <div class="mon-kpis four">
@@ -135,8 +173,8 @@
 </div>
 {#snippet empty()}
   <div class="empty"><span class="tile-icon neutral"><Icon name={health?'bot':'shield-alert'} size={22}/></span>
-    <h3>{health?(en?'No matching adapters':'Tidak ada adapter yang cocok'):(en?'No matching jobs':'Tidak ada pekerjaan yang cocok')}</h3>
-    {#if !health}<p>{en?'Clear search or filters to view all recent job signals.':'Hapus pencarian atau filter untuk melihat semua sinyal pekerjaan terbaru.'}</p>{/if}
+    <h3>{health?(hasAdapters?(en?'No matching adapters':'Tidak ada adapter yang cocok'):(en?'No agents configured':'Belum ada agent terkonfigurasi')):(en?'No matching jobs':'Tidak ada pekerjaan yang cocok')}</h3>
+    <p>{health?(hasAdapters?(en?'Clear search to view configured adapters.':'Hapus pencarian untuk melihat adapter terkonfigurasi.'):(en?'Configure an optional agent adapter to see runtime health here.':'Konfigurasikan adapter agent opsional untuk melihat kesehatan runtime di sini.')):(en?'Clear search or filters to view all recent job signals.':'Hapus pencarian atau filter untuk melihat semua sinyal pekerjaan terbaru.')}</p>
     <button class="btn secondary" data-action={health?'mhReset':'rcReset'} on:click={()=>{query='';status='';}}><Icon name="rotate-ccw"/><span>{en?'Clear filters':'Hapus filter'}</span></button>
   </div>
 {/snippet}
