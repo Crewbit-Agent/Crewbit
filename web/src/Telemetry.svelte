@@ -37,7 +37,8 @@
   $: polling=live&&!expanded&&page===1;
   $: pages=Math.max(1,Math.ceil(filtered.length/per));
   $: current=Math.min(page,pages);
-  $: title=logs?(en?'Execution Logs':'Log Eksekusi'):(en?'Resource Monitor':'Pemantau Sumber Daya');
+  $: title=logs?(en?'Execution Logs':'Log Eksekusi'):(en?'Resource Monitor':'Monitor Resource');
+  $: timestampFormat=new Intl.DateTimeFormat(locale,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
   $: void refresh(project,true);
 
   async function refresh(id:string,reset=false){
@@ -85,13 +86,14 @@
   <div class="page-heading od-cluster between g12">
     <div class="od-row g12"><h1 tabindex="-1">{title}</h1></div>
     <div class="od-cluster g8">
-      <span class="pill neutral"><Icon name={live?'activity':'pause'} size={14}/>{polling?'15 s':en?'Paused':'Dijeda'}</span>
       {#if logs}
+        <span class="pill neutral"><Icon name={live?'activity':'pause'} size={14}/>{polling?'15 s':en?'Paused':'Dijeda'}</span>
         <button class="btn secondary" data-action="lgToggle" disabled={!project} on:click={()=>{live=!live;if(live){expanded='';page=1;void refresh(project);}}}><Icon name={live?'pause':'play'}/><span>{live?(en?'Pause log stream':'Jeda stream log'):(en?'Resume log stream':'Lanjutkan stream log')}</span></button>
         <button class="btn secondary" data-action="lgExport" disabled={!filtered.length} on:click={download}><Icon name="download"/><span>{en?'Export CSV':'Ekspor CSV'}</span></button>
       {:else}
-        <button class="btn secondary" data-action="rsPerf" disabled><Icon name="activity"/><span>{en?'Performance':'Performa'} —</span></button>
-        <button class="btn secondary" data-action="rsThresholds" disabled><Icon name="sliders-horizontal"/><span>{en?'Thresholds':'Ambang batas'} —</span></button>
+        <span class="pill neutral"><Icon name="wifi-off" size={14}/>Offline</span>
+        <button class="btn secondary" data-action="rsPerf" disabled><Icon name="activity"/><span>{en?'Performance mode':'Mode performa'}: {en?'Disabled':'Nonaktif'}</span></button>
+        <button class="btn secondary" data-action="rsThresholds" disabled><Icon name="sliders-horizontal"/><span>{en?'Thresholds':'Ambang'}</span></button>
       {/if}
     </div>
   </div>
@@ -160,7 +162,7 @@
   {:else}
     <p class="mon-page-desc">{en?'Monitor stored job counts and the logical size of the SQLite database across all projects. Running jobs may include expired leases.':'Pantau jumlah pekerjaan tersimpan dan ukuran SQLite di semua proyek. Pekerjaan berjalan bisa mencakup sewa kedaluwarsa.'}</p>
     <div class="mon-toolbar rs-toolbar">
-      <span class="meta"><Icon name="server" size={15}/> SQLite · {en?'Logical size excluding WAL':'Ukuran logis tanpa WAL'}: {sample?sample.database_bytes.toLocaleString(locale)+' B':'—'} · {en?'Last sample':'Sampel terakhir'}: {sample?new Date(sample.sampled_at).toLocaleString(locale,{dateStyle:'long',timeStyle:'long'}):'—'}</span>
+      <span class="meta"><Icon name="wifi-off" size={15}/> SQLite · {en?'Logical size excluding WAL':'Ukuran logis tanpa WAL'}: {sample?sample.database_bytes.toLocaleString(locale)+' B':'—'} · {en?'Last sample':'Sampel terakhir'}: {sample?new Date(sample.sampled_at).toLocaleString(locale,{dateStyle:'long',timeStyle:'long'}):'—'}</span>
       <div class="aw-cluster">
         <span class="pill neutral"><Icon name="wifi-off" size={14}/>{en?'Resource pressure':'Tekanan resource'}: {unavailable}</span>
         <button class={live?'btn quiet compact':'btn primary compact'} data-action="rsConnect" disabled={loading} on:click={()=>{live=!live;if(live)void refresh(project);}}>
@@ -203,7 +205,7 @@
               <small>{en?'Concurrency & queue':'Konkurensi & antrean'}</small>
               <b class="num">— / —</b>
               <span>{states.running} {sample.running} · {en?'Waiting':'Menunggu'} {sample.queued} · {en?'Paused / held':'Ditahan'} {sample.paused}</span>
-              <small>{en?'Concurrency unavailable · only stored job counts are shown':'Konkurensi tidak tersedia · data antrean yang tersimpan'}</small>
+              <small>{en?'Metrics stream disconnected · showing stored job counts':'Stream metrik terputus · menampilkan jumlah tersimpan'}</small>
             </div>
           </div>
         </div>
@@ -227,7 +229,7 @@
             <div class="od-row between g8 wrap">
               <div><h2>{queueTitle}</h2><small>{en?'Samples since opening this page':'Sampel sejak halaman dibuka'} · {samples.length}/48</small></div>
             </div>
-            <div>
+            <div class={sample?'rs-stale':''}>
               <svg class="us-chart rs-chart" viewBox="0 0 660 196" role="img" aria-label={queueTitle}>
                 <title>{queueTitle}</title>
                 {#each [0,Math.round(maximum/2),maximum] as value (value)}
@@ -237,7 +239,7 @@
                 {#each samples as row,i (row)}
                   {#if row.queued>0}
                     <rect x={40+step*i+(step-barWidth)/2} y={y(row.queued,maximum)} width={barWidth} height={168-y(row.queued,maximum)} rx="2" class="rs-qbar">
-                      <title>{new Date(row.sampled_at).toLocaleString(locale)} · {row.queued}</title>
+                      <title>{timestampFormat.format(row.sampled_at)} · {row.queued}</title>
                     </rect>
                   {/if}
                 {/each}
@@ -258,13 +260,6 @@
               <li class="todo"><span class="mon-flow-n">{i+1}</span><span>{step}</span></li>
             {/each}
           </ol>
-          <div class="rs-guard-stats">
-            <div><small>{en?'Concurrency':'Konkurensi'}</small><b class="num">—</b></div>
-            <div><small>{states.running}</small><b class="num">{sample.running}</b></div>
-            <div><small>{en?'Queued jobs':'Pekerjaan dalam antrean'}</small><b class="num">{sample.queued}</b></div>
-            <div><small>{states.paused}</small><b class="num">{sample.paused}</b></div>
-            <div><small>{en?'Affected workflows':'Workflow terdampak'}</small><b class="num">—</b></div>
-          </div>
           <div class="od-row between g12 wrap rs-guard-foot">
             <div class="aw-cluster">
               <button class="btn secondary compact" data-action="rsSpike" disabled><Icon name="zap" size={16}/><span>{en?'Simulate load spike':'Simulasikan lonjakan beban'}</span></button>
@@ -296,7 +291,16 @@
               <h3>{en?'Worker status':'Status worker'}</h3>
               <small class="meta">{en?'Worker telemetry is unavailable.':'Telemetri worker tidak tersedia.'}</small>
             </div>
-            <div class="rs-worker-grid"></div>
+            <div class="rs-worker-grid">
+              <div class="rs-worker">
+                <span class="tile-icon neutral"><Icon name="server" size={17}/></span>
+                <div class="od-field od-fill g2">
+                  <strong>{en?'Worker telemetry':'Telemetri worker'}</strong>
+                  <small>{en?'No runtime or queue worker telemetry is reported by this server.':'Server ini tidak melaporkan telemetri worker runtime atau antrean.'}</small>
+                </div>
+                <span class="pill neutral">{unavailable}</span>
+              </div>
+            </div>
           </div>
         </section>
         <details class="us-table-details">
@@ -307,7 +311,7 @@
               <thead><tr><th>{en?'Sample':'Sampel'}</th><th>CPU</th><th>{memory}</th><th>{queueTitle}</th><th>{en?'Network':'Jaringan'}</th></tr></thead>
               <tbody>
                 {#each samples.slice(-10) as row (row)}
-                  <tr><td>{new Date(row.sampled_at).toLocaleString(locale)}</td><td class="num">—</td><td class="num">—</td><td class="num">{row.queued}</td><td class="num">—</td></tr>
+                  <tr><td>{timestampFormat.format(row.sampled_at)}</td><td class="num">—</td><td class="num">—</td><td class="num">{row.queued}</td><td class="num">—</td></tr>
                 {/each}
               </tbody>
             </table>
