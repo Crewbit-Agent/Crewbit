@@ -1275,6 +1275,11 @@ with db:
   await page.goto('/#/settings');
   await page.reload();
   await expect(page.locator('.sys-setting-card')).toBeVisible();
+  await expect(page.locator('.sys-heading h1')).toHaveText('Pengaturan');
+  await expect(page.locator('.sys-heading .sys-eyebrow')).toContainText('Administrasi ruang kerja');
+  await expect(page.locator('.sys-heading .page-heading .pill')).toContainText('Ruang kerja lokal');
+  await expect(page.locator('.sys-setting-card > .sys-section > p.muted')).toContainText('Hanya bahasa dan tema yang disimpan.');
+  await expect(page.locator('label[for=field-st-name]')).toContainText(/Nama ruang kerja\s*\*/);
   await expect(page.locator('html')).toHaveAttribute('lang','id');
   await expect(page.locator('html')).toHaveAttribute('data-theme','light');
   const fields=page.locator('.sys-setting-card .field');
