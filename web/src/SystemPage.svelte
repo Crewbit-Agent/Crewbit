@@ -56,9 +56,15 @@
   $: current=tabs.find(t=>t[0]===tab);
   $: unread=notices.filter(n=>!n.is_read&&!n.archived).length;
   $: q=query.trim().toLowerCase();
+  $: filtered=!!(q||category||project||severity);
+  $: emptyTitle=filtered?(en?'No notifications match':'Tidak ada notifikasi yang cocok'):
+    tab==='archived'?(en?'Nothing archived yet':'Belum ada yang diarsipkan'):(en?'No new notifications':'Tidak ada notifikasi baru');
+  $: emptyHint=filtered?(en?'Change the filters or search by project or job ID.':'Ubah filter atau cari berdasarkan proyek atau ID pekerjaan.'):
+    tab==='archived'?(en?'Archive an item to hide it from the inbox while keeping its history.':'Arsipkan item untuk menyembunyikannya dari kotak masuk sambil menyimpan riwayatnya.'):
+    (en?'New updates will appear here.':'Pembaruan baru akan muncul di sini.');
   $: visible=notices.filter(n=>n.archived===(tab==='archived')&&(tab!=='unread'||!n.is_read)&&
     (!project||project===n.project_id)&&(!severity||severity===n.status)&&
-    [n.job_id,n.status,projectName(n.project_id,projects)].join(' ').toLowerCase().includes(q));
+    [n.job_id,n.project_id,n.status,projectName(n.project_id,projects)].join(' ').toLowerCase().includes(q));
   $: items=integrations?integrationCatalog(registry,en):[];
   $: summary=[
     [en?'Healthy adapters':'Adapter sehat',registry?items.filter(m=>m.healthy).length:'—','circle-check','success'],
@@ -72,7 +78,7 @@
       [name,m.name,m.description,m.adapter?.kind,m.adapter?.transport].join(' ').toLowerCase().includes(q));
     return {id,name,cards};
   }).filter(group=>group.cards.length);
-  $: searchLabel=integrations?(en?'Search integrations':'Cari integrasi'):(en?'Search':'Cari');
+  $: searchLabel=integrations?(en?'Search integrations':'Cari integrasi'):(en?'Search notifications':'Cari notifikasi');
   $: changed=draft.theme!==saved.theme||draft.locale!==saved.locale;
   $: dirty=changed||saved.revision===0;
   function projectName(id:string,list:Project[]){return list.find(p=>p.id===id)?.name??id;}
@@ -102,6 +108,20 @@
       notices=await getInbox();
     });
   }
+  function markAllRead(){
+    if(!hasSessionToken()){reauth();return;}
+    const pending=notices.filter(n=>!n.archived&&!n.is_read);
+    void run(async()=>{
+      try{
+        for(const n of pending){
+          if(!mounted)return;
+          await changeNotice({sequence:n.sequence,action:'read'});
+        }
+      }finally{
+        if(mounted)notices=await getInbox();
+      }
+    });
+  }
   function save(){
     if(!hasSessionToken()){reauth();return;}
     void run(async()=>{
@@ -116,7 +136,10 @@
     <p class="sys-eyebrow"><Icon name="settings" size={15}/> {en?'Workspace':'Ruang kerja'} <span aria-hidden="true">/</span> {title}</p>
     <div class="page-heading od-row between wrap g16"><h1 tabindex="-1">{title}</h1><div class="od-cluster g12">
       {#if integrations}<span class="pill neutral"><Icon name="lock" size={14}/>{en?'Read only':'Hanya baca'}</span><button class="btn primary" data-action="igCatalog" disabled><Icon name="plus"/><span>{en?'Set up integration':'Siapkan integrasi'}</span></button>
-      {:else if inbox}<button class="btn secondary" data-action="nfPrefs" disabled><Icon name="sliders-horizontal"/><span>{en?'Preferences unavailable':'Preferensi belum tersedia'}</span></button>{/if}
+      {:else if inbox}
+        <button class="btn secondary" data-action="nfPrefs" disabled><Icon name="sliders-horizontal"/><span>{en?'Notification preferences':'Preferensi notifikasi'}</span></button>
+        <button class="btn primary" data-action="nfAllRead" disabled={busy||!unread||filtered||tab==='archived'} on:click={markAllRead}><Icon name="check"/><span>{en?'Mark all as read':'Tandai semua dibaca'}</span></button>
+      {/if}
     </div></div>
     <p class="sys-deck">{description}</p>
   </div>
@@ -150,8 +173,28 @@
           </select>
         </div>
       {:else}
-        <label class="od-field g4"><span>{en?'Severity':'Keparahan'}</span><select id="nf-severity" bind:value={severity}><option value="">{en?'All':'Semua'}</option><option value="failed">{en?'Failed':'Gagal'}</option><option value="paused">{en?'Paused':'Dijeda'}</option></select></label>
-        <label class="od-field g4"><span>{en?'Project':'Proyek'}</span><select id="nf-project" bind:value={project}><option value="">{en?'All projects':'Semua proyek'}</option>{#each projects as p (p.id)}<option value={p.id}>{p.name}</option>{/each}</select></label>
+        <div class="od-field field">
+          <label for="field-nf-category">{en?'Category':'Kategori'}</label>
+          <select id="field-nf-category" bind:value={category}>
+            <option value="">{en?'All':'Semua'}</option>
+            <option value="execution">{en?'Execution':'Eksekusi'}</option>
+          </select>
+        </div>
+        <div class="od-field field">
+          <label for="field-nf-severity">{en?'Severity':'Tingkat keparahan'}</label>
+          <select id="field-nf-severity" bind:value={severity}>
+            <option value="">{en?'All':'Semua'}</option>
+            <option value="failed">{en?'Failed':'Gagal'}</option>
+            <option value="paused">{en?'Paused':'Dijeda'}</option>
+          </select>
+        </div>
+        <div class="od-field field">
+          <label for="field-nf-project">{en?'Project':'Proyek'}</label>
+          <select id="field-nf-project" bind:value={project}>
+            <option value="">{en?'All projects':'Semua proyek'}</option>
+            {#each projects as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
+          </select>
+        </div>
       {/if}
     </div>
   {/if}
@@ -218,7 +261,15 @@
             {/each}
           </ul>
         </section></div>
-      {:else if ready}<div class="empty"><h3 aria-level="2">{en?'No matching notifications':'Tidak ada notifikasi yang cocok'}</h3></div>{/if}
+      {:else if ready}
+        <div class="panel"><div class="empty">
+          <span class="tile-icon neutral"><Icon name="bell" size={22}/></span>
+          <h3 aria-level="2">{emptyTitle}</h3><p>{emptyHint}</p>
+          {#if filtered}
+            <button class="btn secondary" data-action="nfClear" on:click={()=>{query=category=severity=project=selected='';document.getElementById('nf-search')?.focus();}}><span>{en?'Clear filters':'Hapus filter'}</span></button>
+          {/if}
+        </div></div>
+      {/if}
     </div>
   {:else}
     <section class="sys-setting-card od-stack g16" aria-label={current?.[1]}>
