@@ -82,6 +82,9 @@
   $: changed=draft.theme!==saved.theme||draft.locale!==saved.locale;
   $: dirty=changed||saved.revision===0;
   function projectName(id:string,list:Project[]){return list.find(p=>p.id===id)?.name??id;}
+  function unavailable(e:Event){e.preventDefault();}
+  function unavailableKey(e:KeyboardEvent){if(e.key!=='Tab')e.preventDefault();}
+  $: supported=registry?.supported.map(a=>a.kind==='open_code'?'OpenCode':a.kind).join(', ');
   async function run(operation:()=>Promise<void>){
     if(busy)return;
     busy=true;error='';
@@ -295,8 +298,9 @@
                 {:else if key==='name'}
                   <input {id} disabled placeholder={en?'Unavailable':'Belum tersedia'}/>
                 {:else}
-                  <select {id} disabled><option>{en?'Unavailable':'Belum tersedia'}</option></select>
+                  <select {id} aria-disabled="true" tabindex="-1" on:mousedown={unavailable} on:click={unavailable} on:keydown={unavailableKey} aria-describedby={tab==='appearance'&&key==='performance'?'hint-'+id:undefined}><option>{en?'Unavailable':'Belum tersedia'}</option></select>
                 {/if}
+                {#if tab==='appearance'&&key==='performance'}<small id={'hint-'+id}>{en?'Reduce motion, gradients and blur.':'Kurangi animasi, gradasi, dan efek blur.'}</small>{/if}
               </div>
             {/each}
           </div>
@@ -323,15 +327,16 @@
             {en?'These settings are unavailable.':'Pengaturan ini belum tersedia.'}
           </p>
           <div class="sys-fields">
-            {#each policies as [key,label,local,control] (key)}
+            {#each policies as [key,label,local,control,hint] (key)}
               {@const id='field-st-'+key}
               <div class="od-field field">
-                <label for={id}>{en?label:local}</label>
+                <label for={id}>{en?label:local}{#if control!=='select'}<span class="required">&nbsp;*</span>{/if}</label>
                 {#if control==='select'}
-                  <select {id} disabled><option>{en?'Unavailable':'Belum tersedia'}</option></select>
+                  <select {id} aria-disabled="true" tabindex="-1" on:mousedown={unavailable} on:click={unavailable} on:keydown={unavailableKey} aria-describedby={hint?'hint-'+id:undefined}><option>{en?'Unavailable':'Belum tersedia'}</option></select>
                 {:else}
-                  <input {id} type={control} disabled placeholder={en?'Unavailable':'Belum tersedia'}/>
+                  <input {id} type={control} disabled aria-describedby={hint?'hint-'+id:undefined} placeholder={en?'Unavailable':'Belum tersedia'}/>
                 {/if}
+                {#if hint}<small id={'hint-'+id}>{en?hint[0]:hint[1]}</small>{/if}
               </div>
             {/each}
           </div>
@@ -343,15 +348,16 @@
             </div>
           </div>
         {:else if tab==='about'}
-          <p class="muted">{en?'Local workspace and supported adapters.':'Ruang kerja lokal dan adapter yang didukung.'}</p>
+          <p class="muted">{en?'Review this design build and the runtime compatibility it demonstrates.':'Tinjau versi desain ini dan kompatibilitas runtime yang didemonstrasikan.'}</p>
           <dl>
-            {#each [[en?'Design version':'Versi desain','1.3'],[en?'Backend version':'Versi backend',null],[en?'Supported adapters':'Adapter yang didukung',registry?.supported.map(a=>a.kind==='open_code'?'OpenCode':a.kind).join(', ')],[en?'Host system':'Sistem host',null],[en?'Updates':'Pembaruan',null],[en?'License':'Lisensi','MIT']] as [label,value] (label)}
+            {#each [[en?'Crewbit design version':'Versi desain Crewbit','1.3'],[en?'Backend version':'Versi backend',null],[en?'Runtime compatibility':'Kompatibilitas runtime',supported],[en?'System information':'Informasi sistem',null],[en?'Update availability':'Ketersediaan pembaruan',en?'Not yet verified':'Belum diverifikasi']] as [label,value] (label)}
               <div class="pair"><dt>{label}</dt><dd>{value||(en?'Unavailable':'Belum tersedia')}</dd></div>
             {/each}
+            <div class="pair"><dt>{en?'License information':'Informasi lisensi'}</dt><dd><span class="od-stack g4"><span>MIT</span><span><a class="text-link" href="/assets/Lucide-LICENSE.txt" download="Lucide-LICENSE.txt">Lucide</a> · <a class="text-link" href="/assets/Manrope-LICENSE.txt" download="Manrope-LICENSE.txt">Manrope</a> · <a class="text-link" href="/assets/JetBrainsMono-LICENSE.txt" download="JetBrainsMono-LICENSE.txt">JetBrains Mono</a></span></span></dd></div>
           </dl>
           <div class="od-cluster g8"><button class="btn secondary" data-action="stCheck" disabled><Icon name="refresh-cw"/><span>{en?'Check for updates':'Periksa pembaruan'}</span></button>
             <button class="btn secondary" disabled><Icon name="file-text"/><span>{en?'Design documentation':'Dokumentasi desain'}</span></button>
-            <button class="btn quiet" disabled><Icon name="component"/><span>{en?'Design':'Desain'}</span></button>
+            <button class="btn quiet" disabled><Icon name="component"/><span>{en?'Design system':'Sistem desain'}</span></button>
           </div>
         {/if}
       </section>
@@ -360,11 +366,11 @@
         {@const target=execution?'integrations':'knowledge'}
         {@const recovery=en?'Recovery Center':'Pusat Pemulihan'}
         <section class="panel box sys-section od-stack g16">
-          <div class="od-cluster between"><h2 class="od-row g8"><Icon name={execution?'heart-pulse':'cloud'}/><span>{execution?recovery:'Obsidian'}</span></h2></div>
+          <div class="od-cluster between"><h2 class="od-row g8"><Icon name={execution?'heart-pulse':'cloud'}/><span>{execution?recovery:'Obsidian Vault'}</span></h2></div>
           {#if execution}
             <button class="btn secondary" data-action="route" data-value="recovery" on:click={()=>navigate('recovery')}><Icon name="arrow-right"/><span>{recovery}</span></button>
           {:else}
-            <button class="btn secondary" data-action="stVault" disabled><Icon name="arrow-right"/><span>{en?'Connect vault':'Hubungkan vault'}</span></button>
+            <button class="btn secondary" data-action="stVault" disabled><Icon name="arrow-right"/><span>{en?'Review vault sync':'Tinjau sinkronisasi vault'}</span></button>
           {/if}
           <button class="btn quiet" data-action="route" data-value={target} on:click={()=>navigate(target)}>
             <Icon name={execution?'plug':'book-open'}/><span>{execution?(en?'Integrations':'Integrasi'):(en?'Knowledge Base':'Basis Pengetahuan')}</span>
@@ -380,7 +386,8 @@
           <dl>{#each ['SQLite','Status','Cache',en?'Logs':'Log'] as label (label)}<div class="pair"><dt>{label}</dt><dd>{unavailable}</dd></div>{/each}</dl>
           <div class="od-cluster g8">
             <button class="btn text-link" data-action="route" data-value="resources" on:click={()=>navigate('resources')}><Icon name="activity"/><span>{en?'Resource Monitor':'Monitor Sumber Daya'}</span></button>
-            <button class="btn secondary" data-action="rsCleanup" disabled><Icon name="trash-2"/><span>{en?'Clean up':'Bersihkan'}</span></button>
+            <button class="btn secondary" data-action="rsCleanup" disabled><Icon name="trash-2"/><span>{en?'Safe cleanup':'Pembersihan aman'}</span></button>
+            <button class="btn quiet danger" data-action="stPurge" disabled><Icon name="trash-2"/><span>{en?'Clear cache':'Bersihkan cache'}</span></button>
           </div>
         </section>
         <section class="panel box sys-section od-stack g16">
@@ -394,7 +401,7 @@
           <hr/><div class="od-cluster g8">
             <button class="btn secondary" data-action="stExport" disabled><Icon name="download"/><span>{en?'Export configuration':'Ekspor konfigurasi'}</span></button>
             <button class="btn secondary" data-action="stImport" disabled><Icon name="upload"/><span>{en?'Import configuration':'Impor konfigurasi'}</span></button>
-            <button class="btn quiet" data-action="stMigrate" disabled><Icon name="arrow-right"/><span>{en?'Migration':'Migrasi'}</span></button>
+            <button class="btn quiet" data-action="stMigrate" disabled><Icon name="arrow-right"/><span>{en?'Review workspace migration':'Tinjau migrasi ruang kerja'}</span></button>
           </div>
         </section>
       {/if}
