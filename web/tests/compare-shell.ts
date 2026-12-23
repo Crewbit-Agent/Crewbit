@@ -301,6 +301,24 @@ export async function compareShell(app: Page,populated=false,route='overview') {
           await expect(reference.locator('.rs-toolbar .meta')).toContainText(referenceCollectionTime!);
         }
         results.push({key,route,width,height,theme,lang,queue,teamCount:teams?.length,referenceCollectionTime,previewStripRemoved:matrix,original,actual,differences,headerPixels:comparison.header,fullPixels:comparison.full});
+        if(matrix&&route==='settings'){
+          for(const tab of ['execution','development','knowledge']){
+            const shapes=await Promise.all([reference,app].map(async (page,index)=>{
+              await page.locator('[data-action=stTab][data-value='+tab+']').click();
+              const card=page.locator('.sys-setting-card');
+              await expect(card.locator('.sys-fields')).toBeVisible();
+              await card.screenshot({path:directory+'/'+key+'-'+tab+'-'+index+'.png',animations:'disabled'});
+              return card.locator('.sys-fields input,.sys-fields select').evaluateAll(nodes=>
+                nodes.map(node=>[node.id,node.tagName,node.getBoundingClientRect().width]));
+            }));
+            expect(shapes[1]).toEqual(shapes[0]);
+            expect(await app.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+          }
+          for(const page of [reference,app]){
+            await page.locator('[data-action=stTab][data-value=general]').click();
+            await page.evaluate(()=>window.scrollTo({top:0,left:0,behavior:'instant'}));
+          }
+        }
         console.log(key,differences,comparison.header,comparison.full);
         expect(await app.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       }

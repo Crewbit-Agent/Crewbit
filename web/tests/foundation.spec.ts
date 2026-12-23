@@ -1240,6 +1240,20 @@ with db:
   await expect(page.locator('#field-st-language')).toHaveValue('id');
   await expect(page.locator('#field-st-theme')).toHaveValue('light');
   expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
+  for(const [tab,count] of [['execution',10],['development',9],['knowledge',7]] as const){
+    await page.locator('[data-action=stTab][data-value='+tab+']').click();
+    await expect(fields.locator('input:disabled, select:disabled')).toHaveCount(count);
+    await expect(page.locator('[data-action=stSave]')).toBeDisabled();
+    expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
+  }
+  await expect(page.locator('[data-action=stVault]')).toBeDisabled();
+  for(const target of ['knowledge','recovery','integrations']){
+    const tab=target==='knowledge'?'knowledge':'execution';
+    await page.locator('[data-action=stTab][data-value='+tab+']').click();
+    await page.locator('.sys-setting-card [data-value='+target+']').click();
+    await expect(page).toHaveURL(new RegExp('#/'+target+'$'));
+    await page.goto('/#/settings');
+  }
   await page.locator('[data-action=stTab][data-value=appearance]').click();
   await expect(fields.locator('select:disabled')).toHaveCount(5);
   await page.locator('[data-action=stTheme][data-value=dark]').click();

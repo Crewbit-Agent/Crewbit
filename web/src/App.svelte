@@ -427,7 +427,7 @@
         <button class="btn primary" on:click={()=>navigate('projects')}>{locale==='en'?'Select a project':'Pilih proyek'}</button>
       {/if}
     {:else if activeRoute==='Integrations'||activeRoute==='Notifications'||activeRoute==='Settings'}
-      {#key activeRoute}<SystemPage route={routeFor(activeRoute)} {locale} {theme} {projects} registry={agentRegistry} {applyAppearance} reauth={()=>{clearProject();projects=[];view='login';}}/>{/key}
+      {#key activeRoute}<SystemPage {navigate} route={routeFor(activeRoute)} {locale} {theme} {projects} registry={agentRegistry} {applyAppearance} reauth={()=>{clearProject();projects=[];view='login';}}/>{/key}
     {:else if activeRoute==='Execution Logs'||activeRoute==='Resource Monitor'}
       {#key [activeRoute,selectedProject?.id].join(':')}<Telemetry logs={activeRoute==='Execution Logs'} {locale} {projects} initial={selectedProject?.id}/>{/key}
     {:else if activeRoute==='Token & Cost Usage'}
