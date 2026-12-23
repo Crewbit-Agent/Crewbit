@@ -43,10 +43,10 @@
   let draft={...saved};
   let mounted=false;
   $: en=locale==='en';
-  $: title=inbox?(en?'Notifications':'Notifikasi'):integrations?(en?'Integrations':'Integrasi'):(en?'System settings':'Pengaturan sistem');
+  $: title=inbox?(en?'Notifications':'Notifikasi'):integrations?(en?'Integrations':'Integrasi'):(en?'Settings':'Pengaturan');
   $: description=inbox?(en?'Latest 200 failed or paused job events across projects.':'200 peristiwa pekerjaan gagal atau dijeda terbaru di semua proyek.'):
     integrations?(en?'Browse runtime adapters, providers and services. Connection setup is unavailable.':'Lihat adapter runtime, provider, dan layanan. Pengaturan koneksi belum tersedia.'):
-    (en?'Saved appearance applies when entering the workspace.':'Tampilan tersimpan diterapkan saat memasuki ruang kerja.');
+    (en?'Set workspace defaults and review access, storage and system information.':'Atur default ruang kerja dan tinjau akses, penyimpanan, serta informasi sistem.');
   $: tabs=inbox?[['inbox',en?'Inbox':'Kotak masuk','inbox'],['unread',en?'Unread':'Belum dibaca','circle-dot'],['archived',en?'Archived':'Arsip','archive']]:
     integrations?[['all',en?'Catalog':'Katalog','layout-grid'],['active',en?'Configured':'Terkonfigurasi','link'],['available',en?'Available':'Tersedia','plus']]:
     [['general',en?'General':'Umum','settings'],['appearance',en?'Appearance':'Tampilan','sun'],['execution',en?'Agent & Execution':'Agen & Eksekusi','bot'],
@@ -133,12 +133,14 @@
 </script>
 <div class="sys-page">
   <div class="sys-heading">
-    <p class="sys-eyebrow"><Icon name="settings" size={15}/> {en?'Workspace':'Ruang kerja'} <span aria-hidden="true">/</span> {title}</p>
+    <p class="sys-eyebrow"><Icon name="settings" size={15}/> {en?'Workspace administration':'Administrasi ruang kerja'} <span aria-hidden="true">/</span> {title}</p>
     <div class="page-heading od-row between wrap g16"><h1 tabindex="-1">{title}</h1><div class="od-cluster g12">
       {#if integrations}<span class="pill neutral"><Icon name="lock" size={14}/>{en?'Read only':'Hanya baca'}</span><button class="btn primary" data-action="igCatalog" disabled><Icon name="plus"/><span>{en?'Set up integration':'Siapkan integrasi'}</span></button>
       {:else if inbox}
         <button class="btn secondary" data-action="nfPrefs" disabled><Icon name="sliders-horizontal"/><span>{en?'Notification preferences':'Preferensi notifikasi'}</span></button>
         <button class="btn primary" data-action="nfAllRead" disabled={busy||!unread||filtered||tab==='archived'} on:click={markAllRead}><Icon name="check"/><span>{en?'Mark all as read':'Tandai semua dibaca'}</span></button>
+      {:else}
+        <span class="pill neutral"><Icon name="boxes" size={14}/>{en?'Local workspace':'Ruang kerja lokal'}</span>
       {/if}
     </div></div>
     <p class="sys-deck">{description}</p>
@@ -276,12 +278,12 @@
       <section class="panel box sys-section od-stack g16">
         <div class="od-cluster between"><h2 class="od-row g8"><Icon name={current?.[2]??'settings'}/><span>{current?.[1]}</span></h2></div>
         {#if tab==='appearance'||tab==='general'}
-          <p class="muted">{en?'Language and theme are saved together. Other settings are unavailable.':'Bahasa dan tema disimpan bersama. Pengaturan lain belum tersedia.'}</p>
+          <p class="muted">{tab==='general'?(en?'Only language and theme are saved. Other settings are unavailable.':'Hanya bahasa dan tema yang disimpan. Pengaturan lain belum tersedia.'):(en?'Appearance is shared across modules. Other settings are unavailable.':'Tampilan berlaku di semua modul. Pengaturan lain belum tersedia.')}</p>
           <div class="sys-fields">
             {#each tab==='general'?generalFields:appearanceFields as [key,label,local] (key)}
               {@const id='field-st-'+key}
               <div class="od-field field">
-                <label for={id}>{en?label:local}</label>
+                <label for={id}>{en?label:local}{#if tab==='general'&&key==='name'}<span class="required">&nbsp;*</span>{/if}</label>
                 {#if key==='language'}
                   <select {id} bind:value={draft.locale} disabled={busy||!ready}>
                     <option value="en">English</option><option value="id">Bahasa Indonesia</option>
