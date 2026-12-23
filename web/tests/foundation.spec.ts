@@ -993,6 +993,13 @@ test('monitoring: manual registry and privacy-bounded recovery signals',async({p
   await libraryFixture(page,baseURL!,'monitor');
   await page.goto('/#/health');
   await expect(page.locator('#mh-agents .empty')).toBeVisible();
+  await expect(page.locator('.mon-page .page-heading h1')).toHaveText('Agent Health');
+  await expect(page.locator('#mh-agents .empty p')).toContainText(/Configure an optional agent adapter|Konfigurasikan adapter agent opsional/);
+  await expect(page.locator('.mon-chips .mon-chip')).toHaveCount(8);
+  await expect(page.locator('.mon-chips .mon-chip:disabled')).toHaveCount(8);
+  await expect(page.locator('.mon-chips .mon-chip')).toContainText([/Active/,/Idle/,/Running/,/Waiting/,/Stalled/,/Recovering/,/Offline/,/Failed/]);
+  await expect(page.locator('#mh-provider-title')).toHaveText(/Provider & model availability|Ketersediaan provider & model/);
+  await expect(page.locator('.mon-provider-grid .mon-provider')).toHaveCount(0);
   expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
   if (matrix || process.env.CREWBIT_COMPARE_MONITOR === '1'){
     test.setTimeout(300000);
