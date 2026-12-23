@@ -1129,7 +1129,15 @@ with db:
   await page.locator('.lg-main').click();
   await expect(page.locator('.lg-detail')).toBeVisible();
   expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
-  await page.locator('#lg-level').selectOption('');
+  await page.locator('[data-action=lgAdv]').click();
+  await page.locator('#lg-date').fill('2099-12-31');
+  await expect(page.locator('[data-action=lgExport]')).toBeDisabled();
+  await page.locator('#lg-results [data-action=lgReset]').click();
+  await expect(page.locator('#lg-date')).toHaveValue('');
+  await expect(page.locator('#lg-level')).toHaveValue('');
+  await expect(page.locator('#lg-project')).toHaveValue(projectId);
+  await expect(page.locator('.lg-main')).toHaveCount(3);
+  await expect(page.locator('.lg-detail')).toHaveCount(0);
   await page.locator('#lg-project').selectOption(legacy);
   await expect(page.locator('.lg-main')).toHaveCount(20);
   await page.locator('.lg-pager button').last().click();
