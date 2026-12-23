@@ -1,0 +1,46 @@
+import type {AgentRegistry} from './lib/api/auth';
+
+// Display metadata only. Connection state comes exclusively from the registry.
+export const groups=[
+  ["runtime", "AI & Agent Runtime", "AI & Runtime Agent"],
+  ["models", "LLM Providers", "Provider LLM"],
+  ["source", "Source Control", "Kontrol Versi"],
+  ["memory", "Knowledge & Memory", "Pengetahuan & Memori"],
+  ["channels", "Notifications", "Notifikasi"]
+] as const;
+
+export const catalog=[
+  ["hermes", "runtime", "Hermes Agent", "bot", "Optional runtime for dispatch, checkpoints and recovery.", "Runtime opsional untuk pengiriman tugas, checkpoint, dan pemulihan."],
+  ["open_code", "runtime", "OpenCode", "server", "Use the OpenCode command-line adapter for agent tasks.", "Gunakan adapter baris perintah OpenCode untuk tugas agen."],
+  ["codex", "runtime", "Codex", "code-xml", "Use the Codex command-line adapter for agent tasks.", "Gunakan adapter baris perintah Codex untuk tugas agen."],
+  ["adapter", "runtime", "HTTP Agent Adapter", "server", "Optional adapter for agent runtimes with a compatible interface.", "Adapter opsional untuk runtime agent dengan antarmuka yang kompatibel."],
+  ["mcp", "runtime", "MCP Server", "plug", "Inspect exposed tools and limit their scope before enabling access.", "Periksa tool dan batasi cakupannya sebelum mengaktifkan akses."],
+  ["router", "models", "9Router", "network", "Model discovery and routing through a single provider gateway.", "Penemuan dan perutean model melalui satu gateway provider."],
+  ["openai", "models", "OpenAI-compatible API", "code-xml", "Configure an endpoint that implements the OpenAI API format.", "Konfigurasikan endpoint dengan format API OpenAI."],
+  ["custom-model", "models", "Custom LLM Provider", "cpu", "Use a manually configured model if discovery is not supported.", "Gunakan model yang dikonfigurasi manual jika penemuan tidak didukung."],
+  ["github", "source", "GitHub App", "git-branch", "Repository access, webhooks and GitHub Actions for project work.", "Akses repositori, webhook, dan GitHub Actions untuk pekerjaan proyek."],
+  ["obsidian", "memory", "Obsidian Vault", "book-open", "Index Markdown and reconcile conflicts without overwriting notes.", "Indeks Markdown dan selesaikan konflik tanpa menimpa catatan."],
+  ["markdown", "memory", "Local Markdown", "file-text", "Keep a local, scoped store for project and global knowledge.", "Simpan pengetahuan global dan proyek dalam ruang lokal masing-masing."],
+  ["in-app", "channels", "In-app", "bell", "Show alerts and approvals in the Crewbit notification center.", "Tampilkan alert dan persetujuan di pusat notifikasi Crewbit."],
+  ["telegram", "channels", "Telegram", "send", "Route selected alerts to a configured Telegram chat.", "Arahkan alert terpilih ke chat Telegram yang dikonfigurasi."],
+  ["discord", "channels", "Discord", "message-square", "Route selected alerts to a configured Discord channel.", "Arahkan alert terpilih ke kanal Discord yang dikonfigurasi."],
+  ["email", "channels", "Email", "mail", "Configure a destination for status reports and critical alerts.", "Konfigurasikan tujuan untuk laporan status dan alert kritis."],
+  ["webhooks", "channels", "Webhooks", "radio", "Deliver outbound events to a configured receiver.", "Kirim peristiwa keluar ke penerima yang dikonfigurasi."]
+] as const;
+
+export function integrationCatalog(registry:AgentRegistry|undefined,en:boolean){
+  const entries:ReadonlyArray<readonly [string,string,string,string,string,string]>=catalog;
+  const custom=[...(registry?.configured??[]),...(registry?.supported??[])].some(a=>a.kind==='custom');
+  const items=custom?[...entries,['custom','runtime','Custom agent','bot','Custom runtime adapter.','Adapter runtime kustom.'] as const]:entries;
+  return items.map(([id,group,name,glyph,description,local])=>{
+    const connection=group==='runtime'?registry?.configured.find(a=>a.kind===id):undefined;
+    const adapter=connection??(group==='runtime'?registry?.supported.find(a=>a.kind===id):undefined);
+    const attention=!!connection?.enabled&&(connection.health==='degraded'||connection.health==='unavailable');
+    const healthy=!!connection?.enabled&&connection.health==='healthy';
+    const status=!adapter?(en?'Status unavailable':'Status tidak tersedia'):
+      !connection?(en?'Not configured':'Belum dikonfigurasi'):
+      !connection.enabled?(en?'Disabled':'Nonaktif'):
+      healthy?(en?'Healthy':'Sehat'):attention?(en?'Needs attention':'Perlu perhatian'):(en?'Unverified':'Belum diverifikasi');
+    return {id,group,name,glyph,description:en?description:local,connection,adapter,attention,healthy,status};
+  });
+}

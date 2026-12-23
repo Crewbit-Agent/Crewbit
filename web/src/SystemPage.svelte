@@ -1,5 +1,6 @@
 <script lang="ts">
   import {onMount} from 'svelte';
+  import {groups,integrationCatalog} from './integrationCatalog';
   import Icon from './Icon.svelte';
   import {AuthApiError,hasSessionToken,changeNotice,getAppearance,getInbox,saveAppearance,
     type AgentRegistry,type Appearance,type Notice,type NoticeChange,type Project} from './lib/api/auth';
@@ -12,6 +13,7 @@
   export let applyAppearance:(value:Appearance)=>void;
   const inbox=route==='notifications', integrations=route==='integrations';
   let tab=inbox?'inbox':integrations?'all':'general';
+  let category='';
   let query='', project='', severity='', selected='', error='', busy=false, ready=false;
   let notices:Notice[]=[];
   let saved:Appearance={theme,locale,revision:0};
@@ -20,7 +22,7 @@
   $: en=locale==='en';
   $: title=inbox?(en?'Notifications':'Notifikasi'):integrations?(en?'Integrations':'Integrasi'):(en?'System settings':'Pengaturan sistem');
   $: description=inbox?(en?'Latest 200 failed or paused job events across projects.':'200 peristiwa pekerjaan gagal atau dijeda terbaru di semua proyek.'):
-    integrations?(en?'Adapter registry. Connection setup unavailable.':'Registry adapter. Pengaturan koneksi belum tersedia.'):
+    integrations?(en?'Browse runtime adapters, providers and services. Connection setup is unavailable.':'Lihat adapter runtime, provider, dan layanan. Pengaturan koneksi belum tersedia.'):
     (en?'Saved appearance applies when entering the workspace.':'Tampilan tersimpan diterapkan saat memasuki ruang kerja.');
   $: tabs=inbox?[['inbox',en?'Inbox':'Kotak masuk','inbox'],['unread',en?'Unread':'Belum dibaca','circle-dot'],['archived',en?'Archived':'Arsip','archive']]:
     integrations?[['all',en?'Catalog':'Katalog','layout-grid'],['active',en?'Configured':'Terkonfigurasi','link'],['available',en?'Available':'Tersedia','plus']]:
@@ -33,10 +35,21 @@
   $: visible=notices.filter(n=>n.archived===(tab==='archived')&&(tab!=='unread'||!n.is_read)&&
     (!project||project===n.project_id)&&(!severity||severity===n.status)&&
     [n.job_id,n.status,projectName(n.project_id,projects)].join(' ').toLowerCase().includes(q));
-  $: adapters=(registry?.supported??[]).filter(a=>(tab==='all'||(tab==='active')===configured(a.kind,registry))&&
-    [a.kind,a.transport].join(' ').toLowerCase().includes(q));
+  $: items=integrations?integrationCatalog(registry,en):[];
+  $: summary=[
+    [en?'Healthy adapters':'Adapter sehat',registry?items.filter(m=>m.healthy).length:'—','circle-check','success'],
+    [en?'Needs attention':'Perlu perhatian',registry?items.filter(m=>m.attention).length:'—','triangle-alert','warning'],
+    [en?'Catalog':'Katalog',items.length,'plug','neutral']
+  ] as const;
+  $: results=groups.map(([id,label,local])=>{
+    const name=en?label:local;
+    const cards=items.filter(m=>m.group===id&&(!category||category===id)&&
+      (tab==='all'||(tab==='active'?!!m.connection:!!m.adapter&&!m.connection))&&
+      [name,m.name,m.description,m.adapter?.kind,m.adapter?.transport].join(' ').toLowerCase().includes(q));
+    return {id,name,cards};
+  }).filter(group=>group.cards.length);
+  $: searchLabel=integrations?(en?'Search integrations':'Cari integrasi'):(en?'Search':'Cari');
   $: dirty=draft.theme!==saved.theme||draft.locale!==saved.locale||saved.revision===0;
-  const configured=(kind:string,r:AgentRegistry|undefined)=>!!r?.configured.some(a=>a.kind===kind);
   function projectName(id:string,list:Project[]){return list.find(p=>p.id===id)?.name??id;}
   async function run(operation:()=>Promise<void>){
     if(busy)return;
@@ -77,11 +90,20 @@
   <div class="sys-heading">
     <p class="sys-eyebrow"><Icon name="settings" size={15}/> {en?'Workspace':'Ruang kerja'} <span aria-hidden="true">/</span> {title}</p>
     <div class="page-heading od-row between wrap g16"><h1 tabindex="-1">{title}</h1><div class="od-cluster g12">
-      {#if integrations}<button class="btn primary" data-action="igCatalog" disabled><Icon name="plus"/><span>{en?'Add integration':'Tambah integrasi'}</span></button>
+      {#if integrations}<span class="pill neutral"><Icon name="lock" size={14}/>{en?'Read only':'Hanya baca'}</span><button class="btn primary" data-action="igCatalog" disabled><Icon name="plus"/><span>{en?'Set up integration':'Siapkan integrasi'}</span></button>
       {:else if inbox}<button class="btn secondary" data-action="nfPrefs" disabled><Icon name="sliders-horizontal"/><span>{en?'Preferences unavailable':'Preferensi belum tersedia'}</span></button>{/if}
     </div></div>
     <p class="sys-deck">{description}</p>
   </div>
+  {#if integrations}
+    <div class="panel sys-band" role="group" aria-label={en?'Connection status':'Status koneksi'}>
+      {#each summary as [label,count,icon,tone] (icon)}
+        <div class="od-row"><span class={'tile-icon '+tone}><Icon name={icon}/></span>
+          <div class="od-stat"><b class="num">{count}</b><small>{label}</small></div>
+        </div>
+      {/each}
+    </div>
+  {/if}
   <nav class="context-tabs" aria-label={title}>
     {#each tabs as [id,label,glyph] (id)}
       <button type="button" data-action={inbox?'nfView':integrations?'igView':'stTab'} data-value={id} aria-current={tab===id?'page':undefined} on:click={()=>{tab=id??'';selected='';}}>
@@ -93,8 +115,16 @@
   {#if !ready&&busy}<p role="status">{en?'Loading…':'Memuat…'}</p>{/if}
   {#if integrations||inbox}
     <div class="sys-toolbar">
-      <label class="search"><Icon name="search" size={17}/><span class="sr">{en?'Search':'Cari'}</span><input id={inbox?'nf-search':'ig-search'} type="search" placeholder={en?'Search':'Cari'} bind:value={query}/></label>
-      {#if inbox}
+      <label class="search"><Icon name="search" size={17}/><span class="sr">{searchLabel}</span><input id={inbox?'nf-search':'ig-search'} type="search" placeholder={searchLabel} bind:value={query} on:input={()=>{if(integrations)selected='';}}/></label>
+      {#if integrations}
+        <div class="od-field field">
+          <label for="field-ig-category">{en?'Type':'Jenis'}</label>
+          <select id="field-ig-category" bind:value={category} on:change={()=>selected=''}>
+            <option value="">{en?'All categories':'Semua kategori'}</option>
+            {#each groups as [id,label,local] (id)}<option value={id}>{en?label:local}</option>{/each}
+          </select>
+        </div>
+      {:else}
         <label class="od-field g4"><span>{en?'Severity':'Keparahan'}</span><select id="nf-severity" bind:value={severity}><option value="">{en?'All':'Semua'}</option><option value="failed">{en?'Failed':'Gagal'}</option><option value="paused">{en?'Paused':'Dijeda'}</option></select></label>
         <label class="od-field g4"><span>{en?'Project':'Proyek'}</span><select id="nf-project" bind:value={project}><option value="">{en?'All projects':'Semua proyek'}</option>{#each projects as p (p.id)}<option value={p.id}>{p.name}</option>{/each}</select></label>
       {/if}
@@ -102,24 +132,40 @@
   {/if}
   {#if integrations}
     <section id="ig-results" class="od-stack g24" aria-label={title}>
-      {#if !registry}<p role="alert">{en?'Registry unavailable':'Registry tidak tersedia'}</p>
-      {:else}
-        <section class="od-stack g12" aria-labelledby="ig-group-agents">
-          <div class="sys-group-head"><h2 id="ig-group-agents">{en?'Agent adapters':'Adapter agen'}</h2><span class="count">{adapters.length}</span></div>
+      {#if !registry}<p role="alert">{en?'Registry unavailable':'Registry tidak tersedia'}</p>{/if}
+      {#each results as group (group.id)}
+        <section class="od-stack g12" aria-labelledby={'ig-group-'+group.id}>
+          <div class="sys-group-head"><h2 id={'ig-group-'+group.id}>{group.name}</h2><span class="count">{group.cards.length}</span></div>
           <div class="sys-grid">
-            {#each adapters as a (a.kind)}
-              {@const connection=registry.configured.find(c=>c.kind===a.kind)}
+            {#each group.cards as item (item.id)}
               <article class="panel sys-card">
-                <div class="od-cluster between"><span class="tile-icon sys-card-glyph neutral"><Icon name="bot" size={22}/></span><span class="pill neutral">{connection?.health??(en?'Not configured':'Belum dikonfigurasi')}</span></div>
-                <h3>{a.kind==='open_code'?'OpenCode':a.kind.charAt(0).toUpperCase()+a.kind.slice(1)}</h3>
-                <p>{(connection??a).transport.toUpperCase()}</p>
-                {#if selected===a.kind}<p>{(connection??a).capabilities.join(' · ')}</p>{/if}
-                <footer><small>{connection?.version??'—'}</small><button class="btn secondary compact" data-action="igInspect" data-value={a.kind} aria-expanded={selected===a.kind} on:click={()=>selected=selected===a.kind?'':a.kind}><Icon name="arrow-right"/><span>{en?'Inspect':'Periksa'}</span></button></footer>
+                <div class="od-cluster between">
+                  <span class={'tile-icon sys-card-glyph '+(item.healthy?'mint':item.attention?'warning':'neutral')}><Icon name={item.glyph} size={22}/></span>
+                  <span class={'pill '+(item.healthy?'success':item.attention?'warning':'neutral')}>
+                    <Icon name={item.healthy?'circle-check':item.attention?'triangle-alert':'circle-dashed'} size={14}/>{item.status}
+                  </span>
+                </div>
+                <h3>{item.name}</h3><p>{item.description}</p>
+                {#if selected===item.id}
+                  <p>{#if item.adapter}{item.adapter.transport.toUpperCase()} · {item.adapter.capabilities.join(' · ')||'—'}
+                    {:else}{en?'The adapter registry does not report this connection.':'Registri adapter tidak melaporkan koneksi ini.'}{/if}</p>
+                {/if}
+                <footer><small>{item.connection?.version??(item.healthy?(en?'Version unknown':'Versi tidak diketahui'):(en?'Not yet verified':'Belum diverifikasi'))}</small>
+                  <button class="btn secondary compact" data-action="igInspect" data-value={item.id} aria-expanded={selected===item.id}
+                    on:click={()=>selected=selected===item.id?'':item.id}><Icon name="arrow-right"/><span>{en?'Inspect':'Periksa'}</span></button>
+                </footer>
               </article>
-            {:else}<p>{en?'No matching adapters':'Tidak ada adapter yang cocok'}</p>{/each}
+            {/each}
           </div>
         </section>
-      {/if}
+      {:else}
+        <section class="panel"><div class="empty">
+          <span class="tile-icon neutral"><Icon name="plug" size={22}/></span>
+          <h3 aria-level="2">{en?'No matching integrations':'Tidak ada integrasi yang cocok'}</h3>
+          <p>{en?'Try a different category, status, or search term.':'Coba kategori, status, atau kata kunci lain.'}</p>
+          <button class="btn secondary" data-action="igReset" on:click={()=>{category=query=selected='';tab='all';}}>{en?'Clear':'Hapus'}</button>
+        </div></section>
+      {/each}
     </section>
   {:else if inbox}
     <div class="od-stack g12" id="nf-results">

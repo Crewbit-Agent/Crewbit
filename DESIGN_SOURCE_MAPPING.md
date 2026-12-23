@@ -13,6 +13,7 @@ The authoritative source is `docs/design-reference/Crewbit-Design-Source/`. Prod
 | Source control | `source.js`, `repository.js`, `tracking.js`, `reviews.js`, `pipelines.js`, `releases.js` | route shells | capability-dependent | unavailable states only |
 | Recovery | `recovery.js` kpis, incTable, lifecycle, providerTable; `monitoring.css` | Monitoring.svelte | up to 200 job signals; recovery outcomes and provider telemetry unavailable | monitoring E2E and matrix; parity pending |
 | Agents | `agents.js` teamPanel, card, list, agView | Automation.svelte | active project roster and draft revisions; activation and assignments unavailable | authenticated card/list E2E and team matrix; parity pending |
+| Integrations | `integrations.js` summary, results and filters; `workspace-system.js` display metadata | SystemPage.svelte, integrationCatalog.ts | read-only agent registry, including OpenCode and Codex; other connection states unavailable | system E2E and matrix; parity pending |
 | Knowledge/automation/monitoring/system | corresponding prototype JS/CSS files | route shells | capability-dependent | unavailable states only |
 
 All 27 module IDs/routes are defined by `DESIGN.md` §2 and `DESIGN_FREEZE.md` §2. A route shell is not considered module completion; each row remains incomplete until real integration and browser visual/functional evidence exists.
