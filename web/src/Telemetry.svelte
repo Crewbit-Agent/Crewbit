@@ -7,6 +7,12 @@
   export let initial:string|undefined;
   export let locale:'en'|'id';
   let project=initial??'', query='', level='', expanded='';
+  let advanced=false, date='';
+  $: resetLabel=en?'Reset filters':'Reset filter';
+  function localDay(timestamp:number){
+    const day=new Date(timestamp);
+    return [day.getFullYear(),String(day.getMonth()+1).padStart(2,'0'),String(day.getDate()).padStart(2,'0')].join('-');
+  }
   let live=false, loading=false, failed=false, generation=0, page=1;
   let events:ExecutionLog[]=[];
   let sample:ResourceSnapshot|undefined;
@@ -26,7 +32,7 @@
   $: unavailable=en?'Unavailable':'Tidak tersedia';
   $: states=en?{queued:'Queued',running:'Running',failed:'Failed',paused:'Paused',succeeded:'Succeeded'}:
     {queued:'Dalam antrean',running:'Berjalan',failed:'Gagal',paused:'Dijeda',succeeded:'Berhasil'};
-  $: filtered=events.filter(r=>(!level||severity(r)===level)&&
+  $: filtered=events.filter(r=>(!date||localDay(r.occurred_at)===date)&&(!level||severity(r)===level)&&
     [r.job_id,r.sequence,r.status,states[r.status]].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
   $: polling=live&&!expanded&&page===1;
   $: pages=Math.max(1,Math.ceil(filtered.length/per));
@@ -63,7 +69,7 @@
     },15000);
     return ()=>clearInterval(timer);
   });
-  function resetFilters(){query='';level='';page=1;expanded='';}
+  function resetFilters(){date='';query='';level='';page=1;expanded='';}
   function download(){
     const rows=filtered.map(r=>[r.sequence,r.occurred_at,r.status,r.attempts,
       /^[a-z0-9][a-z0-9-]{0,127}$/i.test(r.job_id)?r.job_id:'[redacted]'].join(','));
@@ -81,8 +87,8 @@
     <div class="od-cluster g8">
       <span class="pill neutral"><Icon name={live?'activity':'pause'} size={14}/>{polling?'15 s':en?'Paused':'Dijeda'}</span>
       {#if logs}
-        <button class="btn secondary" data-action="lgToggle" disabled={!project} on:click={()=>{live=!live;if(live){expanded='';page=1;void refresh(project);}}}><Icon name={live?'pause':'play'}/><span>{live?(en?'Pause':'Jeda'):(en?'Resume':'Lanjutkan')}</span></button>
-        <button class="btn secondary" data-action="lgExport" disabled={!filtered.length} on:click={download}><Icon name="download"/><span>{en?'Export':'Ekspor'}</span></button>
+        <button class="btn secondary" data-action="lgToggle" disabled={!project} on:click={()=>{live=!live;if(live){expanded='';page=1;void refresh(project);}}}><Icon name={live?'pause':'play'}/><span>{live?(en?'Pause log stream':'Jeda stream log'):(en?'Resume log stream':'Lanjutkan stream log')}</span></button>
+        <button class="btn secondary" data-action="lgExport" disabled={!filtered.length} on:click={download}><Icon name="download"/><span>{en?'Export CSV':'Ekspor CSV'}</span></button>
       {:else}
         <button class="btn secondary" data-action="rsPerf" disabled><Icon name="activity"/><span>{en?'Performance':'Performa'} —</span></button>
         <button class="btn secondary" data-action="rsThresholds" disabled><Icon name="sliders-horizontal"/><span>{en?'Thresholds':'Ambang batas'} —</span></button>
@@ -91,9 +97,9 @@
   </div>
   {#if failed}<p role="alert">{unavailable} <button class="btn secondary" on:click={()=>refresh(project)}>{en?'Retry':'Coba lagi'}</button></p>{/if}
   {#if logs}
-    <p class="mon-page-desc">{en?'Latest 200 project job changes. Polling pauses on older pages and expanded rows.':'200 perubahan pekerjaan proyek terbaru. Pembaruan dijeda saat membuka detail atau halaman lama.'}</p>
+    <p class="mon-page-desc">{en?'Latest 200 project job changes. Polling pauses on older pages and expanded rows.':'200 perubahan terbaru. Pembaruan dijeda saat melihat detail atau halaman lama.'}</p>
     <div id="lg-summary"><div class="lg-summary">
-      <div class="lg-stat panel"><small>{en?'Events':'Peristiwa'}</small><b class="num">{filtered.length}</b></div>
+      <div class="lg-stat panel"><small>{en?'Visible events':'Peristiwa terlihat'}</small><b class="num">{filtered.length}</b></div>
       <div class="lg-stat panel"><small>{en?'Warnings':'Peringatan'}</small><b class="num tone warning">{filtered.filter(r=>severity(r)==='warn').length}</b></div>
       <div class="lg-stat panel"><small>{en?'Errors':'Kesalahan'}</small><b class="num tone danger">{filtered.filter(r=>severity(r)==='error').length}</b></div>
       <div class="lg-stat panel"><small>{en?'Refresh':'Pembaruan'}</small><b class="lg-stream-b"><span class="mon-dot" class:warning={!polling} class:success={polling}></span>{polling?'15 s':'Manual'}</b><small>{events[0]?new Date(events[0].occurred_at).toLocaleTimeString(locale):''}</small></div>
@@ -103,9 +109,24 @@
       <div class="mon-toolbar lg-toolbar"><div class="mon-filterbar">
         <label class="search"><Icon name="search" size={17}/><span class="sr">{en?'Search':'Cari'}</span><input type="search" id="lg-q" placeholder={en?'Search':'Cari'} bind:value={query} on:input={()=>{page=1;expanded='';}}/></label>
         <label class="drop"><Icon name="list-filter" size={16}/><span class="sr">Level</span><select id="lg-level" bind:value={level} on:change={()=>{page=1;expanded='';}}><option value="">{en?'All levels':'Semua tingkat'}</option>{#each ['info','warn','error'] as l (l)}<option value={l}>{l}</option>{/each}</select><Icon name="chevron-down" size={14}/></label>
+        <label class="drop"><Icon name="layers" size={16}/><span class="sr">{en?'All sources':'Semua sumber'}</span><select id="lg-source" disabled title={unavailable}><option>{en?'All sources':'Semua sumber'}</option></select><Icon name="chevron-down" size={14}/></label>
         <label class="drop"><Icon name="folder" size={16}/><span class="sr">{en?'Project':'Proyek'}</span><select id="lg-project" bind:value={project}><option value="" disabled>{en?'Select project':'Pilih proyek'}</option>{#each projects as p (p.id)}<option value={p.id}>{p.name}</option>{/each}</select><Icon name="chevron-down" size={14}/></label>
-        <button class="btn quiet compact" data-action="lgReset" on:click={resetFilters}><Icon name="rotate-ccw" size={16}/><span>{en?'Reset':'Atur ulang'}</span></button>
-      </div></div>
+        <label class="drop"><Icon name="bot" size={16}/><span class="sr">{en?'All agents':'Semua agent'}</span><select id="lg-agent" disabled title={unavailable}><option>{en?'All agents':'Semua agent'}</option></select><Icon name="chevron-down" size={14}/></label>
+        <label class="drop"><Icon name="network" size={16}/><span class="sr">{en?'All providers':'Semua provider'}</span><select id="lg-provider" disabled title={unavailable}><option>{en?'All providers':'Semua provider'}</option></select><Icon name="chevron-down" size={14}/></label>
+        <button type="button" class="btn secondary compact" data-action="lgAdv" aria-expanded={advanced} on:click={()=>advanced=!advanced}>
+          <Icon name="sliders-horizontal" size={16}/><span>{advanced?(en?'Hide advanced filters':'Sembunyikan filter lanjutan'):(en?'Advanced filters':'Filter lanjutan')}</span>
+        </button>
+        <button class="btn quiet compact" data-action="lgReset" on:click={resetFilters}><Icon name="rotate-ccw" size={16}/><span>{resetLabel}</span></button>
+      </div>
+      {#if advanced}
+        <div class="lg-advanced panel">
+          <label class="od-field g4"><span>{en?'Task':'Tugas'}</span><input id="lg-task" type="search" disabled placeholder={unavailable}/></label>
+        <label class="drop"><Icon name="workflow" size={16}/><span class="sr">{en?'Workflow':'Alur kerja'}</span><select id="lg-workflow" disabled title={unavailable}><option>{en?'Workflow':'Alur kerja'}</option></select><Icon name="chevron-down" size={14}/></label>
+          <label class="od-field g4"><span>{en?'Exact date':'Tanggal'}</span><input id="lg-date" type="date" bind:value={date} on:input={()=>{page=1;expanded='';}}/></label>
+        <label class="drop"><Icon name="archive" size={16}/><span class="sr">{en?'Retention':'Retensi'}</span><select id="lg-retention" disabled title={unavailable}><option>{en?'Retention':'Retensi'}</option></select><Icon name="chevron-down" size={14}/></label>
+        </div>
+      {/if}
+      </div>
       <div class="lg-results" id="lg-results" aria-live="off">
         {#if !project}<p>{en?'Select project':'Pilih proyek'}</p>
         {:else if loading&&!events.length}<p role="status">{en?'Loading…':'Memuat…'}</p>
@@ -130,7 +151,10 @@
             <span class="num meta">{current} / {pages}</span>
             <button class="btn secondary compact" data-action="lgPage" disabled={current===pages} on:click={()=>{expanded='';page=current+1;}}><span>{en?'Next':'Berikutnya'}</span><Icon name="chevron-right" size={16}/></button>
           </div>
-        {:else if !failed}<div class="empty"><span class="tile-icon neutral"><Icon name="logs" size={22}/></span><h3>{en?'No matching logs':'Tidak ada log yang cocok'}</h3></div>{/if}
+        {:else if !failed}<div class="empty"><span class="tile-icon neutral"><Icon name="logs" size={22}/></span><h3>{en?'No log entries match':'Tidak ada log yang cocok'}</h3>
+          <p>{en?'Broaden the filters or clear them to inspect recent activity.':'Perluas filter atau hapus untuk melihat aktivitas terbaru.'}</p>
+          <button class="btn secondary" data-action="lgReset" on:click={resetFilters}><Icon name="rotate-ccw"/><span>{resetLabel}</span></button>
+        </div>{/if}
       </div>
     </section>
   {:else}
