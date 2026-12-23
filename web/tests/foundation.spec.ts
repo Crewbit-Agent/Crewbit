@@ -1155,7 +1155,31 @@ test('system: inbox persistence, manual registry and scoped appearance revision'
     }
     await page.goto('/#/integrations');
   }
+  const cards=page.locator('#ig-results .sys-card');
+  const registry=await (await page.request.get('/api/v1/agent-adapters')).json();
+  expect(registry.configured).toEqual([]);
+  await expect(page.locator('#ig-results .sys-group-head')).toHaveCount(5);
+  await expect(page.locator('.sys-band .num')).toHaveText(['0','0',String(await cards.count())]);
+  expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
+  await page.locator('#ig-search').fill('open_code');
+  await expect(cards).toHaveCount(1);
+  await expect(cards).toContainText('OpenCode');
+  await page.locator('[data-action=igView][data-value=active]').click();
+  await expect(cards).toHaveCount(0);
+  await page.locator('[data-action=igReset]').click();
+  await page.locator('#field-ig-category').selectOption('models');
+  await expect(page.locator('#ig-group-runtime')).toHaveCount(0);
+  await expect(page.locator('#ig-group-models')).toBeVisible();
+  await page.locator('[data-action=igView][data-value=available]').click();
+  await expect(cards).toHaveCount(0);
+  await page.locator('#field-ig-category').selectOption('');
+  await expect(cards).toHaveCount(registry.supported.length);
   await page.locator('#ig-search').fill('hermes');
+  const inspect=page.locator('[data-action=igInspect][data-value=hermes]');
+  await inspect.click();
+  await expect(cards).toContainText('MCP');
+  await inspect.click();
+  await expect(inspect).toHaveAttribute('aria-expanded','false');
   await expect(page.locator('#ig-results .sys-card')).toHaveCount(1);
   expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
   execFileSync('python3',['-c',`
