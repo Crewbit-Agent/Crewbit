@@ -925,6 +925,18 @@ test('automation: manual drafts, isolated revisions and no activation',async({pa
       await (await import('./compare-shell')).compareShell(page,false,kind);
     }
   }
+  await page.goto('/#/skills');
+  await expect(page.locator('.aw-page .empty h3')).toHaveText(/No skills yet|Belum ada skill/);
+  await expect(page.locator('.aw-page .empty')).toContainText(/import SKILL.md|impor SKILL.md/);
+  await expect(page.locator('.aw-page .empty [data-action=skImport]')).toBeDisabled();
+  await expect(page.locator('#sk-scope')).toBeEnabled();
+  await expect(page.locator('#sk-sort option:checked')).toHaveText(/Last activity|Aktivitas terakhir/);
+  await page.goto('/#/workflows');
+  await expect(page.locator('.aw-page .empty h3')).toHaveText(/No results|Tidak ada hasil/);
+  await expect(page.locator('#wf-trigger')).toBeEnabled();
+  await page.locator('#wf-trigger').selectOption('schedule');
+  await expect(page.locator('.aw-page .empty')).toBeVisible();
+  await expect(page.locator('.aw-page [data-action=wfReset]')).toBeVisible();
   await page.goto('/#/agents');
   await page.locator('[data-action=agNew]').click();
   await page.locator('#auth-login-password').fill(ownerSecret);
@@ -944,6 +956,13 @@ test('automation: manual drafts, isolated revisions and no activation',async({pa
       await expect(page.locator('[data-action=agQuick]')).toBeDisabled();
       await expect(page.locator('.aw-team-row')).not.toHaveCount(0);
       await page.locator('[data-action=agView][data-value=list]').click();
+      await expect(card).toHaveCount(0);
+    }else{
+      const card=page.locator('.aw-card-main');
+      await expect(card).toContainText(kind+' atlas');
+      await expect(page.locator('[data-action='+prefix+'View][data-value=cards]')).toHaveAttribute('aria-pressed','true');
+      if(kind==='workflows') await expect(page.locator('[data-action=wfRunNow]').first()).toBeDisabled();
+      await page.locator('[data-action='+prefix+'View][data-value=list]').click();
       await expect(card).toHaveCount(0);
     }
     const link=page.locator('.aw-agent-link');
