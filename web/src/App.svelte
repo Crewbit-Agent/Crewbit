@@ -1,12 +1,10 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { AuthApiError, changePassword, createProject, createRoadmapTask, editRoadmapTask, type DraftEdit, getAuthStatus, getPrd, listAgentAdapters, listPrdVersions, listProjects, listRoadmapTasks, getScmConnection, listPrototypePages, login, logout, setup, type AgentRegistry, type Project, type PrdDocument, type PrdVersion, type RoadmapTask, type ScmConnection, type PrototypePage } from './lib/api/auth';
+  import { AuthApiError, createProject, createRoadmapTask, editRoadmapTask, type DraftEdit, getAuthStatus, getPrd, listAgentAdapters, listPrdVersions, listProjects, listRoadmapTasks, getScmConnection, listPrototypePages, login, logout, setup, type AgentRegistry, type Project, type PrdDocument, type PrdVersion, type RoadmapTask, type ScmConnection, type PrototypePage } from './lib/api/auth';
 
   type View = 'loading' | 'setup' | 'login' | 'workspace';
   let view: View = 'loading';
   let password = '';
-  let currentPassword = '';
-  let newPassword = '';
   let error = '';
   let notice = '';
   let busy = false;
@@ -117,7 +115,7 @@
   function toggleTheme(): void { theme = theme === 'dark' ? 'light' : 'dark'; applyPreferences(); }
   function toggleLocale(): void { locale = locale === 'en' ? 'id' : 'en'; applyPreferences(); }
   function label(name: string): string { if (locale === 'en') return name; const labels: Record<string,string> = { Overview:'Ringkasan', Projects:'Proyek', 'PRD Studio':'Studio PRD', 'Prototype Studio':'Studio Prototipe', Kanban:'Kanban', Roadmap:'Peta Jalan', 'Wiki Codebase':'Wiki Kode', Repository:'Repositori', Issues:'Isu', Branches:'Cabang', 'Pull Requests':'Pull Request', 'CI/CD':'CI/CD', Releases:'Rilis', 'Template Library':'Pustaka Template', 'Knowledge Base':'Basis Pengetahuan', 'Project History':'Riwayat Proyek', Agents:'Agen', Skills:'Keahlian', Workflows:'Alur Kerja', 'Agent Health':'Kesehatan Agen', 'Recovery Center':'Pusat Pemulihan', 'Execution Logs':'Log Eksekusi', 'Token & Cost Usage':'Penggunaan Token & Biaya', 'Resource Monitor':'Monitor Sumber Daya', Integrations:'Integrasi', Notifications:'Notifikasi', Settings:'Pengaturan' }; return labels[name] ?? name; }
-  void agentRegistry; void prd; void prdVersions; void prdProblem; void roadmapTasks; void scmConnection; void prototypePages; void editorZoom; void updatePassword;
+  void agentRegistry; void prd; void prdVersions; void prdProblem; void roadmapTasks; void scmConnection; void prototypePages; void editorZoom;
 
 
   let projectStage: Project['status'] | '' = '';
@@ -316,18 +314,15 @@
     finally { clearProject(); projects = []; busy = false; }
   }
 
-  async function updatePassword(): Promise<void> {
-    error = '';
-    notice = '';
-    busy = true;
-    try {
-      await changePassword(currentPassword, newPassword);
-      currentPassword = '';
-      newPassword = '';
-      view = 'login';
-      notice = 'Passphrase diubah. Silakan login kembali.';
-    } catch (errorValue) { error = messageFor(errorValue); }
-    finally { busy = false; }
+  function passwordChanged(){
+    prdDrafts.clear();
+    pendingPrd=undefined;
+    taskDraft=undefined;
+    clearProject();
+    projects=[];
+    error='';
+    view='login';
+    notice=locale==='en'?'Password changed. Sign in again.':'Password diubah. Silakan masuk kembali.';
   }
 </script>
 {#if view === 'workspace'}
@@ -427,7 +422,7 @@
         <button class="btn primary" on:click={()=>navigate('projects')}>{locale==='en'?'Select a project':'Pilih proyek'}</button>
       {/if}
     {:else if activeRoute==='Integrations'||activeRoute==='Notifications'||activeRoute==='Settings'}
-      {#key activeRoute}<SystemPage {navigate} route={routeFor(activeRoute)} {locale} {theme} {projects} registry={agentRegistry} {applyAppearance} reauth={()=>{clearProject();projects=[];view='login';}}/>{/key}
+      {#key activeRoute}<SystemPage {signOut} {passwordChanged} {navigate} route={routeFor(activeRoute)} {locale} {theme} {projects} registry={agentRegistry} {applyAppearance} reauth={()=>{clearProject();projects=[];view='login';}}/>{/key}
     {:else if activeRoute==='Execution Logs'||activeRoute==='Resource Monitor'}
       {#key [activeRoute,selectedProject?.id].join(':')}<Telemetry logs={activeRoute==='Execution Logs'} {locale} {projects} initial={selectedProject?.id}/>{/key}
     {:else if activeRoute==='Token & Cost Usage'}

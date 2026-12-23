@@ -1240,12 +1240,20 @@ with db:
   await expect(page.locator('#field-st-language')).toHaveValue('id');
   await expect(page.locator('#field-st-theme')).toHaveValue('light');
   expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
-  for(const [tab,count] of [['execution',10],['development',9],['knowledge',7]] as const){
+  for(const [tab,count] of [['execution',10],['development',9],['knowledge',7],['security',4],['storage',2]] as const){
     await page.locator('[data-action=stTab][data-value='+tab+']').click();
     await expect(fields.locator('input:disabled, select:disabled')).toHaveCount(count);
     await expect(page.locator('[data-action=stSave]')).toBeDisabled();
     expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
   }
+  await expect(page.locator('[data-action=stRestore]')).toBeDisabled();
+  await page.locator('.sys-setting-card [data-value=resources]').click();
+  await expect(page).toHaveURL(/#\/resources$/);
+  await page.goto('/#/settings');
+  await page.locator('[data-action=stTab][data-value=about]').click();
+  await expect(page.locator('.sys-setting-card dl')).toContainText('MIT');
+  expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
+  await page.locator('[data-action=stTab][data-value=knowledge]').click();
   await expect(page.locator('[data-action=stVault]')).toBeDisabled();
   for(const target of ['knowledge','recovery','integrations']){
     const tab=target==='knowledge'?'knowledge':'execution';
@@ -1277,4 +1285,29 @@ with db:
   await expect(page.locator('.sys-item')).toHaveCount(1);
   await page.goto('/#/settings');
   expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
+  await page.locator('[data-action=stTab][data-value=security]').click();
+  const form=page.locator('#auth-settings-form');
+  const second=await request.post('/api/v1/auth/login',{headers:{origin},data:{password:ownerSecret}});
+  expect(second.ok()).toBe(true);
+  expect((await request.get(settings)).status()).toBe(200);
+  const next=crypto.randomUUID();
+  await form.locator('#auth-change-current').fill(ownerSecret);
+  await form.locator('#auth-change-next').fill(next);
+  await form.locator('#auth-change-confirm').fill(crypto.randomUUID());
+  await form.locator('[data-auth-submit]').click();
+  await expect(form.locator('#auth-change-confirm')).toHaveAttribute('aria-invalid','true');
+  await form.locator('#auth-change-confirm').fill(next);
+  expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
+  await form.locator('[data-auth-submit]').click();
+  await expect(page.locator('#auth-login-password')).toBeVisible();
+  expect((await page.request.get(settings)).status()).toBe(401);
+  expect((await request.get(settings)).status()).toBe(401);
+  await page.locator('#auth-login-password').fill(next);
+  await page.locator('[data-auth-submit]').click();
+  await expect(page.locator('#shell')).toBeVisible();
+  await page.goto('/#/settings');
+  await page.locator('[data-action=stTab][data-value=security]').click();
+  await page.locator('.sys-setting-card [data-action=authSignOut]').click();
+  await expect(page.locator('#auth-login-password')).toBeVisible();
+  expect((await page.request.get(settings)).status()).toBe(401);
 });
