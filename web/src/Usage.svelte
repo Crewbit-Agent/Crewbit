@@ -11,7 +11,9 @@
   $: unavailable=en?'Unavailable':'Belum tersedia';
   $: budgetTitle=en?'Budget protection':'Perlindungan anggaran';
   $: if (project) void load(project);
-  $: tokens = rows.reduce((n,r)=>n+BigInt(r.input_tokens)+BigInt(r.output_tokens),0n);
+  $: input = rows.reduce((n,r)=>n+BigInt(r.input_tokens),0n);
+  $: output = rows.reduce((n,r)=>n+BigInt(r.output_tokens),0n);
+  $: tokens = input + output;
   $: count = rows.reduce((n,r)=>n+r.requests,0);
   $: currencies = [...new Set(rows.map(r=>r.currency))];
   $: total = currencies.length===1 && currencies[0] && rows.every(r=>r.consumed_units!==null)
@@ -53,11 +55,11 @@
   <div class="page-heading od-cluster between g12">
     <div class="od-row g12"><h1 tabindex="-1">{en?'Token & cost usage':'Pemakaian token & biaya'}</h1></div>
     <div class="od-cluster g8">
-      <span class="pill neutral"><Icon name="wifi-off" size={14}/>{en?'Live data unavailable':'Data langsung belum tersedia'}</span>
+      <span class="pill neutral"><Icon name="wifi-off" size={14}/>{en?'Stream off':'Stream nonaktif'}</span>
       <button class="btn secondary" data-action="usExport" disabled={!rows.length||!project} on:click={download}><Icon name="download"/><span>{en?'Export CSV':'Ekspor CSV'}</span></button>
     </div>
   </div>
-  <p class="mon-page-desc">{en?'All recorded requests for this project across all dates. Date, agent, provider and model path filters are unavailable. Owner imports are not independently verified.':'Semua permintaan tercatat untuk proyek ini di semua tanggal. Filter tanggal, agen, provider dan jalur model belum tersedia. Impor pemilik belum diverifikasi secara independen.'}</p>
+  <p class="mon-page-desc">{en?'Project usage across all dates. Owner imports are unverified. Recorded costs are not provider invoices.':'Pemakaian proyek di semua tanggal. Impor pemilik belum diverifikasi. Biaya bukan tagihan provider.'}</p>
   <div class="mon-toolbar us-toolbar"><div class="mon-filterbar us-filterbar">
     <div class="segments" role="group" aria-label={en?'Date range':'Rentang tanggal'}>
       {#each ([['today','sun','Today','Hari ini'],['7d','calendar-days','Weekly','Mingguan'],['30d','calendar-range','Monthly','Bulanan'],['custom','calendar-range','Custom','Kustom']] as const) as [key,icon,english,indo] (key)}
@@ -75,7 +77,7 @@
         <select id={'us-'+key} disabled title={unavailable}><option>{en?english:indo}</option></select><Icon name="chevron-down" size={14}/>
       </label>
     {/each}
-    <button class="btn quiet compact" data-action="usReset" disabled={!project||loading} on:click={()=>load(project)}><Icon name="rotate-ccw" size={16}/><span>{en?'Refresh':'Segarkan'}</span></button>
+    <button class="btn quiet compact" data-action="usReset" disabled={!project||loading} on:click={()=>load(project)}><Icon name="rotate-ccw" size={16}/><span>{en?'Refresh usage':'Muat ulang data'}</span></button>
   </div></div>
   <div id="us-body">
     {#if !project}<p>{en?'Select a project to view usage.':'Pilih proyek untuk melihat pemakaian.'}</p>
@@ -83,15 +85,15 @@
     {:else if failed}<p role="alert">{en?'Usage unavailable':'Pemakaian tidak tersedia'}</p>
     {:else}
       <div class="mon-kpis four">
-        <div class="mon-kpi panel"><span class="tile-icon info"><Icon name="wallet" size={18}/></span><div><small>Token</small><b class="num">{count?tokens.toLocaleString(locale):'—'}</b><span>Input + output</span></div></div>
-        <div class="mon-kpi panel"><span class="tile-icon warning"><Icon name="wallet" size={18}/></span><div><small>{en?'Recorded cost':'Biaya tercatat'}</small><b class="num">{total}</b><span>{count} {en?'requests':'permintaan'}</span></div></div>
-        <div class="mon-kpi panel"><span class="tile-icon planned"><Icon name="database" size={18}/></span><div><small>Cache</small><b class="num">—</b><span>{en?'Not reported':'Belum dilaporkan'}</span></div></div>
-        <div class="mon-kpi panel"><span class="tile-icon mint"><Icon name="circle-check-big" size={18}/></span><div><small>{en?'Average per task':'Rata-rata per tugas'}</small><b class="num">—</b><span>{en?'No task attribution':'Belum terhubung ke tugas'}</span></div></div>
+        <div class="mon-kpi panel"><span class="tile-icon info"><Icon name="wallet" size={18}/></span><div><small>{en?'Total tokens · All dates':'Total token · Semua tanggal'}</small><b class="num">{count?tokens.toLocaleString(locale):'—'}</b><span>{input.toLocaleString(locale)} input · {output.toLocaleString(locale)} output</span></div></div>
+        <div class="mon-kpi panel"><span class="tile-icon warning"><Icon name="wallet" size={18}/></span><div><small>{en?'Recorded cost':'Biaya tercatat'}</small><b class="num">{total}</b><span>{en?'Not a provider invoice':'Bukan tagihan provider'} · {count} {en?'requests':'permintaan'}</span></div></div>
+        <div class="mon-kpi panel"><span class="tile-icon planned"><Icon name="database" size={18}/></span><div><small>{en?'Cached tokens':'Token cached'}</small><b class="num">—</b><span>{en?'No cached-token data available':'Data token cached tidak tersedia'}</span></div></div>
+        <div class="mon-kpi panel"><span class="tile-icon mint"><Icon name="circle-check-big" size={18}/></span><div><small>{en?'Avg. per completed task':'Rata-rata per tugas selesai'}</small><b class="num">—</b><span>{en?'No usage linked to completed tasks':'Data per tugas belum tersedia'}</span></div></div>
       </div>
       {#if !count}
-        <div class="panel mon-pad"><div class="empty"><span class="tile-icon neutral"><Icon name="chart-column" size={22}/></span><h3>{en?'No usage reported':'Belum ada laporan pemakaian'}</h3>
-          <p>{en?'Refresh to check for new usage records for this project.':'Segarkan untuk memeriksa catatan pemakaian baru untuk proyek ini.'}</p>
-          <button class="btn secondary" on:click={()=>load(project)}><Icon name="rotate-ccw"/><span>{en?'Refresh':'Segarkan'}</span></button>
+        <div class="panel mon-pad"><div class="empty"><span class="tile-icon neutral"><Icon name="chart-column" size={22}/></span><h3>{en?'No usage records for this project':'Tidak ada catatan pemakaian untuk proyek ini'}</h3>
+          <p>{en?'Select another project or refresh to check for new usage records.':'Pilih proyek lain atau muat ulang untuk memeriksa catatan pemakaian baru.'}</p>
+          <button class="btn secondary" on:click={()=>load(project)}><Icon name="rotate-ccw"/><span>{en?'Refresh usage':'Muat ulang data'}</span></button>
         </div></div>
       {:else}
         <div class="us-main-grid"><section class="panel mon-pad us-break">
@@ -105,7 +107,7 @@
       {/if}
       <section class="panel mon-pad us-budget neutral">
         <div class="od-row between g12 wrap">
-          <div><h2>{budgetTitle}</h2><small>{projects.find(p=>p.id===project)?.name} · {en?'Monthly budget data is unavailable.':'Data anggaran bulanan belum tersedia.'}</small></div>
+          <div><h2>{budgetTitle}</h2><small>{projects.find(p=>p.id===project)?.name} · {en?'Monthly limits and budget enforcement are unavailable.':'Batas bulanan dan penerapan anggaran belum tersedia.'}</small></div>
           <div class="aw-cluster"><span class="pill neutral">{unavailable}</span></div>
         </div>
         <div class="us-budget-nums">
