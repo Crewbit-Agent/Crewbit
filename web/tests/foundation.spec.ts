@@ -690,6 +690,8 @@ with db:
   for(const route of ['ci','releases']){
     await page.evaluate(({id,route})=>{location.hash='#/p/'+id+'/'+route;},{id:projectId,route});
     await expect(page.locator('#git-list .empty')).toBeVisible();
+    await expect(page.locator('.sys-breadcrumb > span').first()).toHaveText('scm-atlas');
+    await expect(page.locator('.sys-breadcrumb [aria-current=page]')).toHaveText(await page.locator('.git-work h1').innerText());
     if (matrix || process.env.CREWBIT_COMPARE_DELIVERY === '1'){
       test.setTimeout(300000);
       await (await import('./compare-shell')).compareShell(page,true,route);
@@ -712,7 +714,17 @@ with db:
   await page.reload();
   const release=page.locator('[data-action=gitRelease]');
   await expect(release).toHaveText(/v1[.]2[.]3/);
+  await expect(page.locator('.git-release-summary')).toContainText('v1.2.3');
+  await expect(page.locator('[data-action=gitDraft]')).toBeDisabled();
+  await page.locator('#git-filter-state').selectOption('draft');
+  await expect(release).toHaveCount(0);
+  await page.locator('[data-action=gitClear]').click();
+  await page.locator('#git-query').fill('bbbbbbbbbb');
   await release.click();
+  await modal.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)).then(() => true));
+  await expect(modal.locator('.gate .pill')).toHaveText(Array(4).fill(/Not verified|Belum diverifikasi/));
+  await expect(modal.locator('.git-branches')).toContainText('development');
+  expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
   await expect(modal).toContainText('b'.repeat(40));
   await page.keyboard.press('Escape');
   await page.evaluate(id=>{location.hash='#/p/'+id+'/ci';},projectId);

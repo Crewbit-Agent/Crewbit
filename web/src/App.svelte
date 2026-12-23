@@ -443,7 +443,7 @@
     {:else if activeRoute === 'CI/CD' || activeRoute === 'Releases'}
       {#if selectedProject}
         {#key selectedProject.id+activeRoute}
-          <Delivery projectId={selectedProject.id} ci={activeRoute==='CI/CD'} {locale} {navigate}/>
+          <Delivery projectName={selectedProject.name} projectId={selectedProject.id} ci={activeRoute==='CI/CD'} {locale} {navigate}/>
         {/key}
       {:else}<button class="btn primary" on:click={()=>navigate('projects')}>{locale==='en'?'Select a project':'Pilih proyek'}</button>{/if}
     {:else if activeRoute === 'Issues' || activeRoute === 'Branches'}
