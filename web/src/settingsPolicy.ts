@@ -1,6 +1,16 @@
 type Field = readonly [key:string, label:string, local:string, control:'select'|'number'|'text'];
 
 export const policyFields:Partial<Record<string,readonly Field[]>>={
+  security:[
+    ["toolPolicy","Agent tool policy","Kebijakan tool agent","select"],
+    ["sensitive","Sensitive actions","Tindakan sensitif","select"],
+    ["sessionHours","Session lifetime (hours)","Durasi sesi (jam)","number"],
+    ["masking","Secret masking","Penyamaran rahasia","select"],
+  ],
+  storage:[
+    ["retention","Log retention (days)","Retensi log (hari)","number"],
+    ["migration","Migration policy","Kebijakan migrasi","select"],
+  ],
   execution:[
     ["runtime", "Default runtime", "Runtime default", "select"],
     ["provider", "Default provider", "Provider default", "select"],

@@ -2,6 +2,9 @@
   import {onMount} from 'svelte';
   import {groups,integrationCatalog} from './integrationCatalog';
   import {policyFields} from './settingsPolicy';
+  import AccessPanels from './AccessPanels.svelte';
+  export let signOut:()=>Promise<void>;
+  export let passwordChanged:()=>void;
   import Icon from './Icon.svelte';
   import {AuthApiError,hasSessionToken,changeNotice,getAppearance,getInbox,saveAppearance,
     type AgentRegistry,type Appearance,type Notice,type NoticeChange,type Project} from './lib/api/auth';
@@ -286,8 +289,18 @@
               <button class="btn primary" data-action="stSave" disabled><Icon name="save"/><span>{en?'Save':'Simpan'}</span></button>
             </div>
           </div>
-        {:else if tab==='about'}<p>{registry?.manual_mode?(en?'Manual mode':'Mode manual'):'Crewbit'} · {registry?.configured.length??'—'} {en?'configured adapters':'adapter terkonfigurasi'}</p>
-        {:else}<p class="muted">{en?'These settings are not available yet.':'Pengaturan ini belum tersedia.'}</p>{/if}
+        {:else if tab==='about'}
+          <p class="muted">{en?'Local workspace and supported adapters.':'Ruang kerja lokal dan adapter yang didukung.'}</p>
+          <dl>
+            {#each [[en?'Design version':'Versi desain','1.3'],[en?'Backend version':'Versi backend',null],[en?'Supported adapters':'Adapter yang didukung',registry?.supported.map(a=>a.kind==='open_code'?'OpenCode':a.kind).join(', ')],[en?'Host system':'Sistem host',null],[en?'Updates':'Pembaruan',null],[en?'License':'Lisensi','MIT']] as [label,value] (label)}
+              <div class="pair"><dt>{label}</dt><dd>{value||(en?'Unavailable':'Belum tersedia')}</dd></div>
+            {/each}
+          </dl>
+          <div class="od-cluster g8"><button class="btn secondary" data-action="stCheck" disabled><Icon name="refresh-cw"/><span>{en?'Check for updates':'Periksa pembaruan'}</span></button>
+            <button class="btn secondary" disabled><Icon name="file-text"/><span>{en?'Design documentation':'Dokumentasi desain'}</span></button>
+            <button class="btn quiet" disabled><Icon name="component"/><span>{en?'Design':'Desain'}</span></button>
+          </div>
+        {/if}
       </section>
       {#if tab==='execution'||tab==='knowledge'}
         {@const execution=tab==='execution'}
@@ -303,6 +316,33 @@
           <button class="btn quiet" data-action="route" data-value={target} on:click={()=>navigate(target)}>
             <Icon name={execution?'plug':'book-open'}/><span>{execution?(en?'Integrations':'Integrasi'):(en?'Knowledge Base':'Basis Pengetahuan')}</span>
           </button>
+        </section>
+      {/if}
+      {#if tab==='security'}
+        <AccessPanels {en} {navigate} {signOut} {passwordChanged} {reauth}/>
+      {:else if tab==='storage'}
+        {@const unavailable=en?'Unavailable':'Belum tersedia'}
+        <section class="panel box sys-section od-stack g16">
+          <div class="od-cluster between"><h2 class="od-row g8"><Icon name="database"/><span>{en?'SQLite and storage':'SQLite dan penyimpanan'}</span></h2></div>
+          <dl>{#each ['SQLite','Status','Cache',en?'Logs':'Log'] as label (label)}<div class="pair"><dt>{label}</dt><dd>{unavailable}</dd></div>{/each}</dl>
+          <div class="od-cluster g8">
+            <button class="btn text-link" data-action="route" data-value="resources" on:click={()=>navigate('resources')}><Icon name="activity"/><span>{en?'Resource Monitor':'Monitor Sumber Daya'}</span></button>
+            <button class="btn secondary" data-action="rsCleanup" disabled><Icon name="trash-2"/><span>{en?'Clean up':'Bersihkan'}</span></button>
+          </div>
+        </section>
+        <section class="panel box sys-section od-stack g16">
+          <div class="od-cluster between"><h2 class="od-row g8"><Icon name="archive"/><span>{en?'Backup & restore':'Cadangan & pemulihan'}</span></h2></div>
+          <dl><div class="pair"><dt>{en?'Latest local backup':'Cadangan lokal terakhir'}</dt><dd>{unavailable}</dd></div></dl>
+          <div class="notice neutral od-row-top"><Icon name="lock"/><div class="od-fill">{en?'Configuration backup and transfer are unavailable.':'Pencadangan dan transfer konfigurasi belum tersedia.'}</div></div>
+          <div class="od-cluster g8">
+            <button class="btn secondary" data-action="stMakeBackup" disabled><Icon name="archive"/><span>{en?'Create configuration backup':'Buat cadangan konfigurasi'}</span></button>
+            <button class="btn secondary" data-action="stRestore" disabled><Icon name="archive-restore"/><span>{en?'Restore backup':'Pulihkan cadangan'}</span></button>
+          </div>
+          <hr/><div class="od-cluster g8">
+            <button class="btn secondary" data-action="stExport" disabled><Icon name="download"/><span>{en?'Export configuration':'Ekspor konfigurasi'}</span></button>
+            <button class="btn secondary" data-action="stImport" disabled><Icon name="upload"/><span>{en?'Import configuration':'Impor konfigurasi'}</span></button>
+            <button class="btn quiet" data-action="stMigrate" disabled><Icon name="arrow-right"/><span>{en?'Migration':'Migrasi'}</span></button>
+          </div>
         </section>
       {/if}
     </section>
