@@ -14,6 +14,7 @@ The authoritative source is `docs/design-reference/Crewbit-Design-Source/`. Prod
 | Recovery | `recovery.js` kpis, incTable, lifecycle, providerTable; `monitoring.css` | Monitoring.svelte | up to 200 job signals; recovery outcomes and provider telemetry unavailable | monitoring E2E and matrix; parity pending |
 | Agents | `agents.js` teamPanel, card, list, agView | Automation.svelte | active project roster and draft revisions; activation and assignments unavailable | authenticated card/list E2E and team matrix; parity pending |
 | Releases and CI/CD navigation | shell.js breadcrumb; releases.js overview, listing, release drawer; source.js inline links | App.svelte, Delivery.svelte | Local delivery observations only; promotion, approval, artifacts and live checks unavailable | SCM E2E and matrix; parity pending |
+| Settings: General and Appearance | settings.js config, formSection, showPreview and savebar | SystemPage.svelte | Shared language/theme revision; unsupported defaults disabled | System E2E and matrix; parity pending |
 | Integrations | `integrations.js` summary, results and filters; `workspace-system.js` display metadata | SystemPage.svelte, integrationCatalog.ts | read-only agent registry, including OpenCode and Codex; other connection states unavailable | system E2E and matrix; parity pending |
 | Knowledge/automation/monitoring/system | corresponding prototype JS/CSS files | route shells | capability-dependent | unavailable states only |
 
