@@ -1,9 +1,11 @@
 <script lang="ts">
+  import ScmBreadcrumb from './ScmBreadcrumb.svelte';
   import {onMount} from 'svelte';
   import Icon from './Icon.svelte';
   import {getScmConnection,recentRequests,type ScmConnection,type ScmRequest} from './lib/api/auth';
 
   export let projectId:string;
+  export let projectName:string;
   export let locale:'en'|'id';
   export let requests:boolean;
   export let navigate:(route:string)=>void;
@@ -35,6 +37,7 @@
   onMount(()=>{void load();});
 </script>
 
+<ScmBreadcrumb {projectName} {navigate} {en} {heading}/>
 <div class="git-work">
   <div class="page-heading od-row between wrap g16">
     <h1 tabindex="-1">{heading}</h1>

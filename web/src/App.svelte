@@ -444,7 +444,7 @@
     {:else if activeRoute === 'Issues' || activeRoute === 'Branches'}
       {#if selectedProject}
         {#key selectedProject.id+activeRoute}
-          <Tracking issues={activeRoute==='Issues'} {locale} {taskState} tasks={roadmapTasks}
+          <Tracking projectName={selectedProject.name} {navigate} issues={activeRoute==='Issues'} {locale} {taskState} tasks={roadmapTasks}
             retry={()=>selectedProject&&openDocuments(selectedProject)}
             board={task=>{linkedTask=task;navigate('kanban');if(!task)startTask();}}/>
         {/key}
@@ -452,7 +452,7 @@
     {:else if activeRoute === 'Repository' || activeRoute === 'Pull Requests'}
       {#if selectedProject}
         {#key selectedProject.id+activeRoute}
-          <SourceControl projectId={selectedProject.id} requests={activeRoute==='Pull Requests'} {locale} {navigate}/>
+          <SourceControl projectName={selectedProject.name} projectId={selectedProject.id} requests={activeRoute==='Pull Requests'} {locale} {navigate}/>
         {/key}
       {:else}<button class="btn primary" on:click={()=>navigate('projects')}>{locale==='en'?'Select a project':'Pilih proyek'}</button>{/if}
     {:else}<section class="surface module-shell"><p class="eyebrow">{label(activeRoute)}</p><h2>{label(activeRoute)}</h2><p class="muted">{locale === 'en' ? 'This capability is unavailable or has no verified data yet. The approved layout remains available without simulated content.' : 'Kapabilitas ini belum tersedia atau belum memiliki data terverifikasi. Tata letak tetap tersedia tanpa konten simulasi.'}</p><div class="empty-state">—</div></section>{/if}

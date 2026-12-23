@@ -1,9 +1,12 @@
 <script lang="ts">
+  import ScmBreadcrumb from './ScmBreadcrumb.svelte';
   import Icon from './Icon.svelte';
   import type {RoadmapTask} from './lib/api/auth';
 
+  export let navigate:(key:string)=>void;
   export let issues:boolean;
   export let tasks:RoadmapTask[];
+  export let projectName:string;
   export let locale:'en'|'id';
   export let taskState:'loading'|'ready'|'error';
   export let board:(task?:RoadmapTask)=>void;
@@ -33,6 +36,7 @@
     drawer.showModal();
   }
 </script>
+<ScmBreadcrumb {projectName} {navigate} {en} heading={title}/>
 <div class="git-work">
   <div class="page-heading od-row between wrap g16">
     <h1 tabindex="-1">{title}</h1>

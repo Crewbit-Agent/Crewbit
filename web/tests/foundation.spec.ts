@@ -599,14 +599,20 @@ test('SCM: repository, pull requests, task links and delivery isolation',async({
   const value=ownerSecret;
   const modal=page.locator('dialog[open]');
   await page.goto('/#/p/'+projectId+'/repository');
+  async function checkBreadcrumb(){
+    await expect(page.locator('.sys-breadcrumb > span').first()).toHaveText('scm-atlas');
+    await expect(page.locator('.sys-breadcrumb [aria-current=page]')).toHaveText(await page.locator('.git-work h1').innerText());
+  }
   const scm='/api/v1/projects/'+projectId+'/scm';
   await expect(page.locator('.git-work .empty')).toBeVisible();
+  await checkBreadcrumb();
   expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
   if (matrix || process.env.CREWBIT_COMPARE_SCM === '1'){
     test.setTimeout(300000);
     await (await import('./compare-shell')).compareShell(page,true,'repository');
     await page.evaluate(id=>{location.hash='#/p/'+id+'/pull-requests';},projectId);
     await expect(page.locator('#git-list .empty')).toBeVisible();
+    await checkBreadcrumb();
     await (await import('./compare-shell')).compareShell(page,true,'pull-requests');
   }
   const login=await page.request.post('/api/v1/auth/login',{headers:{origin},data:{password:value}});
@@ -628,6 +634,7 @@ test('SCM: repository, pull requests, task links and delivery isolation',async({
   await page.locator('.git-stats [data-value="pull-requests"]').click();
   const pr=page.locator('[data-action=prInfo]');
   await expect(pr).toContainText('issue/19-atlas');
+  await checkBreadcrumb();
   await page.locator('#git-query').fill('missing');
   await page.locator('[data-action=gitClear]').click();
   await page.locator('#git-filter-state').selectOption('merged');
@@ -640,6 +647,7 @@ test('SCM: repository, pull requests, task links and delivery isolation',async({
   for(const route of ['issues','branches']){
     await page.evaluate(({id,route})=>{location.hash='#/p/'+id+'/'+route;},{id:projectId,route});
     await expect(page.locator('#git-list .empty')).toBeVisible();
+    await checkBreadcrumb();
     if (matrix || process.env.CREWBIT_COMPARE_TRACKING === '1'){
       test.setTimeout(300000);
       await (await import('./compare-shell')).compareShell(page,true,route);
@@ -690,8 +698,7 @@ with db:
   for(const route of ['ci','releases']){
     await page.evaluate(({id,route})=>{location.hash='#/p/'+id+'/'+route;},{id:projectId,route});
     await expect(page.locator('#git-list .empty')).toBeVisible();
-    await expect(page.locator('.sys-breadcrumb > span').first()).toHaveText('scm-atlas');
-    await expect(page.locator('.sys-breadcrumb [aria-current=page]')).toHaveText(await page.locator('.git-work h1').innerText());
+    await checkBreadcrumb();
     if (matrix || process.env.CREWBIT_COMPARE_DELIVERY === '1'){
       test.setTimeout(300000);
       await (await import('./compare-shell')).compareShell(page,true,route);
@@ -746,6 +753,8 @@ with db:
   for(const suffix of ['/ci/runs','/releases']){
     expect(await (await page.request.get(deliveryBase+suffix)).json()).toEqual([]);
   }
+  await page.locator('.sys-breadcrumb [data-value=projects]').click();
+  await expect(page).toHaveURL(/#\/projects$/);
 });
 
 test('native Knowledge: mobile revision, scoped search, restore and Wiki isolation',async({page,baseURL})=>{
