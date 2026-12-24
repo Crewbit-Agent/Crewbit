@@ -43,3 +43,13 @@ Presentation-only changes to the shared shell header (`Shell.svelte`, `web/src/g
 ## Approved deviation: responsive breadcrumb visibility (#140, owner-approved 2026-12-25)
 
 Breadcrumbs (`.sys-breadcrumb` in Kanban, PRD Studio, Prototype Studio, Roadmap, Wiki and the shared `ScmBreadcrumb`, plus the System pages' `.sys-eyebrow` trail) duplicate the primary and secondary navigation, so they render only in the compact navigation layout, i.e. at <=840px where shell.css removes `.primary-nav`. At >=841px they are `display:none` (no residual spacing; headings move up and align with pages that never had a trail). The rule lives once in `web/src/global-header.css` and reuses the existing 840px shell breakpoint; it follows viewport changes without a reload. Markup, labels, icons, separators and parent links are unchanged. Only pages that already had a breadcrumb show one; no new breadcrumbs were added.
+
+## Approved deviation: adaptive floating bottom navigation (#140, owner-approved 2026-12-25)
+
+In the compact navigation layout (<=840px, where shell.css hides `.primary-nav`) the shell shows a floating, glass-style capsule at the bottom of the viewport (`web/src/BottomNav.svelte`, `web/src/bottom-nav.css`, imported last; source stylesheets stay byte-identical). Above 840px the element is `display:none` and the top navbar is unchanged.
+
+- Exactly five items from `bottomNav` in `web/src/navigation.ts`: Workspace (`layout-grid`), Development (`code-xml`), Source Control (`git-branch`), Knowledge (`book-open`), More (`ellipsis`). The accessible name is always the full localized name; only multi-word labels are shortened visually (Source, Ruang) so `label-content-name-mismatch` stays satisfied. Targets are >=44px.
+- More opens the existing overflow popup upward and highlights while an overflow section is active; overflow sections are never promoted.
+- Scroll behavior: collapses to icons after >8px of downward scroll in the document or any nested scroller; expands on upward scroll, 300ms of idle, pointer/focus interaction, More open and route change. Horizontal scroll, overscroll clamp and scrolling inside dialogs/popovers are ignored. Listeners exist only while the bar is visible and are removed on destroy.
+- Text fields hide the bar while focused (virtual keyboard); it returns 350ms after blur so the click that caused the blur is not intercepted.
+- Safe-area insets, content padding so the last content stays reachable, `prefers-reduced-motion` (no transitions), and a solid fallback without `backdrop-filter` / with effects off.

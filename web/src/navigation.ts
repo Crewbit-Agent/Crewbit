@@ -48,3 +48,15 @@ export const groups = [
 const primaryKeys: readonly string[] = ['workspace', 'development', 'source', 'knowledge'];
 export const primaryGroups = groups.filter(g => primaryKeys.includes(g.key));
 export const overflowGroups = groups.filter(g => !primaryKeys.includes(g.key));
+
+// Compact-layout floating bottom bar (#140): same five entries as the top bar, with the icons and
+// short labels that fit narrow screens. Keys must match primaryGroups plus "more"; the full group
+// label stays the accessible name. Visible text must be whole words of that name (WCAG 2.5.3), so
+// only multi-word labels are shortened (Source Control -> Source, Ruang Kerja -> Ruang).
+export const bottomNav = [
+  { key: 'workspace', icon: 'layout-grid', short: ['Workspace', 'Ruang'] },
+  { key: 'development', icon: 'code-xml', short: ['Development', 'Pengembangan'] },
+  { key: 'source', icon: 'git-branch', short: ['Source', 'Versi'] },
+  { key: 'knowledge', icon: 'book-open', short: ['Knowledge', 'Pengetahuan'] },
+  { key: 'more', icon: 'ellipsis', short: ['More', 'Lainnya'] },
+] as const;

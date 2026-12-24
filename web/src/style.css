@@ -1,7 +1,7 @@
 /* Immutable OpenDesign stylesheet entrypoint.
  * Files below are byte-for-byte copies of the authoritative source.
  * Keep import order aligned with the original export; do not add overrides.
- * Sole exception: fixed-nav.css and global-header.css, owner-approved deviations (#140).
+ * Sole exception: fixed-nav.css, global-header.css and bottom-nav.css, owner-approved deviations (#140).
  */
 @import './opendesign/layout.css';
 @import './opendesign/system.css';
@@ -23,3 +23,4 @@
 @import './opendesign/auth.css';
 @import './fixed-nav.css';
 @import './global-header.css';
+@import './bottom-nav.css';

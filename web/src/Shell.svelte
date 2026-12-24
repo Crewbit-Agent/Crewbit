@@ -2,6 +2,7 @@
   import { onMount, tick } from 'svelte';
   import { groups, primaryGroups, overflowGroups } from './navigation';
   import Icon from './Icon.svelte';
+  import BottomNav from './BottomNav.svelte';
   import type { Project } from './lib/api/auth';
 
   export let route: string;
@@ -58,12 +59,13 @@
     trigger = button;
     query = '';
     measureQuick();
-    hiddenGroups = primaryGroups.filter(g => !document.querySelector<HTMLElement>('.primary-nav [data-nav=primary][data-value='+g.key+']')?.offsetWidth).map(g => g.key);
+    hiddenGroups = primaryGroups.filter(g => ![...document.querySelectorAll<HTMLElement>('[data-nav=primary][data-value='+g.key+']')].some(b => b.offsetWidth)).map(g => g.key); // top bar or bottom bar
     menu = key;
     await tick();
     const r = button.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
     pop.style.left = Math.max(12,Math.min(innerWidth-w-12,r.left<innerWidth/2?r.left:r.right-w))+'px';
-    pop.style.top = (r.bottom+8+h<innerHeight-12?r.bottom+8:Math.max(10,r.top-8-h))+'px';
+    const up = !!button.closest('.bottom-nav'); // the floating bottom bar always opens its popup upward
+    pop.style.top = (!up && r.bottom+8+h<innerHeight-12?r.bottom+8:Math.max(10,r.top-8-h))+'px';
     pop.querySelector<HTMLElement>('input,button')?.focus({preventScroll:true});
   }
   async function show(key: string) {
@@ -147,6 +149,7 @@
     </nav>
   </div>
 </header>
+<BottomNav active={moreActive ? 'more' : group.key} {en} {route} menuOpen={menu === 'more'} {go} openMore={e => openMenu('more',e.currentTarget)} />
 
 {#snippet row(title: string, icon: string, click: () => void, chosen = false)}
   <button type="button" class="menu-item" class:chosen on:click={click}><Icon name={icon} /><span class="od-fill">{title}</span>{#if chosen}<Icon name="check" size={16} />{/if}</button>
