@@ -13,9 +13,10 @@ export const catalog=[
   ["hermes", "runtime", "Hermes Agent", "bot", "Optional runtime for dispatch, checkpoints and recovery.", "Runtime opsional untuk pengiriman tugas, checkpoint, dan pemulihan."],
   ["open_code", "runtime", "OpenCode", "server", "Use the OpenCode command-line adapter for agent tasks.", "Gunakan adapter baris perintah OpenCode untuk tugas agen."],
   ["codex", "runtime", "Codex", "code-xml", "Use the Codex command-line adapter for agent tasks.", "Gunakan adapter baris perintah Codex untuk tugas agen."],
+  ["claude_code", "runtime", "Claude Code", "terminal", "Use the Claude Code command-line adapter for agent tasks.", "Gunakan adapter baris perintah Claude Code untuk tugas agen."],
   ["adapter", "runtime", "HTTP Agent Adapter", "server", "Optional adapter for agent runtimes with a compatible interface.", "Adapter opsional untuk runtime agent dengan antarmuka yang kompatibel."],
   ["mcp", "runtime", "MCP Server", "plug", "Inspect exposed tools and limit their scope before enabling access.", "Periksa tool dan batasi cakupannya sebelum mengaktifkan akses."],
-  ["router", "models", "9Router", "network", "Model discovery and routing through a single provider gateway.", "Penemuan dan perutean model melalui satu gateway provider."],
+  ["anthropic", "models", "Anthropic-compatible API", "code-xml", "Configure an endpoint that implements the Anthropic Messages API format.", "Konfigurasikan endpoint dengan format Anthropic Messages API."],
   ["openai", "models", "OpenAI-compatible API", "code-xml", "Configure an endpoint that implements the OpenAI API format.", "Konfigurasikan endpoint dengan format API OpenAI."],
   ["custom-model", "models", "Custom LLM Provider", "cpu", "Use a manually configured model if discovery is not supported.", "Gunakan model yang dikonfigurasi manual jika penemuan tidak didukung."],
   ["github", "source", "GitHub App", "git-branch", "Repository access, webhooks and GitHub Actions for project work.", "Akses repositori, webhook, dan GitHub Actions untuk pekerjaan proyek."],
@@ -27,6 +28,14 @@ export const catalog=[
   ["email", "channels", "Email", "mail", "Configure a destination for status reports and critical alerts.", "Konfigurasikan tujuan untuk laporan status dan alert kritis."],
   ["webhooks", "channels", "Webhooks", "radio", "Deliver outbound events to a configured receiver.", "Kirim peristiwa keluar ke penerima yang dikonfigurasi."]
 ] as const;
+
+// Providers are matched by API protocol, never by vendor brand (routers and gateways such as
+// 9Router, OpenRouter or LiteLLM use whichever protocol their endpoint actually implements).
+export const providerProtocol:Readonly<Record<string,readonly [string,string]>>={
+  anthropic:['Anthropic Messages API','Anthropic Messages API'],
+  openai:['OpenAI API','OpenAI API'],
+  'custom-model':['Manual model configuration','Konfigurasi model manual']
+};
 
 export function integrationCatalog(registry:AgentRegistry|undefined,en:boolean){
   const entries:ReadonlyArray<readonly [string,string,string,string,string,string]>=catalog;

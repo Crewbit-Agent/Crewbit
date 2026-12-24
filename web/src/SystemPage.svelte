@@ -1,6 +1,6 @@
 <script lang="ts">
   import {onMount} from 'svelte';
-  import {groups,integrationCatalog} from './integrationCatalog';
+  import {groups,integrationCatalog,providerProtocol} from './integrationCatalog';
   import {policyFields} from './settingsPolicy';
   import AccessPanels from './AccessPanels.svelte';
   export let signOut:()=>Promise<void>;
@@ -221,6 +221,7 @@
                 <h3>{item.name}</h3><p>{item.description}</p>
                 {#if selected===item.id}
                   <p>{#if item.adapter}{item.adapter.transport.toUpperCase()} · {item.adapter.capabilities.join(' · ')||'—'}
+                    {:else if item.group==='models'}{en?'Protocol':'Protokol'}: {providerProtocol[item.id]?.[en?0:1]}. {en?'Provider configuration is not available in this release; no connection is stored or verified. Endpoints are matched by protocol, not vendor.':'Konfigurasi provider belum tersedia di rilis ini; tidak ada koneksi yang disimpan atau diverifikasi. Endpoint dicocokkan berdasarkan protokol, bukan vendor.'}
                     {:else}{en?'The adapter registry does not report this connection.':'Registri adapter tidak melaporkan koneksi ini.'}{/if}</p>
                 {/if}
                 <footer><small>{item.connection?.version??(item.healthy?(en?'Version unknown':'Versi tidak diketahui'):(en?'Not yet verified':'Belum diverifikasi'))}</small>

@@ -190,7 +190,11 @@ export async function compareShell(app: Page,populated=false,route='overview') {
             }
             if(!catalog.some(m=>m.id==='open_code'))catalog.push({id:'open_code',group:'runtime',name:'OpenCode',glyph:'server',description:['Use the OpenCode command-line adapter for agent tasks.','Gunakan adapter baris perintah OpenCode untuk tugas agen.'],scopes:['runtime.dispatch'],initial:'available'});
             if(!catalog.some(m=>m.id==='codex'))catalog.push({id:'codex',group:'runtime',name:'Codex',glyph:'code-xml',description:['Use the Codex command-line adapter for agent tasks.','Gunakan adapter baris perintah Codex untuk tugas agen.'],scopes:['runtime.dispatch'],initial:'available'});
-            const order=['hermes','open_code','codex','adapter','mcp','router','openai','custom','github','obsidian','markdown','in-app','telegram','discord','email','webhooks'];
+            if(!catalog.some(m=>m.id==='claude_code'))catalog.push({id:'claude_code',group:'runtime',name:'Claude Code',glyph:'terminal',description:['Use the Claude Code command-line adapter for agent tasks.','Gunakan adapter baris perintah Claude Code untuk tugas agen.'],scopes:['runtime.dispatch'],initial:'available'});
+            // The vendor-specific 9Router entry is replaced in place by the generic Anthropic-compatible protocol (#145).
+            const router=catalog.find(m=>m.id==='router');
+            if(router)Object.assign(router,{id:'anthropic',name:'Anthropic-compatible API',glyph:'code-xml',description:['Configure an endpoint that implements the Anthropic Messages API format.','Konfigurasikan endpoint dengan format Anthropic Messages API.']});
+            const order=['hermes','open_code','codex','claude_code','adapter','mcp','anthropic','openai','custom','github','obsidian','markdown','in-app','telegram','discord','email','webhooks'];
             const byId=new Map(catalog.map(m=>[m.id,m]));
             catalog.splice(0,catalog.length,...order.flatMap(id=>{const item=byId.get(id);return item?[item]:[];}));
             for(const m of catalog){

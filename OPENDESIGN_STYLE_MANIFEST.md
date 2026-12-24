@@ -53,3 +53,7 @@ In the compact navigation layout (<=840px, where shell.css hides `.primary-nav`)
 - Scroll behavior: collapses to icons after >8px of downward scroll in the document or any nested scroller; expands on upward scroll, 300ms of idle, pointer/focus interaction, More open and route change. Horizontal scroll, overscroll clamp and scrolling inside dialogs/popovers are ignored. Listeners exist only while the bar is visible and are removed on destroy.
 - Text fields hide the bar while focused (virtual keyboard); it returns 350ms after blur so the click that caused the blur is not intercepted.
 - Safe-area insets, content padding so the last content stays reachable, `prefers-reduced-motion` (no transitions), and a solid fallback without `backdrop-filter` / with effects off.
+
+## Approved deviation: integration catalog entries (#145, owner-approved 2026-12-25)
+
+Catalog data only (`web/src/integrationCatalog.ts`); no stylesheet changes and all source CSS stays byte-identical. Claude Code is added to AI & Agent Runtime immediately after Codex (existing cards, one new `terminal` glyph in `Icon.svelte`), and the source's vendor-specific 9Router card is replaced in the same position by the protocol-based Anthropic-compatible API card. Resulting counts are derived at runtime: AI & Agent Runtime 6, LLM Providers 3, catalog 17. Card markup, classes, spacing and Inspect placement are unchanged.

@@ -2608,7 +2608,7 @@ export interface components {
         };
         AgentAdapterDescriptor: {
             /** @enum {string} */
-            kind: "hermes" | "open_code" | "codex" | "custom";
+            kind: "hermes" | "open_code" | "codex" | "claude_code" | "custom";
             /** @enum {string} */
             transport: "cli" | "api" | "mcp";
             enabled: boolean;

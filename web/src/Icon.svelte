@@ -53,6 +53,7 @@
   {:else if name === 'eye'}<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" /><circle cx="12" cy="12" r="3" />
   {:else if name === 'git-merge'}<circle cx="18" cy="18" r="3" /><circle cx="6" cy="6" r="3" /><path d="M6 21V9a9 9 0 0 0 9 9" />
   {:else if name === 'code-xml'}<path d="m18 16 4-4-4-4" /><path d="m6 8-4 4 4 4" /><path d="m14.5 4-5 16" />
+  {:else if name === 'terminal'}<polyline points="4 17 10 11 4 5" /><line x1="12" x2="20" y1="19" y2="19" />
   {:else if name === 'check-check'}<path d="M18 6 7 17l-5-5" /><path d="m22 10-7.5 7.5L13 16" />
   {:else if name === 'download'}<path d="M12 15V3" /><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m7 10 5 5 5-5" />
   {:else if name === 'wand-sparkles'}<path d="m3 18 12-12a2 2 0 1 1 3 3L6 21a2 2 0 0 1-3-3zm9-9 3 3m3 4v5m-2.5-2.5h5M6 3v5M3.5 5.5h5" />

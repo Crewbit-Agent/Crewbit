@@ -156,7 +156,7 @@ async fn agent_registry_supports_manual_mode_without_runtime() {
     let body = body_json(response).await;
     assert_eq!(body["manual_mode"], true);
     assert_eq!(body["configured"].as_array().unwrap().len(), 0);
-    assert_eq!(body["supported"].as_array().unwrap().len(), 3);
+    assert_eq!(body["supported"].as_array().unwrap().len(), 4);
 }
 
 #[tokio::test]
