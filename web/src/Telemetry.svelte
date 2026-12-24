@@ -108,7 +108,7 @@
     </div></div>
     <section class="mon-block" aria-labelledby="lg-feed-title">
       <div class="mon-section-head"><h2 id="lg-feed-title">{en?'Event feed':'Daftar peristiwa'}</h2></div>
-      <div class="mon-toolbar lg-toolbar"><div class="mon-filterbar">
+      <div class="toolbar mon-toolbar lg-toolbar"><div class="mon-filterbar">
         <label class="search"><Icon name="search" size={17}/><span class="sr">{en?'Search':'Cari'}</span><input type="search" id="lg-q" placeholder={en?'Search message, task, correlation ID or field':'Cari pesan, tugas, correlation ID, atau field'} bind:value={query} on:input={()=>{page=1;expanded='';}}/></label>
         <label class="drop"><Icon name="list-filter" size={16}/><span class="sr">Level</span><select id="lg-level" bind:value={level} on:change={()=>{page=1;expanded='';}}><option value="">{en?'All levels':'Semua tingkat'}</option>{#each ['info','warn','error'] as l (l)}<option value={l}>{l}</option>{/each}</select><Icon name="chevron-down" size={14}/></label>
         <label class="drop"><Icon name="layers" size={16}/><span class="sr">{en?'All sources':'Semua sumber'}</span><select id="lg-source" disabled title={unavailable}><option>{en?'All sources':'Semua sumber'}</option></select><Icon name="chevron-down" size={14}/></label>
@@ -166,7 +166,7 @@
       <div class="aw-cluster">
         <span class="pill neutral"><Icon name="wifi-off" size={14}/>{en?'Resource pressure':'Tekanan resource'}: {unavailable}</span>
         <button class={live?'btn quiet compact':'btn primary compact'} data-action="rsConnect" disabled={loading} on:click={()=>{live=!live;if(live)void refresh(project);}}>
-          <Icon name={live?'pause':'refresh-cw'} size={16}/><span>{live?(en?'Pause':'Jeda'):(en?'Every 15 s':'Setiap 15 detik')}</span>
+          <Icon name={live?'pause':'play'} size={16}/><span>{live?(en?'Pause':'Jeda'):(en?'Resume':'Lanjutkan')}</span>
         </button>
       </div>
     </div>

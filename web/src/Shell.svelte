@@ -118,7 +118,9 @@
       {#each groups as g (g.key)}
         <button type="button" class={'category '+g.key} data-action="group" data-value={g.key} aria-current={group === g ? 'true' : undefined} on:click={() => go(g.home)}>{g.label[lang]}</button>
       {/each}
-      <button type="button" class="category more" data-action="menu" data-value="more" aria-expanded={menu === 'more'} on:click={e => openMenu('more',e.currentTarget)}>{en ? 'More' : 'Lainnya'}<Icon name="chevron-down" size={14} /></button>
+      {#if group.key !== 'system'}
+        <button type="button" class="category more" data-action="menu" data-value="more" aria-expanded={menu === 'more'} on:click={e => openMenu('more',e.currentTarget)}>{en ? 'More' : 'Lainnya'}<Icon name="chevron-down" size={14} /></button>
+      {/if}
     </nav>
     <div class="od-row tools">
       <button type="button" class="cmd-btn" data-action="command" aria-label={commands+' · ⌘ K'} title={(en ? 'Search' : 'Cari')+' (Ctrl / ⌘ K)'} on:click={() => show('command')}><Icon name="search" size={20} /><kbd>⌘ K</kbd></button>

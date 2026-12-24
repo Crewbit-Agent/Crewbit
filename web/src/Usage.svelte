@@ -60,7 +60,7 @@
     </div>
   </div>
   <p class="mon-page-desc">{en?'Estimated usage and cost from the local usage ledger. Costs are estimates, not provider invoices.':'Perkiraan pemakaian dan biaya dari ledger proyek lokal. Biaya adalah estimasi, bukan tagihan provider.'}</p>
-  <div class="mon-toolbar us-toolbar"><div class="mon-filterbar us-filterbar">
+  <div class="toolbar mon-toolbar us-toolbar"><div class="mon-filterbar us-filterbar">
     <div class="segments" role="group" aria-label={en?'Date range':'Rentang tanggal'}>
       {#each ([['today','sun','Today','Hari ini'],['7d','calendar-days','Weekly','Mingguan'],['30d','calendar-range','Monthly','Bulanan'],['custom','calendar-range','Custom','Kustom']] as const) as [key,icon,english,indo] (key)}
         <button type="button" data-action="usRange" data-value={key} disabled aria-pressed="false" title={unavailable}><Icon name={icon} size={17}/><span>{en?english:indo}</span></button>
