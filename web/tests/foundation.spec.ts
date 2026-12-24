@@ -3,6 +3,7 @@ import {execFileSync} from 'node:child_process';
 import AxeBuilder from '@axe-core/playwright';
 import {registerUiRegressionTests} from './ui-regressions';
 import {registerFixedNavTests} from './fixed-nav';
+import {registerGlobalHeaderTests} from './global-header';
 
 const matrix = process.env.CREWBIT_COMPARE_MATRIX === '1';
 const shell = process.env.CREWBIT_COMPARE_SHELL === '1';
@@ -74,8 +75,8 @@ test('owner setup, session persistence and sign-in on mobile', async ({ page }) 
   await expect(page.locator('#shell')).toBeVisible();
   await expect(page.locator('#work .empty h3')).toHaveText('Create your first project');
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
-  await page.locator('#shell .hamburger').click();
-  await expect(page.locator('dialog .menu-item')).toHaveCount(29);
+  await page.locator('#shell .cmd-btn').click(); // compact navigation now lives in the search palette (#140)
+  await expect(page.locator('dialog .menu-item')).toHaveCount(27);
   await page.getByRole('button', { name: 'Resource Monitor', exact: true }).click();
   await expect(page.locator('.context-tabs [aria-current]')).toHaveText('Resource Monitor');
   await page.keyboard.press('Control+k');
@@ -88,8 +89,7 @@ test('owner setup, session persistence and sign-in on mobile', async ({ page }) 
   await page.keyboard.press('Escape');
   await expect(page.locator('.project-picker')).toBeFocused();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await page.locator('#shell .hamburger').click();
-  await page.getByRole('button', { name: 'Preferences' }).click();
+  await page.locator('#shell .user').click(); // Logout lives in the avatar menu
   await page.getByRole('button', { name: 'Logout' }).click();
   await expect(page.locator('#auth-heading')).toHaveText('Sign in to Crewbit');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
@@ -1291,6 +1291,7 @@ with db:
 
 registerUiRegressionTests();
 registerFixedNavTests();
+registerGlobalHeaderTests();
 
 test('system: inbox persistence, manual registry and scoped appearance revision',async({page,request,baseURL})=>{
   const {projectId,headers,origin}=await libraryFixture(page,baseURL!,'system');

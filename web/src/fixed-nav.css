@@ -9,8 +9,9 @@
 }
 /* Five items must fit the header at every width the nav is shown; reuse the source sheet's own
  * progressive padding steps (shell.css) that the #shell rule above would otherwise override;
- * 8px at <=1120px is the value source.css already uses for its crowded states, and leaves
- * headroom for font-metric differences between platforms. */
+ * 7px at <=1120px is the value shell.css already uses for Indonesian labels at 841-910px, and
+ * leaves headroom for font-metric differences between platforms. */
 @media(min-width:841px) and (max-width:1399px){#shell .primary-nav .category{padding-inline:13px}}
 @media(min-width:841px) and (max-width:1260px){#shell .primary-nav .category{padding-inline:12px}}
-@media(min-width:841px) and (max-width:1120px){#shell .primary-nav .category{padding-inline:8px}}
+@media(min-width:841px) and (max-width:1160px){#shell .primary-nav .category{padding-inline:9px}}
+@media(min-width:841px) and (max-width:1120px){#shell .primary-nav .category{padding-inline:7px}}

@@ -25,8 +25,17 @@ Source: `/Users/muhammadabid/Project/Crewbit/sc/docs/design-reference/Crewbit-De
 
 Order: layout.css → system.css → components.css → shell.css → overview.css → work.css → board.css → studio.css → prototype.css → prototype-editor.css → roadmap.css → source.css → library.css → knowledge.css → automation.css → monitoring.css → workspace-system.css → auth.css
 
-Relative assets resolve via byte-identical Manrope and JetBrains Mono font files in web/src/opendesign/assets. Legacy opendesign-system.css and opendesign-components.css are not imported. style.css contains imports only, plus one owner-approved deviation import (see below).
+Relative assets resolve via byte-identical Manrope and JetBrains Mono font files in web/src/opendesign/assets. Legacy opendesign-system.css and opendesign-components.css are not imported. style.css contains imports only, plus two owner-approved deviation imports (see below).
 
 ## Approved deviation: fixed primary navigation (#140, owner-approved 2026-12-24)
 
 The source shell promotes or hides primary categories by route and width. The owner replaced that behavior: the primary navbar is always `Workspace | Development | Source Control | Knowledge | More`; Automation, Monitoring, System and any other registered section are reachable only through More, which is highlighted (`aria-current`) while one of them is active. The previous "hide More on System" rule (PR #139) is cancelled. The group split lives in `web/src/navigation.ts` (`primaryGroups` / `overflowGroups`); `web/src/fixed-nav.css` is the only non-source stylesheet and keeps the five items visible from 841px. All copied source stylesheets above remain byte-identical, so their hashes are unchanged. Below 841px the hamburger dialog still lists every section.
+
+## Approved deviation: global header refinement (#140, owner-approved 2026-12-25)
+
+Presentation-only changes to the shared shell header (`Shell.svelte`, `web/src/global-header.css`); source stylesheets stay byte-identical.
+- The "Local workspace" control in the secondary navigation, the `⌘ K` shortcut badge beside Search, and the compact-header hamburger are removed. Cmd/Ctrl+K and the Search button (`aria-keyshortcuts`, tooltip kept) still open the command palette.
+- Wide header: `Search | Notifications | Divider | Theme | Language | Avatar`. Compact header (≤1020px, where the five-item nav plus the full action group no longer fit, including Indonesian labels): `Search | Notifications | Avatar`. Search and Notifications now stay visible at every width and the avatar is never hidden (shell.css hid them at ≤767px / ≤430px).
+- The avatar menu contains only Settings and Logout while the standalone Theme/Language controls are visible, and Theme, Language, Settings, Logout while they are hidden. `Shell.svelte` measures the `.quick` group instead of re-declaring the breakpoint, so CSS stays the single source of the responsive state.
+- With the hamburger removed, route navigation below 841px (primary nav hidden) uses the existing command palette, which now lists every route grouped by section with the active route marked.
+- The "Unavailable" tooltip seen over the logo is the browser's native `title` tooltip from disabled controls on content pages; the shell contains no custom tooltip and no header control carries that title (asserted in `web/tests/global-header.ts`).
