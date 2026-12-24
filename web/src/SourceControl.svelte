@@ -18,10 +18,12 @@
   $: en=locale==='en';
   $: heading=requests?(en?'Pull Requests':'Pull Request'):(en?'Repository':'Repositori');
   $: unknown=en?'Not verified':'Belum diverifikasi';
-  $: search=en?'Search pull requests':'Cari pull request';
+  $: search=en?'Search PRs, branches or issues':'Cari PR, branch, atau issue';
   $: columns=[heading,'Status',en?'Owner':'Pemilik',en?'Checks':'Pemeriksaan',en?'Review':'Tinjauan'];
   let states:Record<string,string>;
-  $: states={requested:en?'Requested locally':'Diminta secara lokal',open:en?'Open':'Terbuka',closed:en?'Closed':'Ditutup',merged:en?'Merged':'Digabung',stale:en?'Stale':'Kedaluwarsa'};
+  $: states={requested:en?'Awaiting approval':'Menunggu persetujuan',open:en?'Open':'Terbuka',draft:en?'Draft':'Draf',changes:en?'Changes requested':'Perlu revisi',conflict:en?'Conflict':'Konflik',failed:en?'Failed':'Gagal',ready:en?'Ready to merge':'Siap digabung',merged:en?'Merged':'Digabungkan',closed:en?'Closed':'Ditutup',stale:en?'Stale':'Kedaluwarsa'};
+  $: stateOptions=[['',en?'All statuses':'Semua status'],['open',en?'Open':'Terbuka'],['draft',en?'Draft':'Draf'],['changes',en?'Changes requested':'Perlu revisi'],['conflict',en?'Conflict':'Konflik'],['failed',en?'Failed':'Gagal'],['requested',en?'Awaiting approval':'Menunggu persetujuan'],['ready',en?'Ready to merge':'Siap digabung'],['merged',en?'Merged':'Digabungkan'],['closed',en?'Closed':'Ditutup']];
+  $: roles=en?['Project Manager','Business Analyst','Software Architect','UI/UX Designer','Backend Developer','Frontend Developer','Database Engineer','QA Engineer','Security Engineer','DevOps Engineer','Code Reviewer','Technical Writer','Architect']:['Manajer Proyek','Analis Bisnis','Arsitek Perangkat Lunak','Desainer UI/UX','Pengembang Backend','Pengembang Frontend','Engineer Database','Engineer QA','Engineer Keamanan','Engineer DevOps','Peninjau Kode','Penulis Teknis','Arsitek'];
   $: filtered=rows.filter(r=>(!state||state===r.state)&&
     [r.issue_key,r.branch_name,r.head_sha,r.external_number?'#'+r.external_number:''].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
   $: sorted=order==='desc'?filtered:[...filtered].reverse();
@@ -45,7 +47,7 @@
       {#if requests}
         <button class="btn primary" data-action="gitPickPR" disabled><Icon name="plus"/><span>{en?'Create pull request':'Buat pull request'}</span></button>
       {:else}
-        <button class="btn secondary" data-action="route" data-value="integrations" on:click={()=>navigate('integrations')}><Icon name="plug"/><span>{en?'Integrations':'Integrasi'}</span></button>
+        <button class="btn primary" data-action="route" data-value="integrations" on:click={()=>navigate('integrations')}><Icon name="folder-plus"/><span>{en?'Connect project repository':'Siapkan repositori proyek'}</span></button>
       {/if}
     </div>
   </div>
@@ -58,21 +60,18 @@
     </div></div>
   {:else}
     <div class="studio-alert"><div class="notice warning od-row-top"><Icon name="triangle-alert" size={18}/><div class="od-fill">
-      {#if requests}{en?'Latest 100 local requests. GitHub status is not verified.':'100 permintaan lokal terbaru. Status GitHub belum diverifikasi.'}
-      {:else if connection}{en?'Local metadata only. GitHub access and branch rules are unverified.':'Hanya metadata lokal. Akses GitHub dan aturan cabang belum diverifikasi.'}
-      {:else}{en?'Connect a repository before linking issues or branches.':'Hubungkan repositori sebelum menautkan isu atau cabang.'}{/if}
+      {en?'GitHub status is unverified until a repository is connected.':'Hubungkan repositori proyek sebelum menautkan issue atau branch.'}
+      <button class="btn text-link git-inline" data-action="route" data-value="integrations" on:click={()=>navigate('integrations')}><Icon name="settings-2"/><span>{en?'Configure':'Konfigurasi'}</span></button>
     </div></div></div>
     {#if requests}
       <div class="toolbar git-bar od-cluster">
         <label class="search"><Icon name="search" size={17}/><span class="sr">{search}</span><input type="search" id="git-query" placeholder={search} autocomplete="off" bind:value={query} on:input={()=>page=1}/></label>
         <label class="drop"><Icon name="list-filter" size={16}/><span class="sr">Status</span>
-          <select id="git-filter-state" bind:value={state} on:change={()=>page=1}><option value="">{en?'All statuses':'Semua status'}</option>
-            {#each Object.entries(states) as [key,name] (key)}<option value={key}>{name}</option>{/each}
-          </select><Icon name="chevron-down" size={14}/>
+          <select id="git-filter-state" bind:value={state} on:change={()=>page=1}>{#each stateOptions as [key,name] (key)}<option value={key}>{name}</option>{/each}</select><Icon name="chevron-down" size={14}/>
         </label>
-        <label class="drop"><Icon name="bot" size={16}/><span class="sr">{en?'Agent':'Agen'}</span><select disabled id="git-filter-agent"><option>{en?'All agents':'Semua agen'}</option></select><Icon name="chevron-down" size={14}/></label>
+        <label class="drop"><Icon name="bot" size={16}/><span class="sr">{en?'Agent':'Agent'}</span><select disabled id="git-filter-agent"><option value="">{en?'All agents':'Semua agent'}</option>{#each roles as role (role)}<option value={role}>{role}</option>{/each}</select><Icon name="chevron-down" size={14}/></label>
         <label class="drop"><Icon name="arrow-down-up" size={16}/><span class="sr">{en?'Sort':'Urutkan'}</span>
-          <select id="git-filter-order" bind:value={order} on:change={()=>page=1}><option value="desc">{en?'Newest':'Terbaru'}</option><option value="asc">{en?'Oldest':'Terlama'}</option></select><Icon name="chevron-down" size={14}/>
+          <select id="git-filter-order" bind:value={order} on:change={()=>page=1}><option value="desc">{en?'Newest first':'Terbaru dahulu'}</option><option value="asc">{en?'Oldest first':'Terlama dahulu'}</option></select><Icon name="chevron-down" size={14}/>
         </label>
       </div>
       <div id="git-list" aria-live="polite">
@@ -101,13 +100,13 @@
             <button class="btn secondary" data-action="gitClear" on:click={()=>{query=state='';order='desc';page=1;}}><Icon name="rotate-ccw"/><span>{en?'Clear':'Atur ulang'}</span></button>
           </div>
         {:else}
-          <div class="empty"><span class="tile-icon neutral"><Icon name="git-pull-request" size={22}/></span><h3 aria-level="2">{en?'No pull requests':'Belum ada pull request'}</h3><p>{en?'No local requests for this project.':'Belum ada permintaan lokal untuk proyek ini.'}</p>
-            <button class="btn text-link" data-action="route" data-value="kanban" on:click={()=>navigate('kanban')}><Icon name="kanban"/><span>{en?'Open board':'Buka papan'}</span></button>
+          <div class="empty"><span class="tile-icon neutral"><Icon name="git-pull-request" size={22}/></span><h3 aria-level="2">{en?'No pull requests yet':'Belum ada pull request'}</h3><p>{en?'Start a task, then submit the agent’s changes for review.':'Mulai tugas, lalu ajukan perubahan agent untuk ditinjau.'}</p>
+            <button class="btn text-link git-inline" data-action="route" data-value="kanban" on:click={()=>navigate('kanban')}><Icon name="kanban"/><span>{en?'Open Kanban':'Buka Kanban'}</span></button>
           </div>
         {/if}
       </div>
     {:else if !connection}
-      <div class="empty"><span class="tile-icon neutral"><Icon name="folder-git-2" size={22}/></span><h3 aria-level="2">{en?'No repository connected':'Repositori belum terhubung'}</h3><p>{en?'Local planning remains available.':'Perencanaan lokal tetap tersedia.'}</p></div>
+      <div class="empty"><span class="tile-icon neutral"><Icon name="folder-git-2" size={22}/></span><h3 aria-level="2">{en?'Connect the project repository before linking issues or branches.':'Siapkan repositori proyek sebelum menautkan issue atau branch.'}</h3><p>{en?'Connect the project repository with protected main/development branches. Issue creation is available after the repository is connected.':'Hubungkan repositori proyek dengan branch main/development terlindungi. Pembuatan issue tersedia setelah repositori terhubung.'}</p></div>
     {:else}
       {@const repo=connection.repository_owner+'/'+connection.repository_name}
       <div class="od-stack g16">
@@ -121,11 +120,11 @@
           <div class="od-stack g16">
             <section class="panel git-panel"><div class="panel-head"><h2>{repo}</h2></div><div class="od-stack g16">
               <div class="git-strip"><span class="pill neutral">{unknown}</span></div><p class="secondary-text">{connection.actor_login}</p>
-              <div class="git-stats">{#each [['issues',en?'Open issues':'Isu terbuka'],['branches',en?'Branches':'Cabang'],['pull-requests',en?'Open PRs':'PR terbuka']] as stat (stat[0])}
+              <div class="git-stats">{#each [['issues',en?'Open issues':'Issue terbuka'],['branches',en?'Branches':'Branch'],['pull-requests',en?'Open PRs':'PR terbuka']] as stat (stat[0])}
                 <button data-action="route" data-value={stat[0]} on:click={()=>navigate(stat[0]!)}><strong>—</strong><small>{stat[1]}</small></button>
               {/each}</div>
             </div></section>
-            <section class="panel git-panel"><div class="panel-head"><h2>{en?'Branch rules':'Aturan cabang'}</h2></div>
+            <section class="panel git-panel"><div class="panel-head"><h2>{en?'Branch rules':'Aturan branch'}</h2></div>
               {#each [connection.default_branch,connection.integration_branch] as branch (branch)}
                 <button class="git-line" data-action="gitBranch" disabled><Icon name="git-branch" size={17}/><span class="od-field g4"><strong><code>{branch}</code></strong><small>{branch==='main'?(en?'Production':'Produksi'):(en?'Development':'Pengembangan')}</small></span><span class="pill neutral">{unknown}</span></button>
               {/each}

@@ -21,11 +21,14 @@
     }
   }
   $: heading=ci?'CI/CD':en?'Releases':'Rilis';
-  $: search=ci?(en?'Search runs':'Cari eksekusi'):(en?'Search versions or commits':'Cari versi atau commit');
+  $: search=ci?(en?'Search runs, branches or commits':'Cari eksekusi, branch, atau commit'):(en?'Search versions or changelog':'Cari versi atau catatan perubahan');
   $: unknown=en?'Not verified':'Belum diverifikasi';
   $: columns=ci?['Workflow',en?'Result':'Hasil',en?'Jobs':'Pekerjaan',en?'Branch':'Cabang',en?'Duration':'Durasi',en?'Actions':'Tindakan']:
     [en?'Version':'Versi','Status','Commit',en?'Date':'Tanggal',en?'Artifacts':'Artefak'];
   $: statuses=ci?['queued','running','passed','failed','canceled']:['draft','review','published'];
+  let ciStates:Record<string,string>;
+  $: ciStates={queued:en?'Queued':'Dalam antrean',running:en?'Running':'Berjalan',passed:en?'Passed':'Lulus',failed:en?'Failed':'Gagal',canceled:en?'Canceled':'Dibatalkan'};
+  $: candidateCount=rows.filter(r=>r.state==='draft'||r.state==='review').length;
   $: latest=rows.find(r=>r.state==='published');
   $: matches=rows.filter(r=>(!state||r.state===state)&&(!period||r.observed_at>=Date.now()-Number(period)*86400000)&&
     [r.title,r.branch,r.head_sha,'#'+r.external_id].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
@@ -43,42 +46,42 @@
 <ScmBreadcrumb {projectName} {navigate} {en} {heading}/>
 <div class="git-work">
   <div class="page-heading od-row between wrap g16"><h1 tabindex="-1">{heading}</h1><div class="od-cluster g12">
-    {#if ci}<button class="btn text-link" data-action="route" data-value="pull-requests" on:click={()=>navigate('pull-requests')}><Icon name="git-pull-request"/><span>{en?'Pull Requests':'Pull Request'}</span></button>
+    {#if ci}<button class="btn text-link git-inline" data-action="route" data-value="pull-requests" on:click={()=>navigate('pull-requests')}><Icon name="git-pull-request"/><span>{en?'Pull Requests':'Pull Request'}</span></button>
     {:else}<button class="btn primary" data-action="gitDraft" disabled><Icon name="plus"/><span>{en?'Create release':'Buat rilis'}</span></button>{/if}
   </div></div>
   <div class="studio-alert"><div class="notice warning od-row-top"><Icon name="triangle-alert" size={18}/><div class="od-fill">
-    {en?'Latest 100 local observations only. Live GitHub status is not verified.':'Hanya 100 pengamatan lokal terbaru. Status langsung GitHub belum diverifikasi.'}
-    {#if !ci}<button class="btn text-link git-inline" data-action="route" data-value="repository" on:click={()=>navigate('repository')}><Icon name="settings-2"/><span>{en?'Repository':'Repositori'}</span></button>{/if}
+    {en?'GitHub status is unverified until a repository is connected.':'Hubungkan repositori proyek sebelum menautkan issue atau branch.'}
+    <button class="btn text-link git-inline" data-action="route" data-value="integrations" on:click={()=>navigate('integrations')}><Icon name="settings-2"/><span>{en?'Configure':'Konfigurasi'}</span></button>
   </div></div></div>
   {#if loading}<div class="git-pending" role="status">{en?'Loading…':'Memuat…'}<span class="skeleton"></span></div>
   {:else if failed}<div class="notice danger od-row-top" role="alert"><Icon name="circle-x" size={18}/><div class="od-fill">{en?'History unavailable.':'Riwayat tidak tersedia.'}<button class="btn text-link" on:click={load}>{en?'Retry':'Coba lagi'}</button></div></div>
   {:else}
     <div class={'od-stack '+(ci?'g16':'g20')}>
-      {#if ci}<div class="git-strip"><Icon name="workflow" size={17}/>GitHub Actions · {unknown}</div>
+      {#if ci}<div class="git-strip"><Icon name="workflow" size={17}/>{en?'GitHub Actions · Not verified · repository unknown':'GitHub Actions · Belum diverifikasi · hanya data lokal'}</div>
       {:else}
         <section class="panel git-release-summary">
-          <div class="od-stack g8"><small>{en?'Last observed publication':'Publikasi terakhir teramati'}</small><h2 class="git-break">{latest?.title??unknown}</h2><code class="git-break">{latest?latest.branch+' · '+latest.head_sha.slice(0,10):'main · —'}</code></div>
-          <div class="od-stack g8"><small>{en?'Ready for promotion':'Siap dipromosikan'}</small><h2>— PR</h2><code>development · —</code></div>
-          <div class="od-stack g8"><small>{en?'Release approval':'Persetujuan rilis'}</small><div class="git-branches"><code>development</code><Icon name="arrow-right" size={16}/><code>main</code></div><span class="pill neutral"><Icon name="shield-check" size={14}/>{unknown}</span></div>
+          <div class="od-stack g8"><small>{en?'Production version':'Versi produksi'}</small><h2 class="git-break">{latest?.title??(en?'None':'Tidak ada')}</h2><code class="git-break">{latest?latest.branch+' · '+latest.head_sha.slice(0,10):'main · —'}</code></div>
+          <div class="od-stack g8"><small>{en?'Changes available for release':'Perubahan siap dirilis'}</small><h2>{candidateCount} PR</h2><code>development · —</code></div>
+          <div class="od-stack g8"><small>{en?'Approve release':'Setujui rilis'}</small><div class="git-branches"><code>development</code><Icon name="arrow-right" size={16}/><code>main</code></div><span class="pill neutral"><Icon name="shield-check" size={14}/>{en?'Local only':'Lokal saja'}</span></div>
         </section>
-        <div class="notice neutral od-row-top"><Icon name="git-merge" size={18}/><div class="od-fill">{en?'Only the owner can promote a release.':'Hanya pemilik yang dapat mempromosikan rilis.'}</div></div>
+        {#if !rows.length}<div class="notice neutral od-row-top"><Icon name="git-merge" size={18}/><div class="od-fill">{en?'Merge a pull request into development before creating a release.':'Gabungkan pull request ke development sebelum membuat rilis.'}</div></div>{/if}
         <h2 class="section-title">{en?'Release history':'Riwayat rilis'}</h2>
       {/if}
       <div class="toolbar git-bar od-cluster">
         <label class="search"><Icon name="search" size={17}/><span class="sr">{search}</span><input type="search" id="git-query" placeholder={search} autocomplete="off" bind:value={query} on:input={()=>page=1}/></label>
-        {#if ci}<label class="drop"><Icon name="workflow" size={16}/><span class="sr">Workflow</span><select id="git-filter-kind" disabled><option>{en?'All workflows':'Semua workflow'}</option></select><Icon name="chevron-down" size={14}/></label>{/if}
+        {#if ci}<label class="drop"><Icon name="workflow" size={16}/><span class="sr">Workflow</span><select id="git-filter-kind" disabled><option value="">{en?'All workflows':'Semua alur kerja'}</option><option value="verify">{en?'Verify changes':'Verifikasi perubahan'}</option><option value="release">{en?'Release checks':'Pemeriksaan rilis'}</option></select><Icon name="chevron-down" size={14}/></label>{/if}
         <label class="drop"><Icon name="list-filter" size={16}/><span class="sr">Status</span><select id="git-filter-state" bind:value={state} on:change={()=>page=1}><option value="">{en?'All statuses':'Semua status'}</option>
-          {#each statuses as status (status)}<option value={status}>{ci?status:releaseStatus(status,en).label}</option>{/each}</select><Icon name="chevron-down" size={14}/></label>
-        {#if ci}<label class="drop"><Icon name="calendar" size={16}/><span class="sr">{en?'Date':'Tanggal'}</span><select id="git-filter-period" bind:value={period} on:change={()=>page=1}><option value="">{en?'All time':'Semua waktu'}</option><option value="7">7 {en?'days':'hari'}</option><option value="30">30 {en?'days':'hari'}</option></select><Icon name="chevron-down" size={14}/></label>{/if}
-        <label class="drop"><Icon name="arrow-down-up" size={16}/><span class="sr">{en?'Sort':'Urutkan'}</span><select id="git-filter-order" bind:value={order} on:change={()=>page=1}><option value="desc">{en?'Newest':'Terbaru'}</option><option value="asc">{en?'Oldest':'Terlama'}</option></select><Icon name="chevron-down" size={14}/></label>
+          {#each statuses as status (status)}<option value={status}>{ci?ciStates[status]:releaseStatus(status,en).label}</option>{/each}</select><Icon name="chevron-down" size={14}/></label>
+        {#if ci}<label class="drop"><Icon name="calendar" size={16}/><span class="sr">{en?'Date':'Tanggal'}</span><select id="git-filter-period" bind:value={period} on:change={()=>page=1}><option value="">{en?'All dates':'Semua tanggal'}</option><option value="7">{en?'Last 7 days':'7 hari terakhir'}</option><option value="30">{en?'Last 30 days':'30 hari terakhir'}</option></select><Icon name="chevron-down" size={14}/></label>{/if}
+        <label class="drop"><Icon name="arrow-down-up" size={16}/><span class="sr">{en?'Sort':'Urutkan'}</span><select id="git-filter-order" bind:value={order} on:change={()=>page=1}><option value="desc">{en?'Newest first':'Terbaru dahulu'}</option><option value="asc">{en?'Oldest first':'Terlama dahulu'}</option></select><Icon name="chevron-down" size={14}/></label>
       </div>
       <div id="git-list" aria-live="polite">
         {#if !sorted.length}
           <div class="empty"><span class="tile-icon neutral"><Icon name={rows.length?'search':ci?'workflow':'tag'} size={22}/></span>
-            <h3 aria-level="2">{rows.length?(en?'No results':'Tidak ada hasil'):ci?(en?'No runs recorded':'Belum ada catatan eksekusi'):(en?'No releases yet':'Belum ada rilis')}</h3>
-            <p>{rows.length?(en?'Try another filter.':'Coba filter lain.'):unknown}</p>
+            <h3 aria-level="2">{rows.length?(en?'No results':'Tidak ada hasil'):ci?(en?'No workflow runs':'Belum ada eksekusi'):(en?'No releases yet':'Belum ada rilis')}</h3>
+            <p>{rows.length?(en?'Try another filter.':'Coba filter lain.'):ci?(en?'Open a pull request to queue checks for its latest commit.':'Buka pull request untuk menjadwalkan pemeriksaan commit terbaru.'):(en?'Merge a pull request into development before creating a release.':'Gabungkan pull request ke development sebelum membuat rilis.')}</p>
             {#if rows.length}<button class="btn secondary" data-action="gitClear" on:click={()=>{query=state=period='';order='desc';page=1;}}><Icon name="rotate-ccw"/><span>{en?'Clear':'Atur ulang'}</span></button>
-            {:else}<button class="btn text-link" class:git-inline={!ci} data-action="route" data-value="pull-requests" on:click={()=>navigate('pull-requests')}><Icon name="git-pull-request"/><span>{en?'Pull Requests':'Pull Request'}</span></button>{/if}
+            {:else}<button class="btn text-link git-inline" data-action="route" data-value="pull-requests" on:click={()=>navigate('pull-requests')}><Icon name="git-pull-request"/><span>{en?'Pull Requests':'Pull Request'}</span></button>{/if}
           </div>
         {:else}
           <div class="panel git-table" role="table" aria-label={heading} style:--cols={ci?'minmax(0,1.3fr) minmax(106px,.75fr) 158px minmax(0,1.4fr) minmax(85px,.5fr) 66px':'minmax(0,2fr) minmax(122px,.85fr) minmax(152px,1fr) minmax(140px,1fr) minmax(100px,.8fr)'}>

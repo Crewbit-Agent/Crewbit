@@ -16,13 +16,16 @@
   let selected:RoadmapTask|undefined;
   let drawer:HTMLDialogElement;
   $: en=locale==='en';
-  $: title=issues?(en?'Issues':'Isu'):(en?'Branches':'Cabang');
-  $: search=issues?(en?'Search issues':'Cari isu'):(en?'Search branches':'Cari cabang');
+  $: title=issues?(en?'Issues':'Issue'):(en?'Branches':'Branch');
+  $: search=issues?(en?'Search issues or #number':'Cari issue atau #nomor'):(en?'Search branches':'Cari branch');
   $: unknown=en?'Not verified':'Belum diverifikasi';
   $: agent=en?'Agent':'Agen';
   $: priority=en?'Priority':'Prioritas';
-  $: issue=en?'Issue':'Isu';
-  $: branch=en?'Branch':'Cabang';
+  const issue='Issue';
+  const branch='Branch';
+  $: roles=en?['Project Manager','Business Analyst','Software Architect','UI/UX Designer','Backend Developer','Frontend Developer','Database Engineer','QA Engineer','Security Engineer','DevOps Engineer','Code Reviewer','Technical Writer','Architect']:['Manajer Proyek','Analis Bisnis','Arsitek Perangkat Lunak','Desainer UI/UX','Pengembang Backend','Pengembang Frontend','Engineer Database','Engineer QA','Engineer Keamanan','Engineer DevOps','Peninjau Kode','Penulis Teknis','Arsitek'];
+  $: stateOptions=issues?[[ '',en?'All statuses':'Semua status'],[ 'open',en?'Open':'Terbuka'],[ 'closed',en?'Closed':'Ditutup'],[ 'unlinked',en?'Unlinked':'Belum tertaut'],[ 'linked',en?'Linked':'Tertaut'],[ 'setup_failed',en?'Setup failed':'Penyiapan gagal']]:[[ '',en?'All statuses':'Semua status'],[ 'active',en?'Active':'Aktif'],[ 'protected',en?'Protected':'Dilindungi'],[ 'merged',en?'Merged':'Digabungkan'],[ 'conflict',en?'Conflict':'Konflik'],[ 'closed',en?'Closed':'Ditutup']];
+  $: kindLabels=en?['Critical','High','Medium','Low']:['Kritis','Tinggi','Sedang','Rendah'];
   $: headers=issues?[issue,'Status','Kanban',en?'Assigned':'Ditugaskan',priority,en?'Criteria':'Kriteria']:
     [branch,'Status',issue,agent,en?'Ahead / behind':'Maju / tertinggal','PR'];
   $: linked=tasks.filter(t=>issues?t.external_issue_key:t.external_branch_key);
@@ -43,28 +46,36 @@
     <div class="od-cluster g12">
       {#if issues}
         <button class="btn secondary" data-action="newTask" disabled={taskState!=='ready'} on:click={()=>board()}><Icon name="kanban"/><span>{en?'New task':'Tugas baru'}</span></button>
-        <button class="btn primary" data-action="gitNewIssue" disabled><Icon name="plus"/><span>{en?'New issue':'Isu baru'}</span></button>
+        <button class="btn primary" data-action="gitNewIssue" disabled><Icon name="plus"/><span>{en?'New issue':'Issue baru'}</span></button>
       {:else}
-        <button class="btn secondary" data-action="gitRules" on:click={()=>show()}><Icon name="shield-check"/><span>{en?'Branch rules':'Aturan cabang'}</span></button>
-        <button class="btn primary" data-action="gitCreateBranch" disabled><Icon name="plus"/><span>{en?'New branch':'Cabang baru'}</span></button>
+        <button class="btn secondary" data-action="gitRules" on:click={()=>show()}><Icon name="shield-check"/><span>{en?'Branch rules':'Aturan branch'}</span></button>
+        <button class="btn primary" data-action="gitCreateBranch" disabled><Icon name="plus"/><span>{en?'Create task branch':'Buat branch tugas'}</span></button>
       {/if}
     </div>
   </div>
-  <div class="studio-alert"><div class="notice warning od-row-top"><Icon name="triangle-alert" size={18}/><div class="od-fill">
-    {en?'Local task references only. GitHub status is not verified.':'Hanya referensi tugas lokal. Status GitHub belum diverifikasi.'}
-  </div></div></div>
+  {#if issues}
+    <div class="studio-alert"><div class="notice warning od-row-top"><Icon name="triangle-alert" size={18}/><div class="od-fill">
+      {en?'GitHub status is unverified until a repository is connected.':'Hubungkan repositori proyek sebelum menautkan issue atau branch.'}
+      <button class="btn text-link git-inline" data-action="route" data-value="integrations" on:click={()=>navigate('integrations')}><Icon name="settings-2"/><span>{en?'Configure':'Konfigurasi'}</span></button>
+    </div></div></div>
+  {:else}
+    <div class="studio-alert"><div class="notice warning od-row-top"><Icon name="triangle-alert" size={18}/><div class="od-fill">
+      {en?'Project setup is incomplete.':'Penyiapan proyek belum selesai.'}
+      <button class="btn text-link git-inline" data-action="route" data-value="integrations" on:click={()=>navigate('integrations')}><span>{en?'Resume setup':'Lanjutkan penyiapan'}</span></button>
+    </div></div></div>
+  {/if}
   <div class="toolbar git-bar od-cluster">
     <label class="search"><Icon name="search" size={17}/><span class="sr">{search}</span><input type="search" id="git-query" placeholder={search} autocomplete="off" bind:value={query} on:input={()=>page=1}/></label>
-    <label class="drop"><Icon name="list-filter" size={16}/><span class="sr">Status</span><select id="git-filter-state" disabled><option>{en?'All statuses':'Semua status'}</option></select><Icon name="chevron-down" size={14}/></label>
-    <label class="drop"><Icon name="bot" size={16}/><span class="sr">{agent}</span><select id="git-filter-agent" disabled><option>{en?'All agents':'Semua agen'}</option></select><Icon name="chevron-down" size={14}/></label>
+    <label class="drop"><Icon name="list-filter" size={16}/><span class="sr">Status</span><select id="git-filter-state" disabled>{#each stateOptions as [key,name] (key)}<option value={key}>{name}</option>{/each}</select><Icon name="chevron-down" size={14}/></label>
+    <label class="drop"><Icon name="bot" size={16}/><span class="sr">{agent}</span><select id="git-filter-agent" disabled><option>{en?'All agents':'Semua agent'}</option>{#each roles as name (name)}<option>{name}</option>{/each}</select><Icon name="chevron-down" size={14}/></label>
     {#if issues}
       <label class="drop"><Icon name="flag" size={16}/><span class="sr">{priority}</span>
         <select id="git-filter-kind" bind:value={kind} on:change={()=>page=1}><option value="">{priority}</option>
-          {#each ['critical','high','medium','low'] as level,i (level)}<option value={level}>{en?level:['Kritis','Tinggi','Sedang','Rendah'][i]}</option>{/each}
+          {#each ['critical','high','medium','low'] as level,i (level)}<option value={level}>{kindLabels[i]}</option>{/each}
         </select><Icon name="chevron-down" size={14}/>
       </label>
       <label class="drop"><Icon name="arrow-down-up" size={16}/><span class="sr">{en?'Sort':'Urutkan'}</span>
-        <select id="git-filter-order" bind:value={order} on:change={()=>page=1}><option value="desc">{en?'Newest':'Terbaru'}</option><option value="asc">{en?'Oldest':'Terlama'}</option></select><Icon name="chevron-down" size={14}/>
+        <select id="git-filter-order" bind:value={order} on:change={()=>page=1}><option value="desc">{en?'Newest first':'Terbaru dahulu'}</option><option value="asc">{en?'Oldest first':'Terlama dahulu'}</option></select><Icon name="chevron-down" size={14}/>
       </label>
     {/if}
   </div>
@@ -76,9 +87,9 @@
         <button class="btn text-link" on:click={retry}>{en?'Retry':'Coba lagi'}</button>
       </div></div>
     {:else if !results.length}
-      <div class="empty"><span class="tile-icon neutral"><Icon name={linked.length?'search':issues?'circle-dot':'git-branch'} size={22}/></span>
-        <h3 aria-level="2">{linked.length?(en?'No results':'Tidak ada hasil'):(en?'No linked tasks':'Belum ada tugas tertaut')}</h3>
-        <p>{linked.length?(en?'Try another filter.':'Coba filter lain.'):(en?'No references recorded for this project.':'Belum ada referensi untuk proyek ini.')}</p>
+      <div class="empty"><span class="tile-icon neutral"><Icon name={linked.length?'search':issues?'circle-dot':'inbox'} size={22}/></span>
+        <h3 aria-level="2">{linked.length?(en?'No results':'Tidak ada hasil'):issues?(en?'No issues yet':'Belum ada issue'):(en?'Project setup is incomplete.':'Penyiapan proyek belum selesai.')}</h3>
+        <p>{linked.length?(en?'Try another filter.':'Coba filter lain.'):issues?(en?'Create an issue or a Kanban task to begin.':'Buat issue atau tugas Kanban untuk memulai.'):(en?'Setup checklist':'Daftar periksa penyiapan')}</p>
         {#if linked.length}<button class="btn secondary" data-action="gitClear" on:click={()=>{query=kind='';order='desc';page=1;}}><Icon name="rotate-ccw"/><span>{en?'Clear':'Atur ulang'}</span></button>{/if}
       </div>
     {:else}
