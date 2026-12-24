@@ -5,6 +5,7 @@ import {registerUiRegressionTests} from './ui-regressions';
 import {registerFixedNavTests} from './fixed-nav';
 import {registerGlobalHeaderTests} from './global-header';
 import {registerBreadcrumbTests} from './breadcrumb';
+import {registerBottomNavTests} from './bottom-nav';
 
 const matrix = process.env.CREWBIT_COMPARE_MATRIX === '1';
 const shell = process.env.CREWBIT_COMPARE_SHELL === '1';
@@ -1295,6 +1296,7 @@ registerUiRegressionTests();
 registerFixedNavTests();
 registerGlobalHeaderTests();
 registerBreadcrumbTests();
+registerBottomNavTests();
 
 test('system: inbox persistence, manual registry and scoped appearance revision',async({page,request,baseURL})=>{
   const {projectId,headers,origin}=await libraryFixture(page,baseURL!,'system');
