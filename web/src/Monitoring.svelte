@@ -120,7 +120,7 @@
         </div>
       </section>
       <section class="mon-section" aria-labelledby="mh-provider-title">
-        <div class="mon-section-head"><div><h2 id="mh-provider-title">{en?'Provider & model availability':'Ketersediaan provider & model'}</h2><small>{en?'Provider health, rate windows, quota and billing data are unavailable from this server. Job signals do not indicate provider availability.':'Kesehatan provider, jendela rate limit, kuota, dan data tagihan tidak tersedia dari server ini. Sinyal pekerjaan tidak menunjukkan ketersediaan provider.'}</small></div></div>
+        <div class="mon-section-head"><div><h2 id="mh-provider-title">{en?'Provider & model availability':'Ketersediaan provider & model'}</h2><small>{en?'Provider health, rate windows, quota and billing data are unavailable from this server. Job signals do not indicate provider availability.':'Kesehatan provider, jendela rate limit, kuota, dan data tagihan tidak tersedia dari server ini. Sinyal pekerjaan lokal juga tidak menunjukkan ketersediaan provider atau kuota.'}</small></div></div>
         <div class="mon-provider-grid"></div>
       </section>
     {:else}
@@ -175,7 +175,7 @@
 </div>
 {#snippet empty()}
   <div class="empty"><span class="tile-icon neutral"><Icon name={health?'bot':'shield-alert'} size={22}/></span>
-    <h3>{health?(hasAdapters?(en?'No matching adapters':'Tidak ada adapter yang cocok'):(en?'No agents configured':'Belum ada agent terkonfigurasi')):(en?'No matching jobs':'Tidak ada pekerjaan yang cocok')}</h3>
+    <h3>{health?(hasAdapters?(en?'No matching adapters':'Tidak ada adapter yang cocok'):(en?'No agents configured':'Belum ada agent yang terkonfigurasi saat ini')):(en?'No matching jobs':'Tidak ada pekerjaan yang cocok')}</h3>
     <p>{health?(hasAdapters?(en?'Clear search to view configured adapters.':'Hapus pencarian untuk melihat adapter terkonfigurasi.'):(en?'Configure an optional agent adapter to see runtime health here.':'Konfigurasikan adapter agent opsional untuk melihat kesehatan runtime di sini.')):(en?'Clear search or filters to view all recent job signals.':'Hapus pencarian atau filter untuk melihat semua sinyal pekerjaan terbaru.')}</p>
     <button class="btn secondary" data-action={health?'mhReset':'rcReset'} on:click={()=>{query='';status='';}}><Icon name="rotate-ccw"/><span>{en?'Clear filters':'Hapus filter'}</span></button>
   </div>
