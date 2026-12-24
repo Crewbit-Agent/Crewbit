@@ -7,6 +7,7 @@ pub enum AdapterKind {
     Hermes,
     OpenCode,
     Codex,
+    ClaudeCode,
     Custom,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -90,6 +91,14 @@ pub fn manual_registry() -> AgentRegistrySnapshot {
                 enabled: false,
                 health: AdapterHealth::Unconfigured,
                 version: None,
+                capabilities: capabilities.clone(),
+            },
+            AdapterDescriptor {
+                kind: AdapterKind::ClaudeCode,
+                transport: AdapterTransport::Cli,
+                enabled: false,
+                health: AdapterHealth::Unconfigured,
+                version: None,
                 capabilities,
             },
         ],
@@ -104,7 +113,11 @@ mod tests {
         let s = manual_registry();
         assert!(s.manual_mode);
         assert_eq!(s.configured.len(), 0);
-        assert_eq!(s.supported.len(), 3);
+        assert_eq!(s.supported.len(), 4);
+        assert_eq!(
+            serde_json::to_value(s.supported[3].kind).unwrap(),
+            "claude_code"
+        );
         assert!(s.supported.iter().all(|a| !a.enabled));
     }
 }
