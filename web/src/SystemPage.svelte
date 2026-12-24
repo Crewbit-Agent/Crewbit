@@ -22,7 +22,6 @@
     ["name", "Workspace name", "Nama ruang kerja"],
     ["branding", "Brand display", "Tampilan merek"],
     ["language", "Interface language", "Bahasa antarmuka"],
-    ["theme", "Theme", "Tema"],
     ["timezone", "Workspace timezone", "Zona waktu ruang kerja"],
     ["dateFormat", "Date format", "Format tanggal"],
     ["output", "Default project output language", "Bahasa keluaran default proyek"],
@@ -40,7 +39,14 @@
   let query='', project='', severity='', selected='', error='', busy=false, ready=false;
   let notices:Notice[]=[];
   let saved:Appearance={theme,locale,revision:0};
-  let draft={...saved};
+  // The live theme/locale props are the single source of truth. A draft is only the user's pending pick;
+  // it is dropped whenever the live value changes (header toggle, avatar menu, save), so a stale draft can never overwrite it.
+  let pickTheme:Appearance['theme']|undefined, pickLocale:Appearance['locale']|undefined;
+  const noPick=(live:string)=>live&&undefined;
+  $: pickTheme=noPick(theme) as undefined;
+  $: pickLocale=noPick(locale) as undefined;
+  $: shownTheme=pickTheme??theme;
+  $: shownLocale=pickLocale??locale;
   let mounted=false;
   $: en=locale==='en';
   $: title=inbox?(en?'Notifications':'Notifikasi'):integrations?(en?'Integrations':'Integrasi'):(en?'Settings':'Pengaturan');
@@ -79,7 +85,7 @@
     return {id,name,cards};
   }).filter(group=>group.cards.length);
   $: searchLabel=integrations?(en?'Search integrations':'Cari integrasi'):(en?'Search notifications':'Cari notifikasi');
-  $: changed=draft.theme!==saved.theme||draft.locale!==saved.locale;
+  $: changed=tab==='appearance'?shownTheme!==theme:shownLocale!==locale;
   $: dirty=changed||saved.revision===0;
   function projectName(id:string,list:Project[]){return list.find(p=>p.id===id)?.name??id;}
   function unavailable(e:Event){e.preventDefault();}
@@ -99,7 +105,7 @@
     mounted=true;
     void run(async()=>{
       if(inbox)notices=await getInbox();
-      else if(!integrations){saved=await getAppearance()??saved;draft={...saved};}
+      else if(!integrations){saved=await getAppearance()??saved;}
       ready=true;
     });
     return ()=>{mounted=false;};
@@ -128,8 +134,8 @@
   function save(){
     if(!hasSessionToken()){reauth();return;}
     void run(async()=>{
-      saved=await saveAppearance(draft);
-      draft={...saved};
+      // Each tab saves only its own preference; the other one is the current live value.
+      saved=await saveAppearance({theme:tab==='appearance'?shownTheme:theme,locale:tab==='general'?shownLocale:locale,revision:saved.revision});
       if(mounted)applyAppearance(saved);
     });
   }
@@ -142,8 +148,6 @@
       {:else if inbox}
         <button class="btn secondary" data-action="nfPrefs" disabled><Icon name="sliders-horizontal"/><span>{en?'Notification preferences':'Preferensi notifikasi'}</span></button>
         <button class="btn primary" data-action="nfAllRead" disabled={busy||!unread||filtered||tab==='archived'} on:click={markAllRead}><Icon name="check"/><span>{en?'Mark all as read':'Tandai semua dibaca'}</span></button>
-      {:else}
-        <span class="pill neutral"><Icon name="boxes" size={14}/>{en?'Local workspace':'Ruang kerja lokal'}</span>
       {/if}
     </div></div>
     <p class="sys-deck">{description}</p>
@@ -282,19 +286,15 @@
       <section class="panel box sys-section od-stack g16">
         <div class="od-cluster between"><h2 class="od-row g8"><Icon name={current?.[2]??'settings'}/><span>{current?.[1]}</span></h2></div>
         {#if tab==='appearance'||tab==='general'}
-          <p class="muted">{tab==='general'?(en?'Only language and theme are saved. Other settings are unavailable.':'Hanya bahasa dan tema yang disimpan. Pengaturan lain belum tersedia.'):(en?'Appearance is shared across modules. Other settings are unavailable.':'Tampilan berlaku di semua modul. Pengaturan lain belum tersedia.')}</p>
+          <p class="muted">{tab==='general'?(en?'Only language is saved. Theme is set under Appearance. Other settings are unavailable.':'Hanya bahasa yang disimpan. Tema diatur di Tampilan. Pengaturan lain belum tersedia.'):(en?'Appearance is shared across modules. Other settings are unavailable.':'Tampilan berlaku di semua modul. Pengaturan lain belum tersedia.')}</p>
           <div class="sys-fields">
             {#each tab==='general'?generalFields:appearanceFields as [key,label,local] (key)}
               {@const id='field-st-'+key}
               <div class="od-field field">
                 <label for={id}>{en?label:local}{#if tab==='general'&&key==='name'}<span class="required">&nbsp;*</span>{/if}</label>
                 {#if key==='language'}
-                  <select {id} bind:value={draft.locale} disabled={busy||!ready}>
+                  <select {id} value={shownLocale} on:change={e=>pickLocale=e.currentTarget.value==='id'?'id':'en'} disabled={busy||!ready}>
                     <option value="en">English</option><option value="id">Bahasa Indonesia</option>
-                  </select>
-                {:else if key==='theme'}
-                  <select {id} bind:value={draft.theme} disabled={busy||!ready}>
-                    <option value="dark">{en?'Dark':'Gelap'}</option><option value="light">{en?'Light':'Terang'}</option>
                   </select>
                 {:else if key==='name'}
                   <input {id} disabled placeholder={en?'Unavailable':'Belum tersedia'}/>
@@ -305,14 +305,15 @@
               </div>
             {/each}
           </div>
-          <div id="st-preview"><div class="sys-fields" role="group" aria-label={en?'Theme':'Tema'}>
-            {#each ['dark','light'] as mode (mode)}
-              {#if tab==='appearance'}<button type="button" class={'sys-swatch '+mode} class:current={draft.theme===mode} data-action="stTheme" data-value={mode} disabled={busy||!ready} aria-pressed={draft.theme===mode} on:click={()=>draft.theme=mode==='light'?'light':'dark'}><strong>{mode==='light'?(en?'Light':'Terang'):(en?'Dark':'Gelap')}</strong><i aria-hidden="true"></i></button>
-              {:else}<div class={'sys-swatch '+mode} class:current={draft.theme===mode}><strong>{mode==='light'?(en?'Light':'Terang'):(en?'Dark':'Gelap')}</strong><i aria-hidden="true"></i></div>{/if}
-            {/each}
-          </div></div>
+          {#if tab==='appearance'}
+            <div id="st-preview"><div class="sys-fields" role="group" aria-label={en?'Theme':'Tema'}>
+              {#each ['dark','light'] as mode (mode)}
+                <button type="button" class={'sys-swatch '+mode} class:current={shownTheme===mode} data-action="stTheme" data-value={mode} disabled={busy||!ready} aria-pressed={shownTheme===mode} on:click={()=>pickTheme=mode==='light'?'light':'dark'}><strong>{mode==='light'?(en?'Light':'Terang'):(en?'Dark':'Gelap')}</strong><i aria-hidden="true"></i></button>
+              {/each}
+            </div></div>
+          {/if}
           <div class="sys-savebar"><p id="st-draft-status" class="small" role="status">{!ready?'—':changed?(en?'Unsaved changes':'Perubahan belum disimpan'):saved.revision===0?(en?'No workspace preferences saved yet':'Preferensi ruang kerja belum disimpan'):(en?'Values saved in this workspace':'Nilai tersimpan di ruang kerja ini')}</p>
-            <div class="od-cluster g8"><button class="btn quiet" data-action="stCancel" disabled={!changed||busy||!ready} on:click={()=>draft={...saved}}>{en?'Discard draft':'Buang draf'}</button>
+            <div class="od-cluster g8"><button class="btn quiet" data-action="stCancel" disabled={!changed||busy||!ready} on:click={()=>{pickTheme=pickLocale=undefined;}}>{en?'Discard draft':'Buang draf'}</button>
             <button class="btn primary" data-action="stSave" disabled={!dirty||busy||!ready} on:click={save}><Icon name="save"/><span>{en?'Save':'Simpan'}</span></button></div>
           </div>
         {:else if policies}

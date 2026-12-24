@@ -7,6 +7,7 @@ import {registerGlobalHeaderTests} from './global-header';
 import {registerBreadcrumbTests} from './breadcrumb';
 import {registerBottomNavTests} from './bottom-nav';
 import {registerIntegrationTests} from './integrations';
+import {registerSettingsLayoutTests} from './settings-layout';
 
 const matrix = process.env.CREWBIT_COMPARE_MATRIX === '1';
 const shell = process.env.CREWBIT_COMPARE_SHELL === '1';
@@ -1299,6 +1300,7 @@ registerGlobalHeaderTests();
 registerBreadcrumbTests();
 registerBottomNavTests();
 registerIntegrationTests();
+registerSettingsLayoutTests();
 
 test('system: inbox persistence, manual registry and scoped appearance revision',async({page,request,baseURL})=>{
   const {projectId,headers,origin}=await libraryFixture(page,baseURL!,'system');
@@ -1376,24 +1378,22 @@ with db:
   await expect(page.locator('.sys-setting-card')).toBeVisible();
   await expect(page.locator('.sys-heading h1')).toHaveText('Pengaturan');
   await expect(page.locator('.sys-heading .sys-eyebrow')).toContainText('Administrasi ruang kerja');
-  await expect(page.locator('.sys-heading .page-heading .pill')).toContainText('Ruang kerja lokal');
-  await expect(page.locator('.sys-setting-card > .sys-section > p.muted')).toContainText('Hanya bahasa dan tema yang disimpan.');
+  await expect(page.locator('.sys-heading .page-heading .pill')).toHaveCount(0);
+  await expect(page.locator('.sys-setting-card > .sys-section > p.muted')).toContainText('Hanya bahasa yang disimpan.');
   await expect(page.locator('label[for=field-st-name]')).toContainText(/Nama ruang kerja\s*\*/);
   await expect(page.locator('html')).toHaveAttribute('lang','id');
   await expect(page.locator('html')).toHaveAttribute('data-theme','light');
   const fields=page.locator('.sys-setting-card .field');
-  await expect(fields).toHaveCount(9);
+  await expect(fields).toHaveCount(8);
   await expect(fields.locator('input:disabled, select:disabled, select[aria-disabled=true]')).toHaveCount(7);
   await expect(page.locator('#field-st-branding')).toHaveAttribute('aria-disabled','true');
   await expect(page.locator('#field-st-branding')).toHaveAttribute('tabindex','-1');
   await page.locator('#field-st-language').selectOption('en');
-  await page.locator('#field-st-theme').selectOption('dark');
+  await expect(page.locator('#field-st-theme, #st-preview, .sys-swatch')).toHaveCount(0);
   await expect(page.locator('#st-draft-status')).toHaveText('Perubahan belum disimpan');
-  await expect(page.locator('#st-preview .current')).toHaveClass(/dark/);
   await page.locator('[data-action=stCancel]').click();
   await expect(page.locator('#st-draft-status')).toHaveText('Nilai tersimpan di ruang kerja ini');
   await expect(page.locator('#field-st-language')).toHaveValue('id');
-  await expect(page.locator('#field-st-theme')).toHaveValue('light');
   expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
   for(const [tab,count,stars] of [['execution',10,5],['development',9,0],['knowledge',7,3],['security',4,1],['storage',2,1]] as const){
     await page.locator('[data-action=stTab][data-value='+tab+']').click();
