@@ -1073,13 +1073,24 @@ test('usage: precise project receipts, privacy, scope and replay',async({page,re
   expect((await request.get(path(projectId)+'summary')).status()).toBe(401);
   expect(await summary()).toEqual([]);
   await page.goto('/#/usage');
+  await expect(page.locator('.page-heading h1')).toHaveText('Token & Cost');
+  await expect(page.locator('.mon-page-desc')).toContainText('local usage ledger');
   await page.locator('#us-project').selectOption(projectId);
   await expect(page.locator('#us-body .empty')).toBeVisible();
+  await expect(page.locator('#us-body .empty h3')).toHaveText('No usage records in this range');
   await expect(page.locator('[data-action=usRange]:disabled')).toHaveCount(4);
   await expect(page.locator('.us-filterbar select:disabled')).toHaveCount(3);
+  await expect(page.locator('.mon-kpi')).toHaveCount(4);
+  await expect(page.locator('.mon-kpi small')).toHaveText(['Total tokens · All dates with recorded usage','Estimated cost','Cached tokens','Avg. per completed task']);
+  await expect(page.locator('.mon-kpi').nth(1)).toContainText('Estimate · not an invoice · 0 requests');
+  await expect(page.locator('[data-action=usReset]')).toHaveText('Reload usage data');
   await expect(page.locator('[data-action=usBudgetModal]')).toBeDisabled();
-  await expect(page.locator('.us-life-step')).toHaveCount(5);
   await expect(page.locator('.us-budget')).toContainText('usage-atlas');
+  await expect(page.locator('.us-budget h2')).toHaveText('Budget protection');
+  await expect(page.locator('.us-budget > .od-row:first-child small')).toContainText('Budget period and enforcement unavailable. Costs are estimates, not provider invoices.');
+  await expect(page.locator('.us-percent strong')).toHaveText('n/a');
+  await expect(page.locator('.us-life-step')).toHaveCount(5);
+  await expect(page.locator('.us-life-step small')).toHaveText(['—','Warning and critical thresholds have no setting','Notification state unavailable','Policy evaluation unavailable','—']);
   if (matrix || process.env.CREWBIT_COMPARE_USAGE === '1'){
     test.setTimeout(300000);
     await (await import('./compare-shell')).compareShell(page,false,'usage');
@@ -1100,6 +1111,7 @@ test('usage: precise project receipts, privacy, scope and replay',async({page,re
   await page.locator('[data-action=usReset]').click();
   await expect(page.locator('#us-project')).toHaveValue(projectId);
   await expect(page.locator('.mon-kpi').first()).toContainText('200 input · 24 output');
+  await expect(page.locator('.mon-kpi').nth(1)).toContainText(/· 2 requests?/);
   await expect(page.locator('.mon-kpi .num').first()).toHaveText('224');
   await expect(page.locator('.mon-kpi .num').nth(1)).toHaveText(/USD 1[.,]234568/);
   expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
