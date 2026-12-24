@@ -871,6 +871,10 @@ test('catalog: immutable drafts, pin CAS and archived project coverage',async({p
     }
   }
   await page.goto('/#/templates');
+  await expect(page.locator('#kl-status')).toBeDisabled();
+  await expect(page.locator('#kl-status option')).toHaveText(['All statuses','Validated','Draft','Deprecated']);
+  await expect(page.locator('#kl-sort option')).toHaveText(['Recently updated','Name A–Z']);
+  await expect(page.locator('[data-action=kFilters]')).toHaveText('Filters');
   const create=page.locator('[data-action=kCreate]');
   await create.click();
   await page.locator('#auth-login-password').fill(ownerSecret);

@@ -88,12 +88,12 @@
       </select><Icon name="chevron-down" size={14}/>
     </label>
     {#if !archive}
-      <label class="drop"><Icon name="circle-dot" size={16}/><span class="sr">Status</span><select disabled id="kl-status"><option>{en?'Draft':'Draf'}</option></select><Icon name="chevron-down" size={14}/></label>
-      <button class="btn secondary" disabled data-action="kFilters"><Icon name="sliders-horizontal"/><span>Filter</span></button>
+      <label class="drop"><Icon name="circle-dot" size={16}/><span class="sr">{en?'All statuses':'Semua status'}</span><select disabled id="kl-status" aria-label={en?'All statuses':'Semua status'}><option value="">{en?'All statuses':'Semua status'}</option><option value="validated">{en?'Validated':'Tervalidasi'}</option><option value="draft">{en?'Draft':'Draf'}</option><option value="deprecated">{en?'Deprecated':'Tidak digunakan lagi'}</option></select><Icon name="chevron-down" size={14}/></label>
+      <button class="btn secondary" disabled data-action="kFilters"><Icon name="sliders-horizontal"/><span>{en?'Filters':'Filter'}</span></button>
       <button class="ib k-icon-control" data-action="kPins" aria-label={en?'Pinned':'Disematkan'} aria-pressed={onlyPin} on:click={()=>{onlyPin=!onlyPin;page=1;}}><Icon name="star" size={18}/></button>
     {/if}
     <span class="od-fill"></span>
-    <label class="drop"><Icon name="arrow-down-up" size={16}/><span class="sr">{en?'Sort':'Urutkan'}</span><select id="kl-sort" bind:value={sort} on:change={()=>page=1}><option value="recent">{en?'Recent':'Terbaru'}</option><option value="az">A–Z</option></select><Icon name="chevron-down" size={14}/></label>
+    <label class="drop"><Icon name="arrow-down-up" size={16}/><span class="sr">{en?'Sort':'Urutkan'}</span><select id="kl-sort" bind:value={sort} on:change={()=>page=1}><option value="recent">{en?'Recently updated':'Baru diperbarui'}</option><option value="az">{en?'Name A–Z':'Nama A–Z'}</option></select><Icon name="chevron-down" size={14}/></label>
     {#if !archive}
       <div class="segments icons-only" role="group" aria-label={en?'View':'Tampilan'}>
         {#each (['cards','list'] as const) as value (value)}
