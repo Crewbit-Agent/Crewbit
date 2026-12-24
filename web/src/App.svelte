@@ -389,7 +389,7 @@
     {:else if activeRoute === 'Wiki Codebase'}
       {#if selectedProject}
         {#key selectedProject.id}
-          <Wiki project={selectedProject} {locale} {navigate} reauth={()=>{clearProject();projects=[];view='login';}}/>
+          <Wiki project={selectedProject} {locale} {navigate} prdVersion={prdVersions.find(v=>v.approved_at)?.version_no ?? prdVersions[0]?.version_no} reauth={()=>{clearProject();projects=[];view='login';}}/>
         {/key}
       {:else}<button class="btn primary" on:click={()=>navigate('projects')}>{locale==='en'?'Select a project':'Pilih proyek'}</button>{/if}
     {:else if activeRoute === 'Kanban'}
