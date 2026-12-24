@@ -225,7 +225,6 @@
       agentRegistry = await listAgentAdapters();
       await restoreAppearance();
       enterWorkspace();
-      notice = kind === 'setup' ? 'Setup selesai. Selamat datang di Crewbit.' : 'Login berhasil.';
     } catch (errorValue) {
       error = messageFor(errorValue);
       if (errorValue instanceof AuthApiError && errorValue.problem?.code === 'CONFLICT') view = 'login';

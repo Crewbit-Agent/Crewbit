@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import {execFileSync} from 'node:child_process';
 import AxeBuilder from '@axe-core/playwright';
+import {registerUiRegressionTests} from './ui-regressions';
 
 const matrix = process.env.CREWBIT_COMPARE_MATRIX === '1';
 const shell = process.env.CREWBIT_COMPARE_SHELL === '1';
@@ -1286,6 +1287,8 @@ with db:
   await expect(page.locator('[data-action="rsConnect"]')).toBeEnabled();
   expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
 });
+
+registerUiRegressionTests();
 
 test('system: inbox persistence, manual registry and scoped appearance revision',async({page,request,baseURL})=>{
   const {projectId,headers,origin}=await libraryFixture(page,baseURL!,'system');
