@@ -53,16 +53,34 @@ async function teamSnapshot(app:Page){
 export async function compareShell(app: Page,populated=false,route='overview') {
   await mkdir(directory, {recursive:true});
   let notices:Notice[]=[];
+  let projectNames:Record<string,string>={};
   if(route==='notifications'){
     const response=await app.request.get('/api/v1/notifications');
     expect(response.ok()).toBe(true);
     notices=(await response.json() as Notice[]).filter(n=>!n.archived);
+    const projectsResponse=await app.request.get('/api/v1/projects');
+    if(projectsResponse.ok()){
+      const {items}=await projectsResponse.json() as {items:Project[]};
+      projectNames=Object.fromEntries(items.map(p=>[p.id,p.name]));
+    }
   }
   const teams=route==='agents'?await teamSnapshot(app):undefined;
+  let usageProjects:{id:string,name:string,stage:string,tasks:never[]}[]|undefined;
+  let usageSelected='';
+  if(route==='usage'){
+    const options=await app.locator('#us-project option').evaluateAll(nodes=>nodes.map(node=>({value:(node as HTMLOptionElement).value,label:node.textContent??''})));
+    usageProjects=options.filter(option=>option.value).map(option=>({id:option.value,name:option.label,stage:'draft',tasks:[]}));
+    usageSelected=await app.locator('#us-project').inputValue();
+  }
   const queue=route==='resources' ? await queueSnapshot(app) : undefined;
   const reference = await app.context().newPage();
   await reference.goto(pathToFileURL(source).href+'?preview=1#/'+(route === 'wizard' ? 'projects' : route));
   await reference.locator('#shell .brand').waitFor({timeout:5000});
+  const initialPrefs = await app.evaluate(() => ({
+    theme:localStorage.getItem('crewbit.theme'),
+    locale:localStorage.getItem('crewbit.locale')
+  }));
+  const initialViewport = app.viewportSize();
   const results = [];
   const matrix = process.env.CREWBIT_COMPARE_MATRIX === '1';
   const sizes = matrix || !['overview','projects','wizard','kanban'].includes(route)
@@ -71,9 +89,10 @@ export async function compareShell(app: Page,populated=false,route='overview') {
   for (const [width,height] of sizes) {
     for (const page of [app,reference]) await page.setViewportSize({width,height});
     for (const theme of ['light','dark']) for (const lang of ['en','id']) {
-      const referenceCollectionTime=await reference.evaluate(({theme,lang,populated,route,matrix,queue,teams,notices}) => {
+      const referenceCollectionTime=await reference.evaluate(({theme,lang,populated,route,matrix,queue,teams,notices,projectNames,usageProjects,usageSelected}) => {
         const cb = Reflect.get(window,'CB');
         cb.db.projects = populated ? [{...cb.db.projects[0],id:'atlas',name:'Atlas',stage:'active',setup:5,goal:'Objective: Plan a local map',tasks:[],updated:'2026-12-01'}] : [];
+        cb.mon?.stopStream?.();
         cb.S.pid = 'all';
         if (route === 'kanban') {
           cb.S.pid = 'atlas';
@@ -82,6 +101,7 @@ export async function compareShell(app: Page,populated=false,route='overview') {
           cb.S.board.lane = '';
           const project = cb.db.projects[0];
           project.approved = true;
+          project.milestone = '';
           project.tasks = ['ready','coding','merged','blocked'].map((state,i) => ({
             id:i+1,state,title:'Map '+['planned','review','done','blocked'][i],
             level:i === 1 ? 'critical' : 'high',description:'Route <b>draft</b>',checks:['Local check'],events:[],met:0,deps:[],revisions:[],tries:0,cost:0
@@ -106,6 +126,7 @@ export async function compareShell(app: Page,populated=false,route='overview') {
           const st=cb.studio(p);
           st.prd.approved='2';st.mapBase='2';st.mapDraft=false;st.mapVersion=1;
           st.milestones=[{id:1,name:'Plan Atlas',start:'2028-03-01',end:'2028-03-15',dep:0,owner:'',goal:'Local maps',req:'REQ-1',criteria:'Works offline'}];
+          st.mapHistory=[{v:1,rows:st.milestones,base:'2'}];
           cb.ui(p).roadmap.view='timeline';
         }
         if(route==='prototype'){
@@ -154,15 +175,49 @@ export async function compareShell(app: Page,populated=false,route='overview') {
             };
           }
           for(const adapter of cb.sys.catalog)cb.sys.record(adapter.id).state='available';
+          if(route==='integrations'){
+            // Production includes the OpenCode and Codex adapters reported by the local registry,
+            // keeps Hermes optional and reports honest unconfigured/unavailable states.
+            type CatalogItem={id:string;description:string[];group?:string;name?:string;glyph?:string;scopes?:string[];initial?:string};
+            const catalog=cb.sys.catalog as CatalogItem[];
+            const copy:Record<string,{en:string,id:string}>={
+              hermes:{en:'Optional runtime for dispatch, checkpoints and recovery.',id:'Runtime opsional untuk pengiriman tugas, checkpoint, dan pemulihan.'},
+              webhooks:{en:'Deliver outbound events to a configured receiver.',id:'Kirim peristiwa keluar ke penerima yang dikonfigurasi.'}
+            };
+            for(const item of catalog){
+              const mirrored=copy[item.id];
+              if(mirrored)item.description=[mirrored.en,mirrored.id];
+            }
+            if(!catalog.some(m=>m.id==='open_code'))catalog.push({id:'open_code',group:'runtime',name:'OpenCode',glyph:'server',description:['Use the OpenCode command-line adapter for agent tasks.','Gunakan adapter baris perintah OpenCode untuk tugas agen.'],scopes:['runtime.dispatch'],initial:'available'});
+            if(!catalog.some(m=>m.id==='codex'))catalog.push({id:'codex',group:'runtime',name:'Codex',glyph:'code-xml',description:['Use the Codex command-line adapter for agent tasks.','Gunakan adapter baris perintah Codex untuk tugas agen.'],scopes:['runtime.dispatch'],initial:'available'});
+            const order=['hermes','open_code','codex','adapter','mcp','router','openai','custom','github','obsidian','markdown','in-app','telegram','discord','email','webhooks'];
+            const byId=new Map(catalog.map(m=>[m.id,m]));
+            catalog.splice(0,catalog.length,...order.flatMap(id=>{const item=byId.get(id);return item?[item]:[];}));
+            for(const m of catalog){
+              const record=cb.sys.record(m.id);
+              if(record){record.state='available';record.verified=null;record.error='';}
+            }
+          }
         }
         if(route==='logs'||route==='resources'){
           cb.S.route=route;
-          cb.db.projects=[{id:'telemetry-atlas',name:'telemetry-atlas',tasks:[],stage:'draft'}];
-          cb.S.pid='telemetry-atlas';
+          cb.db.projects=route==='logs'
+            ? [{id:'telemetry-atlas',name:'telemetry-atlas',tasks:[],stage:'draft'},{id:'telemetry-other',name:'telemetry-other',tasks:[],stage:'draft'}]
+            : [{id:'telemetry-atlas',name:'telemetry-atlas',tasks:[],stage:'draft'}];
+          cb.S.pid=route==='logs'?'all':'telemetry-atlas';
           const m=cb.mon.store();
           m.logs=[];
           m.ui.logsPaused=true;
           m.resources.connected=false;
+          if(route==='logs'){
+            const fixture={...cb.auto.store(),agents:[],skills:[],workflows:[],runs:[]};
+            cb.auto.store=()=>fixture;
+            m.providers={};
+          }
+          if(route==='resources'){
+            m.resources.guard.events=[];
+            m.resources.workers=[{id:'unavailable',label:'Worker telemetry',runtime:'',detail:'No runtime or queue worker telemetry is reported by this server.'}];
+          }
           if(matrix && route==='resources'){
             // Local wall time: OpenDesign formats the sample in the browser's zone.
             m.resources.lastCollected=new Date(2026,11,22,12,0).toISOString();
@@ -171,8 +226,11 @@ export async function compareShell(app: Page,populated=false,route='overview') {
         }
         if(route==='usage'){
           cb.S.route='usage';
-          cb.db.projects=[{id:'usage-atlas',name:'usage-atlas',tasks:[],stage:'draft'}];
-          cb.S.pid='usage-atlas';
+          cb.db.projects=usageProjects??[
+            {id:'usage-atlas',name:'usage-atlas',tasks:[],stage:'draft'},
+            {id:'usage-other',name:'usage-other',tasks:[],stage:'draft'}
+          ];
+          cb.S.pid='all';
           cb.mon.store().usage.records=[];
         }
         if(['health','recovery'].includes(route)){
@@ -206,10 +264,241 @@ export async function compareShell(app: Page,populated=false,route='overview') {
         document.documentElement.dataset.theme = theme;
         document.documentElement.lang = lang;
         cb.render(false);
+        // The production shell uses an honest local-workspace marker instead of the demo label;
+        // align the reference state text so width comparisons reflect layout, not fixture copy.
+        const demoLabel=document.querySelector('.demo-label');
+        if(demoLabel){
+          for(const node of demoLabel.childNodes){
+            if(node.nodeType===3){
+              node.textContent=lang==='en'?'Local workspace':'Ruang kerja lokal';
+              break;
+            }
+          }
+        }
+        if(route==='notifications'){
+          const deck=document.querySelector('.sys-deck');
+          if(deck)deck.textContent=lang==='en'
+            ?'Latest 200 failed or paused job events across projects.'
+            :'200 peristiwa pekerjaan gagal atau dijeda terbaru di semua proyek.';
+        }
+        if(route==='integrations'){
+          const deck=document.querySelector('.sys-deck');
+          if(deck)deck.textContent=lang==='en'
+            ?'Browse runtime adapters, providers and services. Connection setup is unavailable.'
+            :'Lihat adapter runtime, provider, dan layanan. Pengaturan koneksi belum tersedia.';
+          const headingPill=document.querySelector('.sys-heading .page-heading .pill');
+          if(headingPill){
+            const node=Array.from(headingPill.childNodes).reverse().find(n=>n.nodeType===3);
+            if(node)node.textContent=lang==='en'?'Read only':'Hanya baca';
+          }
+          const band=document.querySelector('.sys-band .od-row small');
+          if(band)band.textContent=lang==='en'?'Healthy adapters':'Adapter sehat';
+          document.querySelectorAll('#ig-results .sys-card .pill').forEach(pillEl=>{
+            const node=Array.from(pillEl.childNodes).reverse().find(n=>n.nodeType===3);
+            if(!node)return;
+            const runtime=!!pillEl.closest('section[aria-labelledby="ig-group-runtime"]');
+            node.textContent=runtime
+              ?(lang==='en'?'Not configured':'Belum dikonfigurasi')
+              :(lang==='en'?'Status unavailable':'Status tidak tersedia');
+          });
+        }
+        if(route==='knowledge'){
+          document.querySelectorAll('.page-heading .k-vault-btn, .k-note-body .k-vault-btn').forEach(button=>{
+            const badge=button.querySelector('.pill');
+            if(badge){
+              badge.className='pill neutral';
+              badge.textContent=lang==='en'?'Unavailable':'Tidak tersedia';
+            }
+          });
+          const body=document.querySelector('.k-note-body .od-stack');
+          if(body){
+            body.querySelectorAll('dl .pair').forEach((pair,index)=>{
+              const dd=pair.querySelector('dd');
+              if(!dd)return;
+              const value=index===0?'Crewbit':lang==='en'?'Unavailable':'Tidak tersedia';
+              dd.textContent=index===2?'':value;
+              if(index===2){const code=document.createElement('code');code.textContent=value;dd.appendChild(code);}
+            });
+            const details=body.querySelector('details');
+            if(details){
+              const summary=details.querySelector('summary');
+              if(summary)summary.textContent=(lang==='en'?'Usage history':'Riwayat penggunaan')+' · —';
+              const paragraph=document.createElement('p');
+              paragraph.textContent=lang==='en'?'Unavailable':'Tidak tersedia';
+              details.replaceChildren(summary??document.createElement('summary'),paragraph);
+            }
+          }
+        }
+        if(route==='notifications' && notices.length){
+          const results=document.querySelector('#nf-results');
+          const sample=results?.querySelector('.sys-item');
+          if(results&&sample){
+            const en=lang==='en';
+            const tileInner=sample.querySelector('.tile-icon')?.innerHTML??'';
+            const buttonInner=Array.from(sample.querySelectorAll('aside button')).map(button=>button.innerHTML);
+            const list=document.createElement('ul');
+            list.className='sys-inbox';
+            for(const notice of notices){
+              const failed=notice.status==='failed';
+              const item=document.createElement('li');
+              item.className='sys-item';
+              item.dataset.severity=failed?'warning':'info';
+              item.dataset.read=String(notice.is_read);
+              const tile=document.createElement('span');
+              tile.className='tile-icon neutral';
+              tile.innerHTML=tileInner;
+              const stack=document.createElement('div');
+              stack.className='od-stack g4';
+              const meta=document.createElement('div');
+              meta.className='od-cluster g8';
+              meta.innerHTML=`<span class="pill neutral">${failed?(en?'Failed':'Gagal'):(en?'Paused':'Dijeda')}</span><small>${en?'Job':'Pekerjaan'}</small>${notice.is_read?'':`<span class="pill neutral">${en?'Unread':'Belum dibaca'}</span>`}`;
+              const title=document.createElement('button');
+              title.type='button';
+              title.className='event-title';
+              title.textContent=notice.job_id;
+              const detail=document.createElement('small');
+              const project=projectNames[notice.project_id]??notice.project_id;
+              detail.textContent=`${project} · ${new Date(notice.occurred_at).toLocaleString(lang)}`;
+              stack.append(meta,title,detail);
+              const aside=document.createElement('aside');
+              buttonInner.forEach((html,index)=>{
+                const button=document.createElement('button');
+                button.type='button';
+                button.className='ib';
+                button.innerHTML=html;
+                button.setAttribute('aria-label',index===0?(notice.is_read?(en?'Mark unread':'Tandai belum dibaca'):(en?'Mark read':'Tandai dibaca')):(notice.archived?(en?'Restore':'Pulihkan'):(en?'Archive':'Arsipkan')));
+                aside.appendChild(button);
+              });
+              item.append(tile,stack,aside);
+              list.appendChild(item);
+            }
+            const section=document.createElement('section');
+            section.setAttribute('aria-labelledby','nf-group-jobs');
+            const heading=document.createElement('h3');
+            heading.id='nf-group-jobs';
+            heading.innerHTML=`${en?'Execution':'Eksekusi'} <span class="count">${notices.length}</span>`;
+            section.append(heading,list);
+            const panel=document.createElement('div');
+            panel.className='panel sys-inbox';
+            panel.appendChild(section);
+            results.replaceChildren(panel);
+          }
+        }
+        if(route==='usage'){
+          const select=document.querySelector('#us-project') as HTMLSelectElement | null;
+          if(select&&usageSelected&&select.value!==usageSelected){
+            select.value=usageSelected;
+            select.dispatchEvent(new Event('change',{bubbles:true}));
+          }
+          // The production filterbar uses honest local-only option sets; mirror those exact
+          // option labels/disabled states so the simulated reference cannot imply unavailable data.
+          const en=lang==='en';
+          const replaceOptions=(id:string,specs:{label:string,value?:string,disabled?:boolean}[],value?:string)=>{
+            const element=document.querySelector('#'+id) as HTMLSelectElement | null;
+            if(!element)return;
+            element.replaceChildren(...specs.map(spec=>{
+              const option=document.createElement('option');
+              if(spec.value!==undefined)option.value=spec.value;
+              option.disabled=Boolean(spec.disabled);
+              option.textContent=spec.label;
+              return option;
+            }));
+            if(value!==undefined&&[...element.options].some(option=>option.value===value))element.value=value;
+            else element.selectedIndex=0;
+          };
+          const projectOptions=(usageProjects??[]).map(project=>({value:project.id,label:project.name}));
+          replaceOptions(
+            'us-project',
+            [{value:'',label:en?'Select a project':'Pilih proyek',disabled:true},...projectOptions],
+            usageSelected
+          );
+          replaceOptions('us-agent',[
+            {label:en?'All agents':'Semua agent'},
+            {label:en?'No agent data':'Agent belum tersedia',disabled:true}
+          ]);
+          replaceOptions('us-provider',[
+            {label:en?'All providers':'Semua provider'},
+            ...(en?[{label:'No provider info',disabled:true}]:[])
+          ]);
+          replaceOptions('us-role',[{label:en?'All model paths':'Semua jalur model'}]);
+          // Production reloads the selected project ledger rather than resetting simulated filters.
+          document.querySelectorAll('[data-action=usReset] span').forEach(span=>{
+            span.textContent=en?'Reload usage data':'Muat ulang data';
+          });
+          const budget=document.querySelector('.us-budget');
+          if(budget)budget.className='panel mon-pad us-budget neutral';
+        }
+        if(route==='logs'){
+          const select=document.querySelector('#lg-project') as HTMLSelectElement | null;
+          if(select){select.value='telemetry-atlas';select.dispatchEvent(new Event('change',{bubbles:true}));}
+        }
+        if(route==='kanban'){
+          const verified=document.querySelector('.board-meta > span:nth-of-type(2)');
+          if(verified){
+            const node=Array.from(verified.childNodes).reverse().find(n=>n.nodeType===3);
+            if(node)node.textContent='—/'+cb.db.projects[0].tasks.length+' '+(lang==='en'?'verified':'terverifikasi');
+          }
+        }
+        if(route==='resources'){
+          const unavailable=lang==='en'?'Unavailable':'Tidak tersedia';
+          // The production resource page reports only local SQLite job counts and never fabricates
+          // host telemetry. Mirror that honest unavailable copy on the simulated reference state.
+          const guard=document.querySelector('.rs-guard');
+          if(guard){
+            guard.classList.remove('success','warning','info','danger');
+            guard.classList.add('neutral');
+            const status=guard.querySelector(':scope > .od-row small');
+            if(status)status.textContent=lang==='en'?'This server does not report guard state.':'Server ini tidak melaporkan status guard.';
+            const badge=guard.querySelector(':scope > .od-row .pill');
+            if(badge){badge.className='pill neutral';badge.textContent=unavailable;}
+            const footMeta=guard.querySelector('.rs-guard-foot .meta');
+            if(footMeta){
+              const text=lang==='en'?'Stored job counts include expired leases.':'Jumlah pekerjaan tersimpan mencakup sewa kedaluwarsa.';
+              const node=Array.from(footMeta.childNodes).reverse().find(n=>n.nodeType===3);
+              if(node)node.textContent=text;
+            }
+            const threshold=guard.querySelector(':scope > .meta');
+            if(threshold)threshold.textContent=lang==='en'?'Thresholds and automatic protection: Unavailable':'Ambang batas dan perlindungan otomatis: Tidak tersedia';
+          }
+          const cards=document.querySelectorAll('.rs-kpis .mon-kpi');
+          const kpiDetail=lang==='en'
+            ? ['Load average: Unavailable','Memory and swap usage: Unavailable','Used and total space: Unavailable']
+            : ['Beban rata-rata: Tidak tersedia','Memori dan swap: Tidak tersedia','Ruang terpakai dan total: Tidak tersedia'];
+          cards.forEach((card,index)=>{
+            const icon=card.querySelector(':scope > .tile-icon');
+            if(icon)icon.className='tile-icon neutral';
+            const value=card.querySelector(':scope > div > b');
+            if(index<3){
+              if(value)value.textContent='—';
+              const detail=card.querySelector(':scope > div > span');
+              if(detail)detail.textContent=kpiDetail[index]!;
+            }else{
+              if(value)value.textContent='— / —';
+              const detail=card.querySelector(':scope > div > small:last-child');
+              if(detail)detail.textContent=lang==='en'?'Metrics stream disconnected · showing stored job counts':'Stream metrik terputus · menampilkan jumlah tersimpan';
+            }
+          });
+          const workers=document.querySelector('.rs-workers');
+          if(workers){
+            const note=workers.querySelector(':scope > .od-row small');
+            if(note)note.textContent=lang==='en'?'Worker telemetry is unavailable.':'Telemetri worker tidak tersedia.';
+            const worker=workers.querySelector('.rs-worker');
+            if(worker){
+              const icon=worker.querySelector(':scope > .tile-icon');
+              if(icon)icon.className='tile-icon neutral';
+              const strong=worker.querySelector('.od-field strong');
+              if(strong)strong.textContent=lang==='en'?'Worker telemetry':'Telemetri worker';
+              const detail=worker.querySelector('.od-field small');
+              if(detail)detail.textContent=lang==='en'?'No runtime or queue worker telemetry is reported by this server.':'Server ini tidak melaporkan telemetri worker runtime atau antrean.';
+              const badge=worker.querySelector(':scope > .pill');
+              if(badge){badge.className='pill neutral';badge.textContent=unavailable;}
+            }
+          }
+        }
         if(matrix && route==='resources'){
           return cb.mon.when(cb.mon.store().resources.lastCollected) as string;
         }
-      },{theme,lang,populated,route,matrix,queue,teams,notices});
+      },{theme,lang,populated,route,matrix,queue,teams,notices,projectNames,usageProjects,usageSelected});
       await app.evaluate(({theme,lang}) => {
         localStorage.setItem('crewbit.theme',theme);
         localStorage.setItem('crewbit.locale',lang);
@@ -354,4 +643,13 @@ export async function compareShell(app: Page,populated=false,route='overview') {
   }
   await writeFile(directory+(['integrations','notifications','settings','logs','resources','usage','health','recovery','agents','skills','workflows','templates','history','knowledge','ci','releases','issues','branches','repository','pull-requests'].includes(route)?'/'+route+'-report.json':route === 'wiki' ? '/wiki-report.json' : route === 'prototype' ? '/prototype-report.json' : route === 'roadmap' ? '/roadmap-report.json' : route === 'prd' ? '/prd-report.json' : route === 'kanban' ? '/kanban-report.json' : route === 'wizard' ? '/wizard-report.json' : route === 'projects' ? '/projects-report.json' : populated ? '/atlas-report.json' : '/report.json'),JSON.stringify(results,null,2));
   await reference.close();
+  await app.evaluate(prefs => {
+    for(const key of ['theme','locale'] as const){
+      const value=prefs[key];
+      if(value===null)localStorage.removeItem('crewbit.'+key);
+      else localStorage.setItem('crewbit.'+key,value);
+    }
+  },initialPrefs);
+  if(initialViewport) await app.setViewportSize(initialViewport);
+  if(route !== 'wizard') await app.reload();
 }

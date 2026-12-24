@@ -155,7 +155,7 @@
           {/each}
         </div>
       {:else}
-        {@render empty('circle-check',en ? 'All clear' : 'Semua beres',en ? 'No blocked roadmap tasks.' : 'Tidak ada tugas roadmap terblokir.')}
+        {@render empty('circle-check',en ? 'All clear' : 'Semua beres',en ? 'There are no open alerts in this workspace.' : 'Tidak ada peringatan terbuka di ruang kerja ini.')}
       {/if}
     </section>
     <section class="panel box recent">
