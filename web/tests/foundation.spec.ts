@@ -1028,6 +1028,17 @@ test('monitoring: manual registry and privacy-bounded recovery signals',async({p
   await expect(page.locator('#rc-body .empty')).toBeVisible();
   const metrics=page.locator('#rc-body .mon-kpi .num');
   await expect(metrics).toHaveText(['0','—','—','—']);
+  await expect(page.locator('#rc-body .mon-kpi small')).toHaveText([/^(Active|Aktif)$/,/^Recovering$|^Dalam pemulihan$/,/^Resolved$|^Terselesaikan$/,/^Recovery success rate$|^Tingkat keberhasilan pemulihan$/]);
+  await expect(page.locator('#rc-body .mon-kpi span:not(.tile-icon)')).toHaveText([
+    /^Failed, paused or lease-expired signals$|^Gagal, dijeda, atau masa sewa habis$/,
+    /^Recovery status unavailable$|^Status pemulihan tidak tersedia dari server$/,
+    /^No verified resolution history available$|^Riwayat penyelesaian tidak tersedia$/,
+    /^30-day outcomes unavailable$|^Hasil 30 hari tidak ada$/
+  ]);
+  await expect(page.locator('#rc-q')).toHaveAttribute('placeholder',/^Search incidents, agents or tasks$|^Cari insiden, agent, atau tugas$/);
+  await expect(page.locator('#rc-status option:disabled')).toHaveText(/^Incident state: n\/a$|^Status insiden – n\/a$/);
+  await expect(page.locator('.mon-flow-card .meta')).toHaveText(/^Reference only: recovery policy, watchdog timing and retry limits are unavailable$|^Hanya referensi: kebijakan pemulihan, jeda watchdog, dan batas percobaan tidak tersedia$/);
+  await expect(page.locator('.mon-section .od-row small')).toHaveText(/^Provider health, circuit status and rate windows are unavailable\. Quota and billing data are not exposed; job signals do not indicate provider availability\.$|^Kesehatan provider, status circuit, dan jendela rate limit tidak tersedia\. Kuota dan tagihan hanya ditampilkan bila ada; selain itu ditandai belum tersedia\.$/);
   await expect(page.locator('#rc-body .mon-flow li.todo')).toHaveCount(9);
   await expect(page.locator('.rc-provider-table thead th')).toHaveCount(7);
   await expect(page.locator('.rc-provider-table tbody tr')).toHaveCount(0);
