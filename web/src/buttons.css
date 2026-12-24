@@ -1,0 +1,7 @@
+/* Owner-approved additive stylesheet (#149): shared button label alignment.
+ * Root cause of the off-centre Save label: Icon.svelte renders an empty <svg> for a glyph name it does not define
+ * ('save', 'calendar', 'scan'), and .btn lays that blank 17px box out beside the label with an 8px gap.
+ * An icon without any drawn child is not an icon, so it takes no space. Buttons keep the shared inline-flex centring
+ * from system.css; text-only buttons also centre wrapped labels. Icon buttons keep their own alignment. */
+.od-icon:not(:has(*)){display:none}
+.btn:not(:has(.od-icon)){text-align:center}

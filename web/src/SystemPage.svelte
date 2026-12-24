@@ -217,7 +217,7 @@
             {#each group.cards as item (item.id)}
               <article class="panel sys-card">
                 <div class="od-cluster between">
-                  <span class={'tile-icon sys-card-glyph '+(item.healthy?'mint':item.attention?'warning':'neutral')}><Icon name={item.glyph} size={22}/></span>
+                  <span class={'tile-icon sys-card-glyph '+(item.healthy?'mint':item.attention?'warning':'neutral')}>{#if item.logo}<span class={'brand-logo '+item.logo.kind+' brand-'+item.logo.file} aria-hidden="true"></span>{:else}<Icon name={item.glyph} size={22}/>{/if}</span>
                   <span class={'pill '+(item.healthy?'success':item.attention?'warning':'neutral')}>
                     <Icon name={item.healthy?'circle-check':item.attention?'triangle-alert':'circle-dashed'} size={14}/>{item.status}
                   </span>

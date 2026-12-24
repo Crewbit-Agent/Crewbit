@@ -56,3 +56,24 @@ test('Claude Code state comes only from the registry; providers never get a conn
   const models=integrationCatalog({manual_mode:false,supported:[cc],configured:[{...cc,enabled:true,health:'healthy'}]},true).filter(m=>m.group==='models');
   expect(models.every(m=>!m.adapter&&!m.connection&&m.status==='Status unavailable')).toBe(true);
 });
+
+import {existsSync,readFileSync} from 'node:fs';
+import {brandLogos,catalog} from './integrationCatalog';
+
+test('brand logo registry: known ids, local sanitized SVG files, generic fallbacks elsewhere (#149)',()=>{
+  const known=new Set<string>(catalog.map(c=>c[0]));
+  expect(Object.keys(brandLogos).sort()).toEqual(['anthropic','discord','github','mcp','obsidian','open_code','openai','telegram']);
+  for(const id of Object.keys(brandLogos))expect(known.has(id),id).toBe(true);
+  for(const {file} of Object.values(brandLogos)){
+    const path=`public/assets/integrations/${file}.svg`;
+    expect(existsSync(path),path).toBe(true);
+    const svg=readFileSync(path,'utf8');
+    expect(svg).toMatch(/^<svg[^>]*xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
+    expect(svg).not.toMatch(/<script|<style|<image|<foreignObject|href=|xlink:|https?:\/\/(?!www\.w3\.org)|\son[a-z]+=/i);
+  }
+  // no brand file is registered twice, and entries without a verified official asset keep their glyph
+  expect(new Set(Object.values(brandLogos).map(l=>l.file)).size).toBe(Object.keys(brandLogos).length);
+  const items=integrationCatalog(undefined,true);
+  for(const id of ['hermes','codex','claude_code','adapter','custom-model','markdown','in-app','email','webhooks'])expect(items.find(m=>m.id===id)?.logo,id).toBeUndefined();
+  expect(items.find(m=>m.id==='github')?.logo).toEqual({file:'github',kind:'mono'});
+});

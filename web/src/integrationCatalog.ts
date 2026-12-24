@@ -37,6 +37,21 @@ export const providerProtocol:Readonly<Record<string,readonly [string,string]>>=
   'custom-model':['Manual model configuration','Konfigurasi model manual']
 };
 
+// Single source of truth for integration marks. Only verified official assets (see
+// public/assets/integrations/ATTRIBUTION.md) are listed; every other integration keeps its generic glyph from `catalog`.
+// kind: 'color' paints the artwork as shipped; 'mono' paints the official one-colour mark in the theme's black/white;
+// 'discord' paints the official mark in Discord's blurple. Files live in public/assets/integrations/<file>.svg.
+export const brandLogos:Readonly<Record<string,{file:string;kind:'color'|'mono'|'discord'}>>={
+  open_code:{file:'opencode',kind:'color'},
+  mcp:{file:'mcp',kind:'color'},
+  anthropic:{file:'anthropic',kind:'mono'},
+  openai:{file:'openai',kind:'mono'},
+  github:{file:'github',kind:'mono'},
+  obsidian:{file:'obsidian',kind:'color'},
+  telegram:{file:'telegram',kind:'color'},
+  discord:{file:'discord',kind:'discord'}
+};
+
 export function integrationCatalog(registry:AgentRegistry|undefined,en:boolean){
   const entries:ReadonlyArray<readonly [string,string,string,string,string,string]>=catalog;
   const custom=[...(registry?.configured??[]),...(registry?.supported??[])].some(a=>a.kind==='custom');
@@ -50,6 +65,6 @@ export function integrationCatalog(registry:AgentRegistry|undefined,en:boolean){
       !connection?(en?'Not configured':'Belum dikonfigurasi'):
       !connection.enabled?(en?'Disabled':'Nonaktif'):
       healthy?(en?'Healthy':'Sehat'):attention?(en?'Needs attention':'Perlu perhatian'):(en?'Unverified':'Belum diverifikasi');
-    return {id,group,name,glyph,description:en?description:local,connection,adapter,attention,healthy,status};
+    return {id,group,name,glyph,logo:brandLogos[id],description:en?description:local,connection,adapter,attention,healthy,status};
   });
 }

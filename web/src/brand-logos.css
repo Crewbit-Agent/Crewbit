@@ -1,0 +1,15 @@
+/* Owner-approved additive stylesheet (#149): official integration marks inside the existing .sys-card-glyph tile.
+ * Local same-origin SVGs only (CSP img-src 'self'); no runtime external requests. Sources: public/assets/integrations/ATTRIBUTION.md */
+:root{--brand-mono:#fff}
+:root[data-theme=light]{--brand-mono:#000}
+.brand-logo{display:block;width:22px;height:22px;flex:none;background:var(--logo) center/contain no-repeat}
+.brand-logo.mono,.brand-logo.discord{background:var(--brand-mono);-webkit-mask:var(--logo) center/contain no-repeat;mask:var(--logo) center/contain no-repeat}
+.brand-logo.discord{background:#5865f2}
+.brand-opencode{--logo:url(/assets/integrations/opencode.svg)}
+.brand-mcp{--logo:url(/assets/integrations/mcp.svg)}
+.brand-anthropic{--logo:url(/assets/integrations/anthropic.svg)}
+.brand-openai{--logo:url(/assets/integrations/openai.svg)}
+.brand-github{--logo:url(/assets/integrations/github.svg)}
+.brand-obsidian{--logo:url(/assets/integrations/obsidian.svg)}
+.brand-telegram{--logo:url(/assets/integrations/telegram.svg)}
+.brand-discord{--logo:url(/assets/integrations/discord.svg)}

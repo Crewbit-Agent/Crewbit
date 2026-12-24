@@ -8,6 +8,7 @@ import {registerBreadcrumbTests} from './breadcrumb';
 import {registerBottomNavTests} from './bottom-nav';
 import {registerIntegrationTests} from './integrations';
 import {registerSettingsLayoutTests} from './settings-layout';
+import {registerButtonLogoTests} from './buttons-logos';
 
 const matrix = process.env.CREWBIT_COMPARE_MATRIX === '1';
 const shell = process.env.CREWBIT_COMPARE_SHELL === '1';
@@ -1301,6 +1302,7 @@ registerBreadcrumbTests();
 registerBottomNavTests();
 registerIntegrationTests();
 registerSettingsLayoutTests();
+registerButtonLogoTests();
 
 test('system: inbox persistence, manual registry and scoped appearance revision',async({page,request,baseURL})=>{
   const {projectId,headers,origin}=await libraryFixture(page,baseURL!,'system');
