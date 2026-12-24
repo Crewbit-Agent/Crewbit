@@ -14,10 +14,10 @@
   $: en=locale==='en';
   $: labels=en?{failed:'Failed',paused:'Paused',lease_expired:'Lease expired'}:
     {failed:'Gagal',paused:'Dijeda',lease_expired:'Masa sewa habis'};
-  $: streamLabel=en?'Live · every 15 seconds':'Live · tiap 15 detik';
+  $: streamLabel=en?'Live · polls every 15s':'Live · interval 15 detik';
   $: recovery=en?'Recovery Center':'Pusat Pemulihan';
   $: heading=health?(en?'Agent Health':'Kesehatan Agent'):recovery;
-  $: search=health?(en?'Search adapters':'Cari adapter'):(en?'Search jobs':'Cari pekerjaan');
+  $: search=health?(en?'Search adapters':'Cari adapter'):(en?'Search incidents, agents or tasks':'Cari insiden, agent, atau tugas');
   $: q=query.trim().toLowerCase();
   $: rows=signals.filter(r=>(!status||status===r.status)&&[r.id,r.status,labels[r.status]].join(' ').toLowerCase().includes(q));
   $: agents=registry?.configured.filter(a=>[a.kind,a.transport,a.health].join(' ').includes(q))??[];
@@ -29,11 +29,13 @@
   $: agentChips=chipsByLocale[locale];
   $: hasAdapters=(registry?.configured.length??0)>0;
   $: cards=[
-    ['warning','shield-alert',en?'Job signals':'Sinyal pekerjaan',String(signals.length),en?'Failed, paused or lease expired jobs':'Gagal, dijeda, atau masa sewa habis'],
+    ['warning','shield-alert',en?'Active':'Aktif',String(signals.length),en?'Failed, paused or lease-expired signals':'Gagal, dijeda, atau masa sewa habis'],
     ['info','refresh-ccw',en?'Recovering':'Dalam pemulihan','—',en?'Recovery status unavailable':'Status pemulihan tidak tersedia dari server'],
-    ['success','circle-check-big',en?'Resolved':'Terselesaikan','—',en?'No resolution history available':'Riwayat penyelesaian tidak tersedia'],
-    ['mint','activity',en?'Recovery success rate':'Tingkat keberhasilan pemulihan','—',en?'30-day outcomes unavailable':'Hasil 30 hari tidak tersedia']
+    ['success','circle-check-big',en?'Resolved':'Terselesaikan','—',en?'No verified resolution history available':'Riwayat penyelesaian tidak tersedia'],
+    ['mint','activity',en?'Recovery success rate':'Tingkat keberhasilan pemulihan','—',en?'30-day outcomes unavailable':'Hasil 30 hari tidak ada']
   ] as const;
+  $: lifecycleMeta=en?'Reference only: recovery policy, watchdog timing and retry limits are unavailable':'Hanya referensi: kebijakan pemulihan, jeda watchdog, dan batas percobaan tidak tersedia';
+  $: providerDetail=en?'Provider health, circuit status and rate windows are unavailable. Quota and billing data are not exposed; job signals do not indicate provider availability.':'Kesehatan provider, status circuit, dan jendela rate limit tidak tersedia. Kuota dan tagihan hanya ditampilkan bila ada; selain itu ditandai belum tersedia.';
   $: lifecycle=en?'Reliability lifecycle':'Siklus keandalan';
   $: steps=en?['Agent execution','Heartbeat','Stall detection','Incident','Checkpoint recovery','Retry / fallback','Resume','Quality validation','Task completion']:
     ['Eksekusi agent','Heartbeat','Deteksi stall','Insiden','Pemulihan checkpoint','Percobaan ulang / fallback','Lanjutkan','Validasi kualitas','Tugas selesai'];
@@ -70,7 +72,7 @@
   <div class="toolbar k-toolbar od-cluster mon-toolbar">
     <label class="search"><Icon name="search" size={17}/><span class="sr">{search}</span><input type="search" id={health?'mh-q':'rc-q'} placeholder={search} bind:value={query} maxlength="100" autocomplete="off"/></label>
     {#if !health}
-      <label class="drop"><Icon name="list-filter" size={16}/><span class="sr">Status</span><select id="rc-status" bind:value={status}><option value="">{en?'All statuses':'Semua status'}</option>{#each states as s (s)}<option value={s}>{labels[s]}</option>{/each}</select><Icon name="chevron-down" size={14}/></label>
+      <label class="drop"><Icon name="list-filter" size={16}/><span class="sr">Status</span><select id="rc-status" bind:value={status}><option value="">{en?'All statuses':'Semua status'}</option>{#each states as s (s)}<option value={s}>{labels[s]}</option>{/each}<option disabled>{en?'Incident state: n/a':'Status insiden – n/a'}</option></select><Icon name="chevron-down" size={14}/></label>
       <label class="drop"><Icon name="signal-high" size={16}/><span class="sr">{columns[1]}</span><select id="rc-sev" disabled><option>{en?'All severities':'Semua tingkat'}</option></select><Icon name="chevron-down" size={14}/></label>
     {/if}
     <div class="mon-stream od-row g8"><div class="segments" role="group" aria-label={en?'Refresh':'Segarkan'}>
@@ -148,7 +150,7 @@
       <section class="mon-flow-card panel">
         <div class="od-row between g12 wrap">
           <div><h2>{lifecycle}</h2><small>{en?'Execution stalled → incident → bounded recovery':'Eksekusi tersendat → insiden → pemulihan terbatas'}</small></div>
-          <span class="meta">{en?'Reference only · recovery policy and progress unavailable':'Hanya referensi · kebijakan dan progres pemulihan tidak tersedia'}</span>
+          <span class="meta">{lifecycleMeta}</span>
         </div>
         <ol class="mon-flow" aria-label={lifecycle}>
           {#each steps as step,i (step)}
@@ -159,7 +161,7 @@
       <section class="mon-section panel mon-pad">
         <div class="od-row between g12 wrap"><div>
           <h2 id="rc-provider-title">{en?'Provider circuits & rate limits':'Circuit provider & rate limit'}</h2>
-          <small>{en?'Provider health, circuit status and quota data are unavailable. Job signals do not indicate provider availability.':'Kesehatan provider, status circuit, dan kuota tidak tersedia. Sinyal pekerjaan tidak menunjukkan ketersediaan provider.'}</small>
+          <small>{providerDetail}</small>
         </div></div>
         <div class="mon-table-wrap">
           <table class="mon-table rc-provider-table" aria-labelledby="rc-provider-title">
