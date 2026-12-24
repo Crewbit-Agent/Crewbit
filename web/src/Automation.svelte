@@ -92,7 +92,7 @@
         <div class="od-row between wrap g8">
           <div class="od-field g4">
             <h3 aria-level="2">{en?'Team composition':'Komposisi tim'}</h3>
-            <small>{en?'Only enabled profiles count toward each active project’s team. Draft profiles cannot be assigned or provide capacity.':'Hanya profil aktif yang dihitung dalam tim setiap proyek aktif. Profil draf belum dapat ditugaskan atau menyediakan kapasitas.'}</small>
+            <small>{en?'Enabled profiles assigned to each active project, grouped by role. Open a profile to adjust assignments or capacity.':'Profil aktif yang ditugaskan ke setiap proyek, dikelompokkan menurut peran. Buka profil untuk mengubah penugasan atau kapasitas.'}</small>
           </div>
           <span class="pill neutral"><Icon name="users" size={14}/>{loading||error?'—':0} {en?'enabled':'aktif'}</span>
         </div>

@@ -163,7 +163,7 @@
       <button type="button" class="project-link" on:click={() => document.querySelector<HTMLButtonElement>('.project-picker')?.click()}>
         <Icon name="boxes" size={16} />{project.name}<Icon name="chevron-down" size={13} />
       </button>
-      <span>—</span><span class="od-row g4"><Icon name="circle-check-big" size={15} />—/{ready ? tasks.length : '—'} {en ? 'verified' : 'terverifikasi'}</span>
+      <span>{en ? 'No active milestone' : 'Belum ada milestone aktif'}</span><span class="od-row g4"><Icon name="circle-check-big" size={15} />—/{ready ? tasks.length : '—'} {en ? 'verified' : 'terverifikasi'}</span>
     </div>
     {#if project.status === 'archived'}
       <div class="notice neutral od-row-top"><Icon name="archive" size={18} /><div class="od-fill">{en ? 'Archived project' : 'Proyek diarsipkan'}</div></div>

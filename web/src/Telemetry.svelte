@@ -37,7 +37,7 @@
   $: polling=live&&!expanded&&page===1;
   $: pages=Math.max(1,Math.ceil(filtered.length/per));
   $: current=Math.min(page,pages);
-  $: title=logs?(en?'Execution Logs':'Log Eksekusi'):(en?'Resource Monitor':'Monitor Resource');
+  $: title=logs?(en?'Execution logs':'Log eksekusi'):(en?'Resource Monitor':'Monitor Resource');
   $: timestampFormat=new Intl.DateTimeFormat(locale,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
   $: void refresh(project,true);
 
@@ -99,17 +99,17 @@
   </div>
   {#if failed}<p role="alert">{unavailable} <button class="btn secondary" on:click={()=>refresh(project)}>{en?'Retry':'Coba lagi'}</button></p>{/if}
   {#if logs}
-    <p class="mon-page-desc">{en?'Latest 200 project job changes. Polling pauses on older pages and expanded rows.':'200 perubahan terbaru. Pembaruan dijeda saat melihat detail atau halaman lama.'}</p>
+    <p class="mon-page-desc">{en?'Search and inspect structured execution events across agents, workflows and providers.':'Cari dan periksa peristiwa eksekusi terstruktur dari agent, workflow, dan provider.'}</p>
     <div id="lg-summary"><div class="lg-summary">
       <div class="lg-stat panel"><small>{en?'Visible events':'Peristiwa terlihat'}</small><b class="num">{filtered.length}</b></div>
       <div class="lg-stat panel"><small>{en?'Warnings':'Peringatan'}</small><b class="num tone warning">{filtered.filter(r=>severity(r)==='warn').length}</b></div>
-      <div class="lg-stat panel"><small>{en?'Errors':'Kesalahan'}</small><b class="num tone danger">{filtered.filter(r=>severity(r)==='error').length}</b></div>
-      <div class="lg-stat panel"><small>{en?'Refresh':'Pembaruan'}</small><b class="lg-stream-b"><span class="mon-dot" class:warning={!polling} class:success={polling}></span>{polling?'15 s':'Manual'}</b><small>{events[0]?new Date(events[0].occurred_at).toLocaleTimeString(locale):''}</small></div>
+      <div class="lg-stat panel"><small>{en?'Errors & critical':'Error & kritis'}</small><b class="num tone danger">{filtered.filter(r=>severity(r)==='error').length}</b></div>
+      <div class="lg-stat panel"><small>{en?'Stream state':'Status stream'}</small><b class="lg-stream-b"><span class="mon-dot" class:warning={!polling} class:success={polling}></span>{polling?(en?'Log stream live':'Stream log langsung'):(en?'Log stream paused':'Stream log dijeda')}</b><small>{events[0]?(en?'Latest event':'Peristiwa terbaru')+': '+new Date(events[0].occurred_at).toLocaleTimeString(locale):''}</small></div>
     </div></div>
     <section class="mon-block" aria-labelledby="lg-feed-title">
       <div class="mon-section-head"><h2 id="lg-feed-title">{en?'Event feed':'Daftar peristiwa'}</h2></div>
       <div class="mon-toolbar lg-toolbar"><div class="mon-filterbar">
-        <label class="search"><Icon name="search" size={17}/><span class="sr">{en?'Search':'Cari'}</span><input type="search" id="lg-q" placeholder={en?'Search':'Cari'} bind:value={query} on:input={()=>{page=1;expanded='';}}/></label>
+        <label class="search"><Icon name="search" size={17}/><span class="sr">{en?'Search':'Cari'}</span><input type="search" id="lg-q" placeholder={en?'Search message, task, correlation ID or field':'Cari pesan, tugas, correlation ID, atau field'} bind:value={query} on:input={()=>{page=1;expanded='';}}/></label>
         <label class="drop"><Icon name="list-filter" size={16}/><span class="sr">Level</span><select id="lg-level" bind:value={level} on:change={()=>{page=1;expanded='';}}><option value="">{en?'All levels':'Semua tingkat'}</option>{#each ['info','warn','error'] as l (l)}<option value={l}>{l}</option>{/each}</select><Icon name="chevron-down" size={14}/></label>
         <label class="drop"><Icon name="layers" size={16}/><span class="sr">{en?'All sources':'Semua sumber'}</span><select id="lg-source" disabled title={unavailable}><option>{en?'All sources':'Semua sumber'}</option></select><Icon name="chevron-down" size={14}/></label>
         <label class="drop"><Icon name="folder" size={16}/><span class="sr">{en?'Project':'Proyek'}</span><select id="lg-project" bind:value={project}><option value="" disabled>{en?'Select project':'Pilih proyek'}</option>{#each projects as p (p.id)}<option value={p.id}>{p.name}</option>{/each}</select><Icon name="chevron-down" size={14}/></label>
