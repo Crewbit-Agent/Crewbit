@@ -5,7 +5,7 @@ import { expect, test, type Page } from '@playwright/test';
 const secret = process.env.CREWBIT_E2E_OWNER!;
 const shots = process.env.CREWBIT_SHOTS_DIR;
 
-async function signIn(page: Page, origin: string) {
+export async function signIn(page: Page, origin: string) {
   const status = await page.request.get('/api/v1/auth/status');
   if (!(await status.json()).initialized) {
     expect((await page.request.post('/api/v1/auth/setup', { headers: { origin }, data: { password: secret } })).ok()).toBe(true);
@@ -19,13 +19,13 @@ async function signIn(page: Page, origin: string) {
   await expect(page.locator('#shell')).toBeVisible();
 }
 
-async function openRoute(page: Page, id: string, route: string) {
+export async function openRoute(page: Page, id: string, route: string) {
   await page.goto(`/#/p/${id}/kanban`);
   await expect(page.locator('#shell')).toBeVisible();
   await page.evaluate(r => { location.hash = '#/' + r; }, route);
 }
 
-async function project(page: Page, origin: string, slug: string) {
+export async function project(page: Page, origin: string, slug: string) {
   const login = await page.request.post('/api/v1/auth/login', { headers: { origin }, data: { password: secret } });
   const headers = { origin, 'X-CSRF-Token': (await login.json()).csrf_token };
   const r = await page.request.post('/api/v1/projects', { headers, data: { name: slug, slug } });
@@ -57,7 +57,7 @@ async function expectIconsIntact(page: Page) {
   expect(bad).toEqual([]);
 }
 
-async function snap(page: Page, name: string) {
+export async function snap(page: Page, name: string) {
   if (shots) await page.screenshot({ path: `${shots}/${name}.png`, fullPage: false });
 }
 
@@ -125,35 +125,5 @@ test('template Pinned toggle renders its star icon and works', async ({ page, ba
   await expect(pins).toHaveAttribute('aria-pressed', 'false');
   await pins.click();
   await expect(pins).toHaveAttribute('aria-pressed', 'true');
-});
-
-test('More navigation is hidden on every System route and restored elsewhere', async ({ page, baseURL }) => {
-  const origin = new URL(baseURL!).origin;
-  await signIn(page, origin);
-  const id = await project(page, origin, 'ui-nav');
-  await page.setViewportSize({ width: 900, height: 800 });
-  const more = page.locator('.primary-nav .more');
-  await openRoute(page, id, 'overview');
-  await expect(more).toBeVisible();
-  const systemRoutes = ['integrations', 'settings', 'health'];
-  for (const route of systemRoutes) {
-    await openRoute(page, id, route);
-    const active = await page.locator('.primary-nav [aria-current]').getAttribute('data-value');
-    if (active === 'system') {
-      await expect(more).toHaveCount(0);
-      await page.reload();
-      await expect(page.locator('#shell')).toBeVisible();
-      await expect(more).toHaveCount(0);
-    }
-  }
-  await openRoute(page, id, 'integrations');
-  await expect(page.locator('.primary-nav [aria-current]')).toHaveAttribute('data-value', 'system');
-  await expect(more).toHaveCount(0);
-  await snap(page, 'nav-system-900');
-  await page.goBack();
-  await expect(page.locator('.primary-nav [aria-current]')).not.toHaveAttribute('data-value', 'system');
-  await expect(more).toBeVisible();
-  await page.goForward();
-  await expect(more).toHaveCount(0);
 });
 }

@@ -1,0 +1,16 @@
+/* Owner-approved deviation from the OpenDesign shell (issue #140, approved 2026-12-24).
+ * The primary bar is fixed to Workspace | Development | Source Control | Knowledge | More
+ * (see navigation.ts); the source stylesheets' route-dependent promotion/hiding of
+ * categories no longer applies because those buttons are not rendered. These rules only keep
+ * the five fixed items visible while the source sheets remain byte-identical.
+ */
+@media(min-width:841px){
+ #shell .primary-nav .category{display:inline-flex;padding-inline:var(--s3)}
+}
+/* Five items must fit the header at every width the nav is shown; reuse the source sheet's own
+ * progressive padding steps (shell.css) that the #shell rule above would otherwise override;
+ * 8px at <=1120px is the value source.css already uses for its crowded states, and leaves
+ * headroom for font-metric differences between platforms. */
+@media(min-width:841px) and (max-width:1399px){#shell .primary-nav .category{padding-inline:13px}}
+@media(min-width:841px) and (max-width:1260px){#shell .primary-nav .category{padding-inline:12px}}
+@media(min-width:841px) and (max-width:1120px){#shell .primary-nav .category{padding-inline:8px}}

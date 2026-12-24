@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick } from 'svelte';
-  import { groups } from './navigation';
+  import { groups, primaryGroups, overflowGroups } from './navigation';
   import Icon from './Icon.svelte';
   import type { Project } from './lib/api/auth';
 
@@ -24,6 +24,7 @@
   let modal = '';
   let rail: HTMLElement;
   let hiddenGroups: string[] = [];
+  $: moreActive = overflowGroups.includes(group as typeof overflowGroups[number]);
   $: en = locale === 'en';
   let lang: 0 | 1;
   $: lang = en ? 0 : 1;
@@ -50,7 +51,7 @@
     if (menu === key && trigger === button) return closeMenu(true);
     trigger = button;
     query = '';
-    hiddenGroups = groups.filter(g => !document.querySelector<HTMLElement>('.primary-nav .'+g.key)?.offsetWidth).map(g => g.key);
+    hiddenGroups = primaryGroups.filter(g => !document.querySelector<HTMLElement>('.primary-nav [data-nav=primary][data-value='+g.key+']')?.offsetWidth).map(g => g.key);
     menu = key;
     await tick();
     const r = button.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
@@ -115,12 +116,10 @@
       </button>
     </div>
     <nav class="primary-nav" aria-label="Menu">
-      {#each groups as g (g.key)}
-        <button type="button" class={'category '+g.key} data-action="group" data-value={g.key} aria-current={group === g ? 'true' : undefined} on:click={() => go(g.home)}>{g.label[lang]}</button>
+      {#each primaryGroups as g (g.key)}
+        <button type="button" class="category" data-action="group" data-value={g.key} data-nav="primary" aria-current={group === g ? 'true' : undefined} on:click={() => go(g.home)}>{g.label[lang]}</button>
       {/each}
-      {#if group.key !== 'system'}
-        <button type="button" class="category more" data-action="menu" data-value="more" aria-expanded={menu === 'more'} on:click={e => openMenu('more',e.currentTarget)}>{en ? 'More' : 'Lainnya'}<Icon name="chevron-down" size={14} /></button>
-      {/if}
+      <button type="button" class="category more" data-action="menu" data-value="more" data-nav="more" aria-current={moreActive ? 'true' : undefined} aria-expanded={menu === 'more'} on:click={e => openMenu('more',e.currentTarget)}>{en ? 'More' : 'Lainnya'}<Icon name="chevron-down" size={14} /></button>
     </nav>
     <div class="od-row tools">
       <button type="button" class="cmd-btn" data-action="command" aria-label={commands+' · ⌘ K'} title={(en ? 'Search' : 'Cari')+' (Ctrl / ⌘ K)'} on:click={() => show('command')}><Icon name="search" size={20} /><kbd>⌘ K</kbd></button>
@@ -190,7 +189,7 @@
     <hr />
     {@render row(en ? 'Create project' : 'Buat proyek','plus',() => { closeMenu(); dialog.close(); startProject(); })}
   {:else if menu === 'more'}
-    {#each groups.filter(g => hiddenGroups.includes(g.key)) as g (g.key)}
+    {#each groups.filter(g => overflowGroups.includes(g) || hiddenGroups.includes(g.key)) as g (g.key)}
       {@render row(g.label[lang],g.icon,() => go(g.home),group === g)}
     {/each}
   {:else if menu === 'language'}

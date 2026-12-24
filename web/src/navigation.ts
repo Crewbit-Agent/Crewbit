@@ -42,3 +42,9 @@ export const groups = [
     {"route": "settings", "label": ["Settings", "Pengaturan"], "icon": "settings"},
   ] },
 ] as const;
+
+// Owner-approved fixed primary bar (2026-12-24, #140): only these groups are ever rendered in the
+// primary navbar; every other registered group is reachable exclusively through More.
+const primaryKeys: readonly string[] = ['workspace', 'development', 'source', 'knowledge'];
+export const primaryGroups = groups.filter(g => primaryKeys.includes(g.key));
+export const overflowGroups = groups.filter(g => !primaryKeys.includes(g.key));
