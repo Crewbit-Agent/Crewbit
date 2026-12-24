@@ -1,0 +1,18 @@
+/* Owner-approved additive stylesheet (#147): shared native form select chevron.
+ * Native selects drew the browser arrow ~7px from the border. Native selects inside form fields now
+ * use a decorative CSS chevron 16px from the inline end, vertically centred, with room for the value.
+ * Native semantics are untouched. Toolbar `.drop` selects (own icon) and the compact editor panel keep their styling.
+ * The glyph is a same-origin SVG (the CSP allows img-src 'self' only, so a data: URI cannot be used); its stroke is the
+ * --secondary (--disabled when the select is disabled/unavailable) token of each theme (system.css), Lucide chevron-down geometry, 2px stroke. */
+:root{--select-chevron:url("/assets/select-chevron-dark.svg");--select-chevron-off:url("/assets/select-chevron-dark-off.svg")}
+:root[data-theme=light]{--select-chevron:url("/assets/select-chevron-light.svg");--select-chevron-off:url("/assets/select-chevron-light-off.svg")}
+:is(.field,.od-field) select:not([multiple],[size]):not(.ed-right-body select){
+  appearance:none;
+  padding-inline-end:44px;
+  background-image:var(--select-chevron);
+  background-repeat:no-repeat;
+  background-position:right 16px center;
+  background-size:16px 16px;
+}
+:is(.field,.od-field) select:not([multiple],[size]):not(.ed-right-body select):dir(rtl){background-position:left 16px center}
+:is(.field,.od-field) select:is(:disabled,[aria-disabled=true]):not([multiple],[size]):not(.ed-right-body select){background-image:var(--select-chevron-off)}

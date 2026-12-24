@@ -1,0 +1,11 @@
+/* Owner-approved additive stylesheet (#147): System → Settings wide-layout fixes.
+ * Scoped to the existing >=768px rule that gives .sys-fields two columns; compact layouts are untouched.
+ * 1. workspace-system.css caps .sys-setting-card at 62rem, leaving dead space on wide screens.
+ * 2. .od-field is a grid whose auto rows stretch, so a field with helper text pushed its control down
+ *    relative to its neighbour. Fields now share label/control/helper rows through subgrid. */
+@media(min-width:768px){
+  .sys-setting-card{max-width:none}
+  .sys-fields{row-gap:0}
+  .sys-fields>.field{grid-row:span 3;grid-template-rows:subgrid;row-gap:var(--od-gap,2px);align-content:start;margin-block-start:var(--s4)}
+  .sys-fields>.field:nth-child(-n+2){margin-block-start:0}
+}

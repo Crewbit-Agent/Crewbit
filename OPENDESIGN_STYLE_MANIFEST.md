@@ -57,3 +57,11 @@ In the compact navigation layout (<=840px, where shell.css hides `.primary-nav`)
 ## Approved deviation: integration catalog entries (#145, owner-approved 2026-12-25)
 
 Catalog data only (`web/src/integrationCatalog.ts`); no stylesheet changes and all source CSS stays byte-identical. Claude Code is added to AI & Agent Runtime immediately after Codex (existing cards, one new `terminal` glyph in `Icon.svelte`), and the source's vendor-specific 9Router card is replaced in the same position by the protocol-based Anthropic-compatible API card. Resulting counts are derived at runtime: AI & Agent Runtime 6, LLM Providers 3, catalog 17. Card markup, classes, spacing and Inspect placement are unchanged.
+
+## Approved deviation: Settings layout, Appearance and select chevron (#147, owner-approved 2026-12-25)
+
+Two additive stylesheets, imported last; every source stylesheet stays byte-identical.
+
+- `web/src/settings-layout.css` (only inside `@media(min-width:768px)`, the existing two-column rule of `.sys-fields`): the root causes were (1) `.sys-setting-card{max-width:62rem}` in workspace-system.css, leaving empty space on wide screens, and (2) `.od-field` being a grid whose auto rows stretch, so a field with helper text pushed its control below its neighbour's. The card now fills the content width in all eight sections and fields in one row share label/control/helper rows through `subgrid`. Compact layouts are unchanged (asserted by geometry tests).
+- `web/src/form-controls.css`: native selects inside `.field`/`.od-field` use `appearance:none` and a decorative same-origin SVG chevron (`web/public/assets/select-chevron-{dark,light}[-off].svg`, Lucide chevron-down, stroke = `--secondary` / `--disabled`) at 16px from the inline end, vertically centred, with 44px end padding so values never reach it. A `data:` URI cannot be used because the CSP is `img-src 'self'`. Toolbar `.drop` selects (own icon), the editor panel and navigation/avatar/More menus are unchanged.
+- Settings → General no longer has theme controls; theme is set only in Appearance. The live `theme`/`locale` props are the single source of truth, drafts are the user's pending pick and are discarded when the live value changes, and each tab saves only its own preference. The residual "Local workspace" pill in the Settings header is removed.
