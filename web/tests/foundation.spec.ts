@@ -4,6 +4,7 @@ import AxeBuilder from '@axe-core/playwright';
 import {registerUiRegressionTests} from './ui-regressions';
 import {registerFixedNavTests} from './fixed-nav';
 import {registerGlobalHeaderTests} from './global-header';
+import {registerBreadcrumbTests} from './breadcrumb';
 
 const matrix = process.env.CREWBIT_COMPARE_MATRIX === '1';
 const shell = process.env.CREWBIT_COMPARE_SHELL === '1';
@@ -780,6 +781,7 @@ with db:
   for(const suffix of ['/ci/runs','/releases']){
     expect(await (await page.request.get(deliveryBase+suffix)).json()).toEqual([]);
   }
+  await page.setViewportSize({width:390,height:844}); // breadcrumbs only render in the compact layout (#140)
   await page.locator('.sys-breadcrumb [data-value=projects]').click();
   await expect(page).toHaveURL(/#\/projects$/);
 });
@@ -1292,6 +1294,7 @@ with db:
 registerUiRegressionTests();
 registerFixedNavTests();
 registerGlobalHeaderTests();
+registerBreadcrumbTests();
 
 test('system: inbox persistence, manual registry and scoped appearance revision',async({page,request,baseURL})=>{
   const {projectId,headers,origin}=await libraryFixture(page,baseURL!,'system');

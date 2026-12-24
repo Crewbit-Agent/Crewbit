@@ -17,3 +17,8 @@
 /* With the hamburger gone the palette is the compact route navigator: let the sheet body scroll
  * the whole list instead of an inner 50dvh box. */
 @media(max-width:767px){#dialog .cmd-results{max-height:none;min-height:0;overflow:visible}}
+/* Breadcrumbs duplicate the primary + secondary navigation, so they only show in the compact
+ * navigation layout. 840px is the shell.css step at which .primary-nav is removed; reusing it keeps
+ * a single responsive source of truth. Applies to the shared .sys-breadcrumb component markup and
+ * the System pages' eyebrow trail. */
+@media(min-width:841px){.sys-breadcrumb,.sys-eyebrow{display:none}}
