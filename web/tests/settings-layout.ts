@@ -248,7 +248,7 @@ with db:
     const baseline = {
       767: { appearance: [16, 296, 735, 763, [94, 201, 283, 364, 446]], execution: [16, 296, 735, 1207, [94, 176, 257, 339, 420, 527]] },
       390: { appearance: [16, 317, 358, 815, [115, 222, 304, 385, 467]], execution: [16, 317, 358, 1247, [115, 197, 278, 360, 441, 567]] },
-      320: { appearance: [16, 317, 288, 815, [115, 222, 304, 385, 467]], execution: [16, 317, 288, 1278, [115, 197, 278, 360, 441, 567]] },
+      320: { appearance: [16, 317, 288, 815, [115, 222, 304, 385, 467]], execution: [16, 317, 288, 1247, [115, 197, 278, 360, 441, 567]] }, // 1278 before #149: the text-only Save no longer reserves a blank icon box, so Discard + Save fit one row at 320px
     } as const;
     for (const [w, tabs] of Object.entries(baseline)) {
       await open(page, Number(w), 844);

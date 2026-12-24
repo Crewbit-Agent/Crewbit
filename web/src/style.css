@@ -1,7 +1,7 @@
 /* Immutable OpenDesign stylesheet entrypoint.
  * Files below are byte-for-byte copies of the authoritative source.
  * Keep import order aligned with the original export; do not add overrides.
- * Sole exceptions: fixed-nav.css, global-header.css and bottom-nav.css (#140), form-controls.css and settings-layout.css (#147), owner-approved deviations.
+ * Sole exceptions: fixed-nav.css, global-header.css and bottom-nav.css (#140), form-controls.css and settings-layout.css (#147), buttons.css and brand-logos.css (#149), owner-approved deviations.
  */
 @import './opendesign/layout.css';
 @import './opendesign/system.css';
@@ -26,3 +26,5 @@
 @import './bottom-nav.css';
 @import './form-controls.css';
 @import './settings-layout.css';
+@import './buttons.css';
+@import './brand-logos.css';
