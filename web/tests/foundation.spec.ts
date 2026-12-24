@@ -605,6 +605,9 @@ test('SCM: repository, pull requests, task links and delivery isolation',async({
   }
   const scm='/api/v1/projects/'+projectId+'/scm';
   await expect(page.locator('.git-work .empty')).toBeVisible();
+  await expect(page.locator('.git-work .empty h3')).toHaveText(/Connect the project repository before linking issues or branches\.|Siapkan repositori proyek sebelum menautkan issue atau branch\./);
+  await expect(page.locator('.page-heading .btn')).toHaveText(/Connect project repository|Siapkan repositori proyek/);
+  await expect(page.locator('.studio-alert .notice')).toContainText(/GitHub status is unverified until a repository is connected\.|Hubungkan repositori proyek sebelum menautkan issue atau branch\./);
   await checkBreadcrumb();
   expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
   if (matrix || process.env.CREWBIT_COMPARE_SCM === '1'){
@@ -612,6 +615,10 @@ test('SCM: repository, pull requests, task links and delivery isolation',async({
     await (await import('./compare-shell')).compareShell(page,true,'repository');
     await page.evaluate(id=>{location.hash='#/p/'+id+'/pull-requests';},projectId);
     await expect(page.locator('#git-list .empty')).toBeVisible();
+    await expect(page.locator('#git-list .empty p')).toHaveText(/Start a task, then submit the agent’s changes for review\.|Mulai tugas, lalu ajukan perubahan agent untuk ditinjau\./);
+    await expect(page.locator('#git-list .empty .btn')).toHaveText(/Open Kanban|Buka Kanban/);
+    await expect(page.locator('#git-filter-state option')).toHaveCount(10);
+    await expect(page.locator('#git-filter-state option[value=requested]')).toHaveText(/Awaiting approval|Menunggu persetujuan/);
     await checkBreadcrumb();
     await (await import('./compare-shell')).compareShell(page,true,'pull-requests');
   }
@@ -698,6 +705,15 @@ with db:
   for(const route of ['ci','releases']){
     await page.evaluate(({id,route})=>{location.hash='#/p/'+id+'/'+route;},{id:projectId,route});
     await expect(page.locator('#git-list .empty')).toBeVisible();
+    if(route==='ci'){
+      await expect(page.locator('.git-strip')).toHaveText(/GitHub Actions · (Not verified · repository unknown|Belum diverifikasi · hanya data lokal)/);
+      await expect(page.locator('#git-list .empty p')).toHaveText(/Open a pull request to queue checks for its latest commit\.|Buka pull request untuk menjadwalkan pemeriksaan commit terbaru\./);
+    }else{
+      await expect(page.locator('.git-release-summary small').first()).toHaveText(/Production version|Versi produksi/);
+      await expect(page.locator('.git-release-summary h2').first()).toHaveText(/None|Tidak ada/);
+      await expect(page.locator('.git-release-summary .pill')).toHaveText(/Local only|Lokal saja/);
+      await expect(page.locator('.notice.neutral')).toContainText(/Merge a pull request into development before creating a release\.|Gabungkan pull request ke development sebelum membuat rilis\./);
+    }
     await checkBreadcrumb();
     if (matrix || process.env.CREWBIT_COMPARE_DELIVERY === '1'){
       test.setTimeout(300000);
