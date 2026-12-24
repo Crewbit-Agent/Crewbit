@@ -28,7 +28,7 @@ async function expectNoHeaderOverlap(page: Page) {
     const nav = document.querySelector('.primary-nav')!.getBoundingClientRect();
     const brand = document.querySelector('.brand-group')!.getBoundingClientRect();
     const tools = document.querySelector('.tools')!.getBoundingClientRect();
-    return document.documentElement.scrollWidth <= innerWidth && nav.left >= brand.right - 1 && nav.right <= tools.left + 1;
+    return document.documentElement.scrollWidth <= innerWidth && nav.left >= brand.right - 1 && nav.right <= tools.left - 4; // headroom for platform font metrics
   });
   expect(ok).toBe(true);
 }

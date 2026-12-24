@@ -8,8 +8,9 @@
  #shell .primary-nav .category{display:inline-flex;padding-inline:var(--s3)}
 }
 /* Five items must fit the header at every width the nav is shown; reuse the source sheet's own
- * progressive padding steps (shell.css) that the #shell rule above would otherwise override. */
+ * progressive padding steps (shell.css) that the #shell rule above would otherwise override;
+ * 8px at <=1120px is the value source.css already uses for its crowded states, and leaves
+ * headroom for font-metric differences between platforms. */
 @media(min-width:841px) and (max-width:1399px){#shell .primary-nav .category{padding-inline:13px}}
 @media(min-width:841px) and (max-width:1260px){#shell .primary-nav .category{padding-inline:12px}}
-@media(min-width:841px) and (max-width:1120px){#shell .primary-nav .category{padding-inline:10px}}
-@media(min-width:841px) and (max-width:980px){#shell .primary-nav .category{padding-inline:11px}}
+@media(min-width:841px) and (max-width:1120px){#shell .primary-nav .category{padding-inline:8px}}
