@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { groups, primaryGroups, overflowGroups } from './navigation';
   import Icon from './Icon.svelte';
   import type { Project } from './lib/api/auth';
@@ -23,6 +23,12 @@
   let trigger: HTMLElement | undefined;
   let modal = '';
   let rail: HTMLElement;
+  let quick: HTMLElement;
+  // Single source of truth: the shell stylesheet decides when the standalone Theme/Language
+  // controls are shown; the avatar menu mirrors that by measuring them instead of re-declaring a breakpoint.
+  let quickHidden = false;
+  function measureQuick() { quickHidden = !!quick && !quick.offsetWidth; }
+  onMount(measureQuick);
   let hiddenGroups: string[] = [];
   $: moreActive = overflowGroups.includes(group as typeof overflowGroups[number]);
   $: en = locale === 'en';
@@ -51,6 +57,7 @@
     if (menu === key && trigger === button) return closeMenu(true);
     trigger = button;
     query = '';
+    measureQuick();
     hiddenGroups = primaryGroups.filter(g => !document.querySelector<HTMLElement>('.primary-nav [data-nav=primary][data-value='+g.key+']')?.offsetWidth).map(g => g.key);
     menu = key;
     await tick();
@@ -96,7 +103,7 @@
   }
 </script>
 
-<svelte:window on:keydown={keyboard} on:resize={() => closeMenu()} on:scroll={() => closeMenu()}
+<svelte:window on:keydown={keyboard} on:resize={() => { closeMenu(); measureQuick(); }} on:scroll={() => closeMenu()}
   on:pointerdown={e => { if (menu && e.target instanceof Node && !pop.contains(e.target) && !trigger?.contains(e.target)) closeMenu(); }} />
 <svelte:head><title>{group.items.find(i => i.route === route)?.label[lang]} · {projectName} · Crewbit</title></svelte:head>
 <header id="shell">
@@ -122,15 +129,14 @@
       <button type="button" class="category more" data-action="menu" data-value="more" data-nav="more" aria-current={moreActive ? 'true' : undefined} aria-expanded={menu === 'more'} on:click={e => openMenu('more',e.currentTarget)}>{en ? 'More' : 'Lainnya'}<Icon name="chevron-down" size={14} /></button>
     </nav>
     <div class="od-row tools">
-      <button type="button" class="cmd-btn" data-action="command" aria-label={commands+' · ⌘ K'} title={(en ? 'Search' : 'Cari')+' (Ctrl / ⌘ K)'} on:click={() => show('command')}><Icon name="search" size={20} /><kbd>⌘ K</kbd></button>
+      <button type="button" class="cmd-btn" data-action="command" aria-label={commands} aria-keyshortcuts="Control+K Meta+K" title={(en ? 'Search' : 'Cari')+' (Ctrl / ⌘ K)'} on:click={() => show('command')}><Icon name="search" size={20} /></button>
       <button type="button" class="ib bell" aria-label={en ? 'Notifications' : 'Notifikasi'} title={en ? 'Notifications' : 'Notifikasi'} data-action="menu" data-value="bell" aria-expanded={menu === 'bell'} on:click={e => openMenu('bell',e.currentTarget)}><Icon name="bell" size={20} /></button>
       <i class="divider"></i>
-      <div class="od-row quick">
+      <div class="od-row quick" bind:this={quick}>
         <button type="button" class="ib" data-action="theme" title={themeLabel} aria-label={themeLabel} on:click={toggleTheme}><Icon name={theme === 'dark' ? 'sun' : 'moon'} size={19} /></button>
         <button type="button" data-action="menu" data-value="language" class="lang-direct" aria-label={en ? 'EN · Language' : 'ID · Bahasa'} title={en ? 'Language' : 'Bahasa'} aria-expanded={menu === 'language'} on:click={e => openMenu('language',e.currentTarget)}><Icon name="globe" />{locale.toUpperCase()}<Icon name="chevron-down" size={13} /></button>
       </div>
       <button type="button" class="user" data-action="menu" data-value="prefs" aria-label={preferences} title={preferences} aria-expanded={menu === 'prefs'} on:click={e => openMenu('prefs',e.currentTarget)}><span>{en ? 'O' : 'P'}</span></button>
-      <button type="button" class="ib hamburger" data-action="mobileNav" aria-label="Menu" title="Menu" on:click={() => show('nav')}><Icon name="menu" size={22} /></button>
     </div>
   </div>
   <div class="frame under-line od-row between">
@@ -139,7 +145,6 @@
         <button type="button" data-action="route" data-value={item.route} aria-current={route === item.route ? 'page' : undefined} on:click={() => go(item.route)}><Icon name={item.icon} /><span>{item.label[lang]}</span></button>
       {/each}
     </nav>
-    <button type="button" class="demo-label" data-action="menu" data-value="prefs" on:click={e => openMenu('prefs',e.currentTarget)}><Icon name="boxes" size={15} />{en ? 'Local workspace' : 'Ruang kerja lokal'}</button>
   </div>
 </header>
 
@@ -148,22 +153,24 @@
 {/snippet}
 {#snippet prefs()}
     <div class="pref-stack od-stack g12">
-      <div class="od-field g8">
-        <h3>{en ? 'Theme' : 'Tema'}</h3>
-        <div class="segments" role="group" aria-label={en ? 'Theme' : 'Tema'}>
-          {#each ['dark','light'] as mode (mode)}
-            <button type="button" aria-pressed={theme === mode} on:click={() => theme !== mode && toggleTheme()}><Icon name={mode === 'dark' ? 'moon' : 'sun'} /><span>{mode === 'dark' ? (en ? 'Dark' : 'Gelap') : (en ? 'Light' : 'Terang')}</span></button>
-          {/each}
+      {#if quickHidden}
+        <div class="od-field g8">
+          <h3>{en ? 'Theme' : 'Tema'}</h3>
+          <div class="segments" role="group" aria-label={en ? 'Theme' : 'Tema'}>
+            {#each ['dark','light'] as mode (mode)}
+              <button type="button" aria-pressed={theme === mode} on:click={() => theme !== mode && toggleTheme()}><Icon name={mode === 'dark' ? 'moon' : 'sun'} /><span>{mode === 'dark' ? (en ? 'Dark' : 'Gelap') : (en ? 'Light' : 'Terang')}</span></button>
+            {/each}
+          </div>
         </div>
-      </div>
-      <div class="od-field g8">
-        <h3>{en ? 'Language' : 'Bahasa'}</h3>
-        <div class="segments" role="group" aria-label={en ? 'Language' : 'Bahasa'}>
-          <button type="button" aria-pressed={en} on:click={() => !en && toggleLocale()}><span>English</span></button>
-          <button type="button" aria-pressed={!en} on:click={() => en && toggleLocale()}><span>Bahasa Indonesia</span></button>
+        <div class="od-field g8">
+          <h3>{en ? 'Language' : 'Bahasa'}</h3>
+          <div class="segments" role="group" aria-label={en ? 'Language' : 'Bahasa'}>
+            <button type="button" aria-pressed={en} on:click={() => !en && toggleLocale()}><span>English</span></button>
+            <button type="button" aria-pressed={!en} on:click={() => en && toggleLocale()}><span>Bahasa Indonesia</span></button>
+          </div>
         </div>
-      </div>
-      <hr />
+        <hr />
+      {/if}
       {@render row(en ? 'Settings' : 'Pengaturan','settings',() => go('settings'))}
       <hr />
       {@render row(en ? 'Logout' : 'Keluar','log-out',() => { closeMenu(); dialog.close(); void signOut(); })}
@@ -203,7 +210,7 @@
 </div>
 <dialog id="dialog" aria-labelledby="dialog-title" bind:this={dialog} on:close={() => { if (!dialog.open) modal = ''; }}>
   <div class="dialog-head">
-    <h2 id="dialog-title">{modal === 'command' ? commands : modal === 'prefs' ? preferences : 'Menu'}</h2>
+    <h2 id="dialog-title">{commands}</h2>
     <button type="button" class="ib" aria-label={en ? 'Close' : 'Tutup'} on:click={() => dialog.close()}><Icon name="x" size={19} /></button>
   </div>
   <div class="dialog-body">
@@ -211,26 +218,16 @@
       {@render search('cmd-input',en ? 'Search' : 'Cari')}
       <div class="cmd-results" id="cmd-results">
         {#each groups as g (g.key)}
-          {#each g.items.filter(i => i.label[lang].toLowerCase().includes(query.toLowerCase())) as item (item.route)}
-            {@render row(item.label[lang],item.icon,() => go(item.route))}
-          {/each}
+          {@const found = g.items.filter(i => i.label[lang].toLowerCase().includes(query.toLowerCase()))}
+          {#if found.length}
+            <div class="menu-label">{g.label[lang]}</div>
+            {#each found as item (item.route)}
+              {@render row(item.label[lang],item.icon,() => go(item.route),route === item.route)}
+            {/each}
+          {/if}
         {/each}
         {#each projects.filter(p => p.name.toLowerCase().includes(query.toLowerCase())).slice(0,10) as p (p.id)}
           {@render row(p.name,'folder',() => choose(p))}
-        {/each}
-      </div>
-    {:else if modal === 'prefs'}
-      {@render prefs()}
-    {:else if modal === 'nav'}
-      <div class="od-stack g8">
-        {@render row(en ? 'Search' : 'Cari','search',() => show('command'))}
-        {@render row(preferences,'sliders-horizontal',() => show('prefs'))}
-        <hr />
-        {#each groups as g (g.key)}
-          <div class="menu-label">{g.label[lang]}</div>
-          {#each g.items as item (item.route)}
-            {@render row(item.label[lang],item.icon,() => go(item.route),route === item.route)}
-          {/each}
         {/each}
       </div>
     {/if}

@@ -153,16 +153,18 @@ export function registerFixedNavTests() {
     await expect(page.locator('.primary-nav [aria-current]')).toHaveAttribute('data-value', 'more');
   });
 
-  test('narrow screens keep every section reachable from the menu dialog', async ({ page, baseURL }) => {
+  test('narrow screens keep every section reachable through the search palette', async ({ page, baseURL }) => {
     const origin = new URL(baseURL!).origin;
     await signIn(page, origin);
     const id = await project(page, origin, 'nav-narrow');
     await page.setViewportSize({ width: 390, height: 844 });
     await openRoute(page, id, 'integrations');
     await expect(page.locator('.primary-nav')).toBeHidden();
-    await page.locator('.hamburger').click();
-    const labels = await page.locator('dialog[open] .menu-label').allInnerTexts();
+    await page.locator('#shell .cmd-btn').click(); // the hamburger was removed (#140); the palette lists every route
+    const labels = await page.locator('dialog[open] .cmd-results .menu-label').allInnerTexts();
     expect(labels).toEqual(['Workspace', 'Development', 'Source Control', 'Knowledge', 'Automation', 'Monitoring', 'System']);
-    await snap(page, 'nav-menu-dialog-390');
+    expect(await page.locator('dialog[open] .cmd-results .menu-item').count()).toBeGreaterThanOrEqual(27); // 27 routes (+ projects)
+    await expect(page.locator('dialog[open] .cmd-results .menu-item.chosen')).toHaveText(/Integrations/);
+    await snap(page, 'nav-palette-390');
   });
 }

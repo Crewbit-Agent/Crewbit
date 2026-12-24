@@ -4,7 +4,7 @@ The authoritative source is `docs/design-reference/Crewbit-Design-Source/`. Prod
 
 | Area | Prototype source | Svelte production | API/status | Visual/functional QA |
 |---|---|---|---|---|
-| Shell/navigation | `index.html`, `shell.css`, `system.css`, `components.css`, `shell.js` | `web/src/App.svelte`, `web/src/Shell.svelte`, `web/src/navigation.ts`, `web/src/style.css`, `web/src/fixed-nav.css` (owner-approved fixed primary nav, #140) | auth/project APIs; controls local | Issue #75 matrix: 756/756 comparisons with zero tracked geometry differences; intentional honest local-first pixel differences remain; full pixel/UAT pending |
+| Shell/navigation | `index.html`, `shell.css`, `system.css`, `components.css`, `shell.js` | `web/src/App.svelte`, `web/src/Shell.svelte`, `web/src/navigation.ts`, `web/src/style.css`, `web/src/fixed-nav.css`, `web/src/global-header.css` (owner-approved fixed primary nav and header refinement, #140) | auth/project APIs; controls local | Issue #75 matrix: 756/756 comparisons with zero tracked geometry differences; intentional honest local-first pixel differences remain; full pixel/UAT pending |
 | Overview | `overview.js`, `overview.css` | `App.svelte` Overview route | projects API; metrics unavailable shown honestly | verified data panels; 28/28 matrix cases zero geometry differences (Issue #75) |
 | Projects | `projects.js`, `work.css` | `App.svelte` Projects route | `listProjects/createProject` real | API verified; 28/28 matrix cases zero geometry differences (Issue #75) |
 | PRD/Wiki | `documents.js`, `studio.css`, `knowledge.css` | native data panel | existing APIs integrated | PRD 28/28 and Wiki 28/28 matrix cases zero geometry differences (Issue #75) |
