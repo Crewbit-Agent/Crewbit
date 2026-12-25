@@ -1,0 +1,14 @@
+/* Banner / alert alignment (#153) — owner-approved additive stylesheet; opendesign/*.css stays untouched.
+ * Root cause: .notice is a top-aligned row (od-row-top) whose icon only had a fixed margin-top:2px, and an inline
+ * .btn.text-link (padding 8px 17px, min-height 28px, baseline-aligned inline-flex) made the first line ~30px tall,
+ * so the text sat low while the icon stayed at the top (4-5px off) and padding looked unbalanced.
+ * Fix: the inline action never grows the line (height = one line, centred inside), and the leading icon is centred
+ * on the first line box from the shared tokens (line-height and icon size). Single-line banners are therefore
+ * centred; multiline banners keep the icon on the first line. No offsets, no JS, no extra DOM.
+ */
+/* The notice's own first-line height, resolved here so icons and links (which set their own line-height) can use it. */
+@property --notice-lh{syntax:'<length>';inherits:true;initial-value:0px}
+.notice{--notice-lh:1lh}
+.notice>.od-icon{margin-top:calc((var(--notice-lh) - var(--od-icon-size,17px)) / 2)}
+.notice .text-link{display:inline-flex;align-items:center;vertical-align:top;height:var(--notice-lh);min-height:0;padding-block:0}
+.notice>.text-link{align-self:flex-start}

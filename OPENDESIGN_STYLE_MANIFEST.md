@@ -79,3 +79,9 @@ One additive stylesheet, imported last; every source stylesheet stays byte-ident
 
 - `web/src/DialogClose.svelte`: the single shared X button (existing `.ib` ghost style, localized label and tooltip). It calls `dialog.requestClose()`, i.e. the same `cancel` path as Escape, so busy/unsaved-change guards are never bypassed. Used by all 15 native `<dialog>` modals except non-header exceptions listed in the PR.
 - `web/src/modal.css`: `dialog::backdrop` gets the single native blur layer (4px, 2px at <=720px) plus a lighter dim (`--scrim-modal`, ~32% dark / ~28% light). Only opacity fades in; the blur radius is never animated. Performance mode (`[data-fast=true]`, `[data-effects=off]`) falls back to the original `--scrim` dim with no blur, `prefers-reduced-motion` removes the fade, and browsers without `backdrop-filter` get the original scrim. `dialog>form` is made a flex column so only `.dialog-body` scrolls and the header stays visible.
+
+## Approved deviation: banner and alert alignment (#153, owner-approved 2026-12-25)
+
+One additive stylesheet, imported last; every source stylesheet stays byte-identical.
+
+- `web/src/banners.css`: `.notice` is a top-aligned row whose icon only had a fixed `margin-top:2px`, and an inline `.btn.text-link` (padding 8px 17px, min-height 28px) made the first line about 30px tall, so text sat low while the icon stayed at the top (4-5px off, unbalanced padding). The inline action now occupies exactly one line box (centred inside) and the leading icon is centred on the first line from the notice's own line-height (`@property --notice-lh`) and icon-size tokens. Single-line banners share one centreline; multiline banners keep the icon on the first line and the action wraps with its icon. No offsets, JS or extra DOM. Inline notice links are exempt from the 24px target-size minimum (WCAG 2.5.8, inline in a sentence).
