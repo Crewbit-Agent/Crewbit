@@ -66,12 +66,15 @@ impl IntegrationRouteState {
 }
 
 #[derive(Serialize)]
+#[allow(clippy::struct_excessive_bools)]
 struct KindView {
     kind: &'static str,
     supported: bool,
     unsupported_reason: Option<&'static str>,
     multiple: bool,
     secret: bool,
+    /// Owner-authorised smoke task available (`POST /{id}/verify-execution`).
+    execution_check: bool,
 }
 #[derive(Serialize)]
 pub struct IntegrationView {
@@ -209,6 +212,10 @@ pub fn routes(state: IntegrationRouteState) -> Router {
         .route("/api/v1/integrations/{id}/reconnect", post(reconnect))
         .route("/api/v1/integrations/{id}/disable", post(disable))
         .route(
+            "/api/v1/integrations/{id}/verify-execution",
+            post(verify_execution),
+        )
+        .route(
             "/api/v1/integrations/{id}/rotate-secret",
             post(rotate_secret),
         )
@@ -293,6 +300,7 @@ async fn list(
             },
             multiple: d.multiple,
             secret: d.secret,
+            execution_check: catalog::can_verify_execution(d),
         })
         .collect();
     Json(List { kinds, items }).into_response()
@@ -344,6 +352,19 @@ async fn create(
     if input.secret.is_some() && !def.secret {
         return rejected("secret", "SECRET_NOT_SUPPORTED", &rid.0);
     }
+    // Credentials are trimmed; empty or whitespace-only values never count as a credential.
+    let secret_value = input
+        .secret
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    if input.secret.is_some() && secret_value.is_none() {
+        return rejected("secret", "REQUIRED", &rid.0);
+    }
+    if secret_value.is_none() && catalog::requires_secret(def, &config) {
+        return rejected("secret", "REQUIRED", &rid.0);
+    }
     let Ok(mut c) = state.auth.pool().acquire().await else {
         return fail(ErrorCode::InternalError, &rid.0);
     };
@@ -356,14 +377,13 @@ async fn create(
     } else {
         def.kind.to_owned()
     };
-    let secret_id = input
-        .secret
+    let secret_id = secret_value
         .as_ref()
         .map(|_| format!("sec_{}", uuid::Uuid::new_v4().simple()));
     let Ok(mut tx) = sqlx::Connection::begin(&mut *c).await else {
         return fail(ErrorCode::InternalError, &rid.0);
     };
-    if let (Some(secret), Some(sid)) = (&input.secret, &secret_id) {
+    if let (Some(secret), Some(sid)) = (&secret_value, &secret_id) {
         let vault = VaultRepository;
         let Ok(key) = vault.key(&mut tx, &state.options.key_file).await else {
             return vault_unavailable(&rid.0);
@@ -506,6 +526,13 @@ async fn rotate_secret(
     if !find(&row.kind).is_some_and(|d| d.secret) {
         return rejected("secret", "SECRET_NOT_SUPPORTED", &rid.0);
     }
+    let input = SecretInput {
+        secret: input.secret.trim().to_owned(),
+        ..input
+    };
+    if input.secret.is_empty() {
+        return rejected("secret", "REQUIRED", &rid.0);
+    }
     let vault = VaultRepository;
     let Ok(key) = vault.key(&mut tx, &state.options.key_file).await else {
         return vault_unavailable(&rid.0);
@@ -601,6 +628,8 @@ enum Action {
     Test,
     Connect,
     Reconnect,
+    /// Owner-authorised smoke task (not a probe).
+    Verify,
 }
 impl Action {
     const fn name(self) -> &'static str {
@@ -608,10 +637,12 @@ impl Action {
             Self::Test => "test",
             Self::Connect => "connect",
             Self::Reconnect => "reconnect",
+            Self::Verify => "verify_execution",
         }
     }
 }
 /// Enable / restart as the action requires, then probe once. A disabled instance is never probed.
+#[allow(clippy::too_many_lines)]
 async fn run(state: &IntegrationRouteState, rid: &str, id: &str, action: Action) -> Response {
     let Ok(mut c) = state.auth.pool().acquire().await else {
         return fail(ErrorCode::InternalError, rid);
@@ -638,9 +669,21 @@ async fn run(state: &IntegrationRouteState, rid: &str, id: &str, action: Action)
             );
         }
     }
+    let config_now: Value = serde_json::from_str(&row.config_json).unwrap_or(Value::Null);
+    if catalog::requires_secret(def, &config_now) && row.secret_ref.is_none() {
+        // Required credential missing: never connect, never contact the endpoint.
+        return rejected("secret", "REQUIRED", rid);
+    }
+    if action == Action::Verify
+        && (row.enabled == 0
+            || !catalog::can_verify_execution(def)
+            || !["connected", "detected"].contains(&row.status.as_str()))
+    {
+        return rejected("kind", "EXECUTION_CHECK_UNAVAILABLE", rid);
+    }
     row = match (action, row.enabled) {
-        (Action::Test, 0) => return fail(ErrorCode::Conflict, rid), // disabled: refuse without touching the runtime
-        (Action::Test, _) => row,
+        (Action::Test | Action::Verify, 0) => return fail(ErrorCode::Conflict, rid), // disabled: refuse without touching the runtime
+        (Action::Test | Action::Verify, _) => row,
         (_, 0) => match repo.set_enabled(&mut c, id, true, now).await {
             Ok(r) => r,
             Err(e) => return map_error(&e, rid),
@@ -673,8 +716,24 @@ async fn run(state: &IntegrationRouteState, rid: &str, id: &str, action: Action)
     let Ok(permit) = state.gate.acquire().await else {
         return fail(ErrorCode::InternalError, rid);
     };
-    let outcome = probe::run(input).await;
-    drop(permit);
+    let previous: Value = serde_json::from_str(&row.details_json).unwrap_or(Value::Null);
+    let outcome = if action == Action::Verify {
+        let result = probe::verify_execution(input).await;
+        drop(permit);
+        smoke_outcome(&row, &previous, result)
+    } else {
+        let mut o = probe::run(input).await;
+        drop(permit);
+        // A smoke result stays valid until the configuration changes; it is only trusted while the runtime still verifies.
+        if let Some(prev) = previous.get("execution").filter(|e| e["verified"] == true)
+            && matches!(o.status, "connected" | "detected")
+        {
+            o.details["execution"] = prev.clone();
+            o.details["execution_ready"] = json!(true);
+            o.caps.push("execution_verified");
+        }
+        o
+    };
     let caps = serde_json::to_string(&outcome.caps).unwrap_or_else(|_| "[]".into());
     let details = outcome.details.to_string();
     match repo
@@ -697,6 +756,50 @@ async fn run(state: &IntegrationRouteState, rid: &str, id: &str, action: Action)
             respond(&mut c, &row, StatusCode::OK).await
         }
         Err(e) => map_error(&e, rid), // disabled or reconfigured while probing: the result is discarded
+    }
+}
+/// Capability names a smoke-capable runtime (local CLI or Hermes) can carry; anything else is dropped.
+fn intern_cap(c: &str) -> Option<&'static str> {
+    [
+        "cli_detected",
+        "authenticated",
+        "hermes_api_server",
+        "model_discovery",
+        "capabilities_endpoint",
+        "execution_verified",
+    ]
+    .into_iter()
+    .find(|k| *k == c)
+}
+/// Fold a smoke-task result into the instance: status and tiers stay as probed, `execution_ready` follows the result.
+fn smoke_outcome(
+    row: &IntegrationRow,
+    previous: &Value,
+    result: Result<(), &'static str>,
+) -> probe::Outcome {
+    let mut details = if previous.is_object() {
+        previous.clone()
+    } else {
+        json!({})
+    };
+    let mut caps: Vec<String> = serde_json::from_str(&row.capabilities_json).unwrap_or_default();
+    caps.retain(|c| c != "execution_verified");
+    let ok = result.is_ok();
+    details["execution_ready"] = json!(ok);
+    details["execution"] = json!({"verified": ok, "at": now_ms(), "error": result.err()});
+    if ok {
+        caps.push("execution_verified".into());
+    }
+    probe::Outcome {
+        status: if row.status == "connected" {
+            "connected"
+        } else {
+            "detected"
+        },
+        version: row.observed_version.clone(),
+        error: result.err(),
+        caps: caps.iter().filter_map(|c| intern_cap(c)).collect(),
+        details,
     }
 }
 macro_rules! lifecycle {
@@ -740,4 +843,26 @@ async fn disable(
         }
         Err(e) => map_error(&e, &rid.0),
     }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct VerifyInput {
+    confirm: bool,
+}
+/// Owner-authorised smoke task: sends one fixed prompt to the runtime. Never part of a routine probe.
+async fn verify_execution(
+    State(state): State<IntegrationRouteState>,
+    Extension(rid): Extension<RequestId>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(input): Json<VerifyInput>,
+) -> Response {
+    if let Err(r) = guard(&state, &headers, &rid.0, true).await {
+        return r;
+    }
+    if !input.confirm {
+        return rejected("confirm", "REQUIRED", &rid.0);
+    }
+    run(&state, &rid.0, &id, Action::Verify).await
 }

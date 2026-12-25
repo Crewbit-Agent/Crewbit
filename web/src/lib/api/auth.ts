@@ -120,6 +120,9 @@ export async function rotateIntegrationSecret(id: string, secret: string, secret
     method: 'POST', body: JSON.stringify(secretVersion === undefined ? { secret } : { secret, secret_version: secretVersion }),
   });
 }
+export async function verifyIntegrationExecution(id: string): Promise<Integration> {
+  return request<Integration>(igPath(id, '/verify-execution'), { method: 'POST', body: JSON.stringify({ confirm: true }) });
+}
 export async function deleteIntegrationSecret(id: string): Promise<Integration> {
   return request<Integration>(igPath(id, '/secret'), { method: 'DELETE' });
 }

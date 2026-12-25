@@ -79,10 +79,10 @@ test('brand logo registry: known ids, local sanitized SVG files, generic fallbac
 });
 
 import type {Integration,IntegrationKind} from './lib/api/auth';
-import {backoffText,probeError} from './integrationCatalog';
+import {backoffText,probeError,stateLabel} from './integrationCatalog';
 const inst=(o:Partial<Integration>):Integration=>({id:'x',kind:'codex',name:'x',enabled:true,status:'detected',observed_version:null,error_code:null,last_probe_at:null,
   config_revision:1,capabilities:[],config:{},details:{},has_secret:false,secret_version:null,retry_after_ms:null,...o} as Integration);
-const kind=(k:string,o:Partial<IntegrationKind>={}):IntegrationKind=>({kind:k,supported:true,unsupported_reason:null,multiple:false,secret:false,...o});
+const kind=(k:string,o:Partial<IntegrationKind>={}):IntegrationKind=>({kind:k,supported:true,unsupported_reason:null,multiple:false,secret:false,execution_check:false,...o});
 
 test('a detected CLI is never Healthy; only network or vault verification is (T20)',()=>{
   const cli=integrationCatalog(undefined,true,[inst({})],[kind('codex')]).find(m=>m.id==='codex')!;
@@ -91,8 +91,10 @@ test('a detected CLI is never Healthy; only network or vault verification is (T2
   expect(net).toMatchObject({status:'Healthy',healthy:true,setup:true});
   const bad=integrationCatalog(undefined,true,[inst({kind:'openai',status:'connected'}),inst({id:'y',kind:'openai',status:'unavailable'})],[kind('openai',{multiple:true})]).find(m=>m.id==='openai')!;
   expect(bad).toMatchObject({status:'Needs attention',healthy:false,attention:true});
-  const off=integrationCatalog(undefined,true,[inst({enabled:false,status:'disabled'})],[kind('codex')]).find(m=>m.id==='codex')!;
+  const off=integrationCatalog(undefined,true,[inst({enabled:false,status:'disabled',last_probe_at:5})],[kind('codex')]).find(m=>m.id==='codex')!;
   expect(off.status).toBe('Disabled');
+  const saved=integrationCatalog(undefined,true,[inst({enabled:false,status:'disabled'})],[kind('codex')]).find(m=>m.id==='codex')!;
+  expect(saved.status).toBe('Configured');
 });
 
 test('setup follows server capabilities, with honest reasons for unsupported kinds (T20)',()=>{
@@ -103,4 +105,18 @@ test('setup follows server capabilities, with honest reasons for unsupported kin
   expect(probeError('SOMETHING_NEW',true)).toBe('The integration could not be verified.');
   expect(backoffText(1500,true)).toBe('Retry available in 2s.');
   expect(backoffText(null,true)).toBe('');
+});
+
+test('lifecycle labels separate installed, connected, failed and execution-ready states (T20)',()=>{
+  const l=(o:Partial<Integration>)=>stateLabel(inst(o),true);
+  expect(l({status:'detected'})).toBe('Detected');
+  expect(l({status:'connected'})).toBe('Healthy');
+  expect(l({status:'connected',details:{execution_ready:true} as never})).toBe('Execution ready');
+  expect(l({status:'unavailable',error_code:'AUTH_FAILED'})).toBe('Authentication failed');
+  expect(l({status:'unavailable',error_code:'AUTH_REQUIRED'})).toBe('Authentication failed');
+  expect(l({status:'unavailable',error_code:'ENDPOINT_UNREACHABLE'})).toBe('Connection failed');
+  expect(l({status:'unknown'})).toBe('Unverified');
+  const ready=integrationCatalog(undefined,true,[inst({status:'connected',details:{execution_ready:true} as never})],[kind('codex')]).find(m=>m.id==='codex')!;
+  expect(ready.status).toBe('Execution ready');
+  expect(integrationCatalog(undefined,true).find(m=>m.id==='markdown')!.status).toBe('Built in');
 });

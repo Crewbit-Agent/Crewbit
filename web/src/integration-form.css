@@ -1,0 +1,13 @@
+/* Integration setup dialogs (T20, #22). Additive, uses existing tokens only; opendesign/*.css stays untouched.
+ * Required marker, helper/error text, credential row with its visibility toggle, and chooser rows. */
+dialog .od-field .req{color:var(--danger);font-weight:700}
+dialog .od-field small{color:var(--muted);line-height:1.4}
+dialog .od-field small.err{color:var(--danger)}
+dialog .od-field small code{font-family:inherit;background:none;padding:0}
+dialog .od-field :is(input,select,textarea)[aria-invalid=true]{border-color:var(--danger)}
+.ig-secret{align-items:stretch}
+.ig-secret input{flex:1 1 auto;min-width:0}
+.ig-secret .ib{flex:0 0 auto}
+.ig-check small{padding-inline-start:calc(var(--s4,16px) + 8px)}
+.ig-choice{justify-content:flex-start;text-align:start;width:100%}
+.dialog-head.od-row{align-items:center}

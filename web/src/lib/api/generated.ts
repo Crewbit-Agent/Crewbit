@@ -2668,6 +2668,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/integrations/{id}/verify-execution": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run one owner-authorised smoke task on a connected runtime (never part of a routine probe) */
+        post: operations["verifyIntegrationExecution"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3229,6 +3246,8 @@ export interface components {
             unsupported_reason: "TLS_CLIENT_REQUIRED" | "SMTP_CLIENT_REQUIRED" | null;
             multiple: boolean;
             secret: boolean;
+            /** @description An owner-authorised smoke task can verify execution for this kind */
+            execution_check: boolean;
         };
         Integration: {
             id: string;
@@ -4151,6 +4170,41 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["CsrfFailure"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    verifyIntegrationExecution: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Must be true */
+                    confirm: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Integration state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Integration"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["CsrfFailure"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Problem"];
+            429: components["responses"]["TooManyRequests"];
         };
     };
 }

@@ -3209,6 +3209,78 @@
           }
         }
       }
+    },
+    "/api/v1/integrations/{id}/verify-execution": {
+      "post": {
+        "operationId": "verifyIntegrationExecution",
+        "summary": "Run one owner-authorised smoke task on a connected runtime (never part of a routine probe)",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 48
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/CsrfFailure"
+          },
+          "200": {
+            "description": "Integration state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Integration"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "confirm"
+                ],
+                "properties": {
+                  "confirm": {
+                    "type": "boolean",
+                    "description": "Must be true"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -5707,7 +5779,8 @@
           "supported",
           "unsupported_reason",
           "multiple",
-          "secret"
+          "secret",
+          "execution_check"
         ],
         "properties": {
           "kind": {
@@ -5732,6 +5805,10 @@
           },
           "secret": {
             "type": "boolean"
+          },
+          "execution_check": {
+            "type": "boolean",
+            "description": "An owner-authorised smoke task can verify execution for this kind"
           }
         }
       },
