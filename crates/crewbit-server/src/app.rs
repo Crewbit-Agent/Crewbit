@@ -16,7 +16,9 @@ use crate::agent_routes::{AgentRouteState, routes as agent_routes};
 use crate::auth::routes::{AuthRouteState, auth_status, change_password, login, logout, setup};
 use crate::auth::service::{AuthState, SharedAuthState};
 use crate::documents::{DocumentRouteState, routes as document_routes};
-use crate::integrations::{IntegrationRouteState, routes as integration_routes};
+use crate::integrations::{
+    IntegrationOptions, IntegrationRouteState, routes as integration_routes,
+};
 use crate::projects::{ProjectRouteState, routes as project_routes};
 use crate::prototype::{PrototypeRouteState, routes as prototype_routes};
 use crate::roadmap::{RoadmapState, routes as roadmap_routes};
@@ -59,7 +61,11 @@ pub async fn build_app(config: &Config) -> Result<Router, crewbit_store::StoreEr
 
 /// Build the application router over an existing SQLite pool (tests, CLI).
 pub fn build_app_with_pool(config: &Config, pool: SqlitePool) -> Router {
-    build_app_with_runtime_path(config, pool, std::env::var_os("PATH"))
+    build_app_with_integration_options(
+        config,
+        pool,
+        IntegrationOptions::new(config.master_key_file.clone()),
+    )
 }
 
 /// Like [`build_app_with_pool`] with an explicit runtime CLI search path (tests).
@@ -67,6 +73,17 @@ pub fn build_app_with_runtime_path(
     config: &Config,
     pool: SqlitePool,
     search_path: Option<std::ffi::OsString>,
+) -> Router {
+    let mut options = IntegrationOptions::new(config.master_key_file.clone());
+    options.search_path = search_path;
+    build_app_with_integration_options(config, pool, options)
+}
+
+/// Full control over integration runtime options (search path, key file, backoff) for tests.
+pub fn build_app_with_integration_options(
+    config: &Config,
+    pool: SqlitePool,
+    integration_options: IntegrationOptions,
 ) -> Router {
     let auth: SharedAuthState = Arc::new(AuthState::new(
         pool,
@@ -92,10 +109,10 @@ pub fn build_app_with_runtime_path(
     let document_routes = document_routes(DocumentRouteState { auth: auth.clone() });
     let roadmap_routes = roadmap_routes(RoadmapState { auth: auth.clone() });
     let scm_routes = scm_routes(ScmRouteState { auth: auth.clone() });
-    let integration_routes = integration_routes(IntegrationRouteState {
-        auth: auth.clone(),
-        search_path,
-    });
+    let integration_routes = integration_routes(IntegrationRouteState::new(
+        auth.clone(),
+        integration_options,
+    ));
     let prototype_routes = prototype_routes(PrototypeRouteState { auth });
 
     // Auth routes are merged before the middleware layers wrap the whole

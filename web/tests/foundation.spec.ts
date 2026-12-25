@@ -1341,9 +1341,11 @@ test('system: inbox persistence, manual registry and scoped appearance revision'
   await expect(page.locator('#ig-group-runtime')).toHaveCount(0);
   await expect(page.locator('#ig-group-models')).toBeVisible();
   await page.locator('[data-action=igView][data-value=available]').click();
-  await expect(cards).toHaveCount(0);
+  // providers can now be set up (T20): the three protocol entries are available
+  await expect(cards).toHaveCount(3);
   await page.locator('#field-ig-category').selectOption('');
-  await expect(cards).toHaveCount(registry.supported.length);
+  const setup=(await (await page.request.get('/api/v1/integrations')).json()).kinds.filter((k:{supported:boolean})=>k.supported).length;
+  await expect(cards).toHaveCount(setup);
   await page.locator('#ig-search').fill('hermes');
   const inspect=page.locator('[data-action=igInspect][data-value=hermes]');
   await inspect.click();

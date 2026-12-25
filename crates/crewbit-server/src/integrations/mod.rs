@@ -1,0 +1,743 @@
+//! Owner-only optional integration registry (T20).
+//!
+//! * Instances: several providers / MCP servers / webhooks of one kind may coexist; CLI runtimes, Hermes,
+//!   GitHub and Obsidian are single-instance kinds.
+//! * Credentials are write-only: encrypted by `crewbit_store::vault`, never returned, logged or audited.
+//! * Disabled integrations are never probed; probes are bounded (timeout, size, concurrency), fenced by the
+//!   row revision and rate-limited per instance with exponential backoff. Nothing polls in the background.
+mod catalog;
+mod probe;
+
+use crate::app::RequestId;
+use crate::auth::routes::{csrf_header, problem_response, session_cookie};
+use crate::auth::service::{AuthProblem, AuthState, now_ms};
+use axum::extract::{Extension, Path, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::{Json, Router};
+use catalog::{CATALOG, Class, Def, find};
+use crewbit_core::{ErrorCode, FieldError};
+use crewbit_store::vault::{MasterKey, VaultRepository};
+use crewbit_store::{
+    EventsRepository, IntegrationRepository, IntegrationRow, StoreError, repo::OWNER_ID,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::ffi::OsString;
+use std::path::PathBuf;
+use std::sync::Arc;
+use tokio::sync::Semaphore;
+
+/// Runtime knobs (tests inject their own).
+pub struct IntegrationOptions {
+    /// Directories searched for runtime CLIs (defaults to the process `PATH`).
+    pub search_path: Option<OsString>,
+    /// Master key file for the credential vault.
+    pub key_file: PathBuf,
+    /// Backoff base and cap in milliseconds.
+    pub backoff_ms: (i64, i64),
+}
+impl IntegrationOptions {
+    #[must_use]
+    pub fn new(key_file: PathBuf) -> Self {
+        Self {
+            search_path: std::env::var_os("PATH"),
+            key_file,
+            backoff_ms: (5_000, 300_000),
+        }
+    }
+}
+#[derive(Clone)]
+pub struct IntegrationRouteState {
+    pub auth: Arc<AuthState>,
+    pub options: Arc<IntegrationOptions>,
+    /// At most four probes run at once.
+    pub gate: Arc<Semaphore>,
+}
+impl IntegrationRouteState {
+    #[must_use]
+    pub fn new(auth: Arc<AuthState>, options: IntegrationOptions) -> Self {
+        Self {
+            auth,
+            options: Arc::new(options),
+            gate: Arc::new(Semaphore::new(4)),
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct KindView {
+    kind: &'static str,
+    supported: bool,
+    unsupported_reason: Option<&'static str>,
+    multiple: bool,
+    secret: bool,
+}
+#[derive(Serialize)]
+pub struct IntegrationView {
+    id: String,
+    kind: String,
+    name: String,
+    enabled: bool,
+    /// `disabled`, `unknown`, `detected` (local runtime found), `connected` (network/vault verified), `unavailable`.
+    status: String,
+    observed_version: Option<String>,
+    error_code: Option<String>,
+    last_probe_at: Option<i64>,
+    config_revision: i64,
+    capabilities: Vec<String>,
+    config: Value,
+    details: Value,
+    has_secret: bool,
+    secret_version: Option<i64>,
+    retry_after_ms: Option<i64>,
+}
+fn view(row: &IntegrationRow, secret_version: Option<i64>, now: i64) -> IntegrationView {
+    let config: Value = serde_json::from_str(&row.config_json).unwrap_or(Value::Null);
+    IntegrationView {
+        id: row.id.clone(),
+        kind: row.kind.clone(),
+        name: row.name.clone(),
+        enabled: row.enabled == 1,
+        status: row.status.clone(),
+        observed_version: row.observed_version.clone(),
+        error_code: row.error_code.clone(),
+        last_probe_at: row.last_probe_at,
+        config_revision: row.config_revision,
+        capabilities: serde_json::from_str(&row.capabilities_json).unwrap_or_default(),
+        config: catalog::public_config(&row.kind, &config),
+        details: serde_json::from_str(&row.details_json).unwrap_or_else(|_| json!({})),
+        has_secret: row.secret_ref.is_some(),
+        secret_version,
+        retry_after_ms: row.next_retry_at.map(|t| t - now).filter(|d| *d > 0),
+    }
+}
+#[derive(Serialize)]
+struct List {
+    kinds: Vec<KindView>,
+    items: Vec<IntegrationView>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CreateInput {
+    kind: String,
+    #[serde(default)]
+    name: String,
+    #[serde(default = "empty_object")]
+    config: Value,
+    secret: Option<String>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PatchInput {
+    name: Option<String>,
+    config: Option<Value>,
+    config_revision: i64,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SecretInput {
+    secret: String,
+    secret_version: Option<i64>,
+}
+fn empty_object() -> Value {
+    json!({})
+}
+
+fn fail(code: ErrorCode, id: &str) -> Response {
+    problem_response(AuthProblem::new(code, id))
+}
+fn rejected_with(code: ErrorCode, field: &str, reason: &str, id: &str) -> Response {
+    problem_response(
+        AuthProblem::new(code, id).with_field_errors(vec![FieldError {
+            field: field.into(),
+            code: reason.into(),
+            message: "This integration request is not supported.".into(),
+        }]),
+    )
+}
+fn rejected(field: &str, reason: &str, id: &str) -> Response {
+    rejected_with(ErrorCode::InvalidRequest, field, reason, id)
+}
+fn map_error(e: &StoreError, id: &str) -> Response {
+    fail(
+        match e {
+            StoreError::NotFound(_) => ErrorCode::NotFound,
+            StoreError::Conflict(_) => ErrorCode::Conflict,
+            StoreError::Invalid(_) => ErrorCode::InvalidRequest,
+            _ => ErrorCode::InternalError,
+        },
+        id,
+    )
+}
+fn vault_unavailable(id: &str) -> Response {
+    rejected_with(
+        ErrorCode::Conflict,
+        "secret",
+        "SECRET_STORE_UNAVAILABLE",
+        id,
+    )
+}
+async fn guard(
+    state: &IntegrationRouteState,
+    headers: &HeaderMap,
+    id: &str,
+    mutate: bool,
+) -> Result<(), Response> {
+    let Some(token) = session_cookie(headers) else {
+        return Err(fail(ErrorCode::Unauthenticated, id));
+    };
+    let Ok(session) = state.auth.authenticate(&token, id).await else {
+        return Err(fail(ErrorCode::Unauthenticated, id));
+    };
+    if mutate && !csrf_header(headers).is_some_and(|c| AuthState::validate_csrf(&session, &c)) {
+        return Err(fail(ErrorCode::CsrfFailure, id));
+    }
+    Ok(())
+}
+
+pub fn routes(state: IntegrationRouteState) -> Router {
+    use axum::routing::{delete, get, post};
+    Router::new()
+        .route("/api/v1/integrations", get(list).post(create))
+        .route(
+            "/api/v1/integrations/{id}",
+            get(show).patch(patch).delete(remove),
+        )
+        .route("/api/v1/integrations/{id}/test", post(test))
+        .route("/api/v1/integrations/{id}/connect", post(connect))
+        .route("/api/v1/integrations/{id}/reconnect", post(reconnect))
+        .route("/api/v1/integrations/{id}/disable", post(disable))
+        .route(
+            "/api/v1/integrations/{id}/rotate-secret",
+            post(rotate_secret),
+        )
+        .route("/api/v1/integrations/{id}/secret", delete(remove_secret))
+        .with_state(state)
+}
+
+async fn secret_version(
+    c: &mut sqlx::sqlite::SqliteConnection,
+    row: &IntegrationRow,
+) -> Option<i64> {
+    match &row.secret_ref {
+        Some(r) => VaultRepository.version(c, r).await.ok(),
+        None => None,
+    }
+}
+async fn respond(
+    c: &mut sqlx::sqlite::SqliteConnection,
+    row: &IntegrationRow,
+    status: StatusCode,
+) -> Response {
+    let v = secret_version(c, row).await;
+    (status, Json(view(row, v, now_ms()))).into_response()
+}
+/// Durable status event (no secrets, no config) plus an audit record.
+async fn record(
+    c: &mut sqlx::sqlite::SqliteConnection,
+    action: &str,
+    row: &IntegrationRow,
+    rid: &str,
+) {
+    let payload = json!({"kind": row.kind, "enabled": row.enabled == 1, "status": row.status, "error_code": row.error_code, "revision": row.config_revision});
+    let _ = EventsRepository
+        .append(c, "integration.updated", None, &row.id, &payload, now_ms())
+        .await;
+    let _ = EventsRepository
+        .append_audit(
+            c,
+            "owner",
+            &OWNER_ID.to_string(),
+            "integrations",
+            &format!("integration.{action}"),
+            Some(&row.id),
+            "ok",
+            Some(&payload),
+            rid,
+            now_ms(),
+        )
+        .await;
+}
+
+async fn list(
+    State(state): State<IntegrationRouteState>,
+    Extension(rid): Extension<RequestId>,
+    headers: HeaderMap,
+) -> Response {
+    if let Err(r) = guard(&state, &headers, &rid.0, false).await {
+        return r;
+    }
+    let Ok(mut c) = state.auth.pool().acquire().await else {
+        return fail(ErrorCode::InternalError, &rid.0);
+    };
+    let rows = match IntegrationRepository.list(&mut c).await {
+        Ok(r) => r,
+        Err(e) => return map_error(&e, &rid.0),
+    };
+    let now = now_ms();
+    let mut items = Vec::with_capacity(rows.len());
+    for r in &rows {
+        let v = secret_version(&mut c, r).await;
+        items.push(view(r, v, now));
+    }
+    let kinds = CATALOG
+        .iter()
+        .map(|d| KindView {
+            kind: d.kind,
+            supported: !matches!(d.class, Class::Unsupported(_)),
+            unsupported_reason: if let Class::Unsupported(r) = d.class {
+                Some(r)
+            } else {
+                None
+            },
+            multiple: d.multiple,
+            secret: d.secret,
+        })
+        .collect();
+    Json(List { kinds, items }).into_response()
+}
+async fn show(
+    State(state): State<IntegrationRouteState>,
+    Extension(rid): Extension<RequestId>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Response {
+    if let Err(r) = guard(&state, &headers, &rid.0, false).await {
+        return r;
+    }
+    let Ok(mut c) = state.auth.pool().acquire().await else {
+        return fail(ErrorCode::InternalError, &rid.0);
+    };
+    match IntegrationRepository.get(&mut c, &id).await {
+        Ok(row) => respond(&mut c, &row, StatusCode::OK).await,
+        Err(e) => map_error(&e, &rid.0),
+    }
+}
+
+fn clean_name(name: &str) -> Option<String> {
+    let n = name.trim();
+    (n.len() <= 80 && !n.chars().any(char::is_control)).then(|| n.to_owned())
+}
+async fn create(
+    State(state): State<IntegrationRouteState>,
+    Extension(rid): Extension<RequestId>,
+    headers: HeaderMap,
+    Json(input): Json<CreateInput>,
+) -> Response {
+    if let Err(r) = guard(&state, &headers, &rid.0, true).await {
+        return r;
+    }
+    let Some(def) = find(&input.kind) else {
+        return rejected("kind", "UNKNOWN_INTEGRATION", &rid.0);
+    };
+    if let Class::Unsupported(reason) = def.class {
+        return rejected("kind", reason, &rid.0);
+    }
+    let Ok(config) = catalog::validate(def, &input.config) else {
+        let (field, code) = catalog::validate(def, &input.config).unwrap_err();
+        return rejected(field, code, &rid.0);
+    };
+    let Some(name) = clean_name(&input.name) else {
+        return rejected("name", "INVALID_VALUE", &rid.0);
+    };
+    if input.secret.is_some() && !def.secret {
+        return rejected("secret", "SECRET_NOT_SUPPORTED", &rid.0);
+    }
+    let Ok(mut c) = state.auth.pool().acquire().await else {
+        return fail(ErrorCode::InternalError, &rid.0);
+    };
+    let repo = IntegrationRepository;
+    if !def.multiple && repo.count_kind(&mut c, def.kind).await.unwrap_or(1) > 0 {
+        return fail(ErrorCode::Conflict, &rid.0);
+    }
+    let id = if def.multiple {
+        format!("int_{}", uuid::Uuid::new_v4().simple())
+    } else {
+        def.kind.to_owned()
+    };
+    let secret_id = input
+        .secret
+        .as_ref()
+        .map(|_| format!("sec_{}", uuid::Uuid::new_v4().simple()));
+    let Ok(mut tx) = sqlx::Connection::begin(&mut *c).await else {
+        return fail(ErrorCode::InternalError, &rid.0);
+    };
+    if let (Some(secret), Some(sid)) = (&input.secret, &secret_id) {
+        let vault = VaultRepository;
+        let Ok(key) = vault.key(&mut tx, &state.options.key_file).await else {
+            return vault_unavailable(&rid.0);
+        };
+        match vault
+            .put(&mut tx, &key, sid, def.kind, secret, now_ms())
+            .await
+        {
+            Ok(()) => {}
+            Err(StoreError::Invalid(_)) => return rejected("secret", "INVALID_VALUE", &rid.0),
+            Err(_) => return vault_unavailable(&rid.0),
+        }
+    }
+    let row = match repo
+        .create(
+            &mut tx,
+            &id,
+            def.kind,
+            &name,
+            &config.to_string(),
+            secret_id.as_deref(),
+            now_ms(),
+        )
+        .await
+    {
+        Ok(r) => r,
+        Err(e) => return map_error(&e, &rid.0),
+    };
+    record(&mut tx, "create", &row, &rid.0).await;
+    if tx.commit().await.is_err() {
+        return fail(ErrorCode::InternalError, &rid.0);
+    }
+    respond(&mut c, &row, StatusCode::CREATED).await
+}
+
+async fn patch(
+    State(state): State<IntegrationRouteState>,
+    Extension(rid): Extension<RequestId>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(input): Json<PatchInput>,
+) -> Response {
+    if let Err(r) = guard(&state, &headers, &rid.0, true).await {
+        return r;
+    }
+    let Ok(mut c) = state.auth.pool().acquire().await else {
+        return fail(ErrorCode::InternalError, &rid.0);
+    };
+    let row = match IntegrationRepository.get(&mut c, &id).await {
+        Ok(r) => r,
+        Err(e) => return map_error(&e, &rid.0),
+    };
+    let Some(def) = find(&row.kind) else {
+        return fail(ErrorCode::NotFound, &rid.0);
+    };
+    let config = match &input.config {
+        Some(v) => match catalog::validate(def, v) {
+            Ok(c) => c.to_string(),
+            Err((field, code)) => return rejected(field, code, &rid.0),
+        },
+        None => row.config_json.clone(),
+    };
+    let name = match input.name.as_deref().map(clean_name) {
+        Some(None) => return rejected("name", "INVALID_VALUE", &rid.0),
+        Some(Some(n)) => n,
+        None => row.name.clone(),
+    };
+    match IntegrationRepository
+        .update_config(&mut c, &id, input.config_revision, &name, &config, now_ms())
+        .await
+    {
+        Ok(row) => {
+            record(&mut c, "update", &row, &rid.0).await;
+            respond(&mut c, &row, StatusCode::OK).await
+        }
+        Err(e) => map_error(&e, &rid.0),
+    }
+}
+async fn remove(
+    State(state): State<IntegrationRouteState>,
+    Extension(rid): Extension<RequestId>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Response {
+    if let Err(r) = guard(&state, &headers, &rid.0, true).await {
+        return r;
+    }
+    let Ok(mut c) = state.auth.pool().acquire().await else {
+        return fail(ErrorCode::InternalError, &rid.0);
+    };
+    let Ok(mut tx) = sqlx::Connection::begin(&mut *c).await else {
+        return fail(ErrorCode::InternalError, &rid.0);
+    };
+    let row = match IntegrationRepository.get(&mut tx, &id).await {
+        Ok(r) => r,
+        Err(e) => return map_error(&e, &rid.0),
+    };
+    match IntegrationRepository.delete(&mut tx, &id).await {
+        Ok(secret) => {
+            if let Some(s) = secret {
+                let _ = VaultRepository.delete(&mut tx, &s).await;
+            }
+            let gone = IntegrationRow {
+                status: "removed".into(),
+                enabled: 0,
+                ..row
+            };
+            record(&mut tx, "delete", &gone, &rid.0).await;
+            if tx.commit().await.is_err() {
+                return fail(ErrorCode::InternalError, &rid.0);
+            }
+            StatusCode::NO_CONTENT.into_response()
+        }
+        Err(e) => map_error(&e, &rid.0),
+    }
+}
+
+/// Create, replace or rotate the credential. A replacement must quote the version it saw (stale writers get 409).
+async fn rotate_secret(
+    State(state): State<IntegrationRouteState>,
+    Extension(rid): Extension<RequestId>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(input): Json<SecretInput>,
+) -> Response {
+    if let Err(r) = guard(&state, &headers, &rid.0, true).await {
+        return r;
+    }
+    let Ok(mut c) = state.auth.pool().acquire().await else {
+        return fail(ErrorCode::InternalError, &rid.0);
+    };
+    let Ok(mut tx) = sqlx::Connection::begin(&mut *c).await else {
+        return fail(ErrorCode::InternalError, &rid.0);
+    };
+    let repo = IntegrationRepository;
+    let row = match repo.get(&mut tx, &id).await {
+        Ok(r) => r,
+        Err(e) => return map_error(&e, &rid.0),
+    };
+    if !find(&row.kind).is_some_and(|d| d.secret) {
+        return rejected("secret", "SECRET_NOT_SUPPORTED", &rid.0);
+    }
+    let vault = VaultRepository;
+    let Ok(key) = vault.key(&mut tx, &state.options.key_file).await else {
+        return vault_unavailable(&rid.0);
+    };
+    #[allow(clippy::single_match_else)]
+    let updated = match &row.secret_ref {
+        Some(sid) => {
+            let current = match vault.version(&mut tx, sid).await {
+                Ok(v) => v,
+                Err(e) => return map_error(&e, &rid.0),
+            };
+            if input.secret_version != Some(current) {
+                return fail(ErrorCode::Conflict, &rid.0);
+            }
+            match vault
+                .replace(&mut tx, &key, sid, current, &input.secret, now_ms())
+                .await
+            {
+                Ok(_) => repo.set_secret_ref(&mut tx, &id, Some(sid), now_ms()).await,
+                Err(StoreError::Invalid(_)) => return rejected("secret", "INVALID_VALUE", &rid.0),
+                Err(e) => return map_error(&e, &rid.0),
+            }
+        }
+        None => {
+            if input.secret_version.is_some() {
+                return fail(ErrorCode::Conflict, &rid.0);
+            }
+            let sid = format!("sec_{}", uuid::Uuid::new_v4().simple());
+            match vault
+                .put(&mut tx, &key, &sid, &row.kind, &input.secret, now_ms())
+                .await
+            {
+                Ok(()) => {
+                    repo.set_secret_ref(&mut tx, &id, Some(&sid), now_ms())
+                        .await
+                }
+                Err(StoreError::Invalid(_)) => return rejected("secret", "INVALID_VALUE", &rid.0),
+                Err(e) => return map_error(&e, &rid.0),
+            }
+        }
+    };
+    match updated {
+        Ok(row) => {
+            record(&mut tx, "rotate_secret", &row, &rid.0).await;
+            if tx.commit().await.is_err() {
+                return fail(ErrorCode::InternalError, &rid.0);
+            }
+            respond(&mut c, &row, StatusCode::OK).await
+        }
+        Err(e) => map_error(&e, &rid.0),
+    }
+}
+async fn remove_secret(
+    State(state): State<IntegrationRouteState>,
+    Extension(rid): Extension<RequestId>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Response {
+    if let Err(r) = guard(&state, &headers, &rid.0, true).await {
+        return r;
+    }
+    let Ok(mut c) = state.auth.pool().acquire().await else {
+        return fail(ErrorCode::InternalError, &rid.0);
+    };
+    let Ok(mut tx) = sqlx::Connection::begin(&mut *c).await else {
+        return fail(ErrorCode::InternalError, &rid.0);
+    };
+    let row = match IntegrationRepository.get(&mut tx, &id).await {
+        Ok(r) => r,
+        Err(e) => return map_error(&e, &rid.0),
+    };
+    let Some(sid) = row.secret_ref else {
+        return fail(ErrorCode::NotFound, &rid.0);
+    };
+    let updated = IntegrationRepository
+        .set_secret_ref(&mut tx, &id, None, now_ms())
+        .await;
+    let _ = VaultRepository.delete(&mut tx, &sid).await;
+    match updated {
+        Ok(row) => {
+            record(&mut tx, "delete_secret", &row, &rid.0).await;
+            if tx.commit().await.is_err() {
+                return fail(ErrorCode::InternalError, &rid.0);
+            }
+            respond(&mut c, &row, StatusCode::OK).await
+        }
+        Err(e) => map_error(&e, &rid.0),
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Action {
+    Test,
+    Connect,
+    Reconnect,
+}
+impl Action {
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Test => "test",
+            Self::Connect => "connect",
+            Self::Reconnect => "reconnect",
+        }
+    }
+}
+/// Enable / restart as the action requires, then probe once. A disabled instance is never probed.
+async fn run(state: &IntegrationRouteState, rid: &str, id: &str, action: Action) -> Response {
+    let Ok(mut c) = state.auth.pool().acquire().await else {
+        return fail(ErrorCode::InternalError, rid);
+    };
+    let repo = IntegrationRepository;
+    let mut row = match repo.get(&mut c, id).await {
+        Ok(r) => r,
+        Err(e) => return map_error(&e, rid),
+    };
+    let Some(def): Option<&Def> = find(&row.kind) else {
+        return fail(ErrorCode::NotFound, rid);
+    };
+    if let Class::Unsupported(reason) = def.class {
+        return rejected("kind", reason, rid);
+    }
+    let now = now_ms();
+    if row.enabled == 1
+        && let Some(wait) = row.next_retry_at.map(|t| t - now).filter(|w| *w > 0)
+    {
+        {
+            return problem_response(
+                AuthProblem::new(ErrorCode::TooManyRequests, rid)
+                    .with_retry_after(u64::try_from(wait).unwrap_or(0)),
+            );
+        }
+    }
+    row = match (action, row.enabled) {
+        (Action::Test, 0) => return fail(ErrorCode::Conflict, rid), // disabled: refuse without touching the runtime
+        (Action::Test, _) => row,
+        (_, 0) => match repo.set_enabled(&mut c, id, true, now).await {
+            Ok(r) => r,
+            Err(e) => return map_error(&e, rid),
+        },
+        (_, _) => match repo.restart(&mut c, id, now).await {
+            Ok(r) => r,
+            Err(e) => return map_error(&e, rid),
+        },
+    };
+    let secret = match &row.secret_ref {
+        None => None,
+        Some(sid) => {
+            let Ok(key) = MasterKey::load(&state.options.key_file) else {
+                return vault_unavailable(rid);
+            };
+            match VaultRepository.open(&mut c, &key, sid).await {
+                Ok(s) => Some(s),
+                Err(_) => return vault_unavailable(rid),
+            }
+        }
+    };
+    let input = probe::Input {
+        kind: row.kind.clone(),
+        class: def.class,
+        config: serde_json::from_str(&row.config_json).unwrap_or(Value::Null),
+        secret,
+        search_path: state.options.search_path.clone(),
+    };
+    let revision = row.config_revision;
+    let Ok(permit) = state.gate.acquire().await else {
+        return fail(ErrorCode::InternalError, rid);
+    };
+    let outcome = probe::run(input).await;
+    drop(permit);
+    let caps = serde_json::to_string(&outcome.caps).unwrap_or_else(|_| "[]".into());
+    let details = outcome.details.to_string();
+    match repo
+        .record_probe(
+            &mut c,
+            id,
+            revision,
+            outcome.status,
+            outcome.version.as_deref(),
+            outcome.error,
+            &caps,
+            &details,
+            state.options.backoff_ms,
+            now_ms(),
+        )
+        .await
+    {
+        Ok(row) => {
+            record(&mut c, action.name(), &row, rid).await;
+            respond(&mut c, &row, StatusCode::OK).await
+        }
+        Err(e) => map_error(&e, rid), // disabled or reconfigured while probing: the result is discarded
+    }
+}
+macro_rules! lifecycle {
+    ($name:ident, $action:expr) => {
+        async fn $name(
+            State(state): State<IntegrationRouteState>,
+            Extension(rid): Extension<RequestId>,
+            headers: HeaderMap,
+            Path(id): Path<String>,
+        ) -> Response {
+            if let Err(r) = guard(&state, &headers, &rid.0, true).await {
+                return r;
+            }
+            run(&state, &rid.0, &id, $action).await
+        }
+    };
+}
+lifecycle!(test, Action::Test);
+lifecycle!(connect, Action::Connect);
+lifecycle!(reconnect, Action::Reconnect);
+
+async fn disable(
+    State(state): State<IntegrationRouteState>,
+    Extension(rid): Extension<RequestId>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Response {
+    if let Err(r) = guard(&state, &headers, &rid.0, true).await {
+        return r;
+    }
+    let Ok(mut c) = state.auth.pool().acquire().await else {
+        return fail(ErrorCode::InternalError, &rid.0);
+    };
+    match IntegrationRepository
+        .set_enabled(&mut c, &id, false, now_ms())
+        .await
+    {
+        Ok(row) => {
+            record(&mut c, "disable", &row, &rid.0).await;
+            respond(&mut c, &row, StatusCode::OK).await
+        }
+        Err(e) => map_error(&e, &rid.0),
+    }
+}

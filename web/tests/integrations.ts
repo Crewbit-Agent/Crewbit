@@ -48,7 +48,7 @@ export function registerIntegrationTests() {
 
     // statuses come from the registry: runtimes it reports are "Not configured", providers have no adapter
     await expect(card(page, 'Claude Code')).toContainText('Not configured');
-    for (const m of MODELS) await expect(card(page, m)).toContainText('Status unavailable');
+    for (const m of MODELS) await expect(card(page, m)).toContainText('Not configured');
     await expect(card(page, 'Claude Code')).toContainText('Use the Claude Code command-line adapter for agent tasks.');
     await expect(card(page, 'Anthropic-compatible API')).toContainText('Configure an endpoint that implements the Anthropic Messages API format.');
     await expect(card(page, 'OpenAI-compatible API')).toContainText('OpenAI API format');
@@ -65,11 +65,11 @@ export function registerIntegrationTests() {
     await page.locator('#field-ig-category').selectOption('models');
     await expect(cards(page)).toHaveCount(3);
     await page.locator('#field-ig-category').selectOption('');
-    // tabs: Available = registry-supported and unconfigured runtimes only
+    // tabs: Available = everything that can be set up now (single-instance kinds only until configured)
     await page.locator('[data-action=igView][data-value=active]').click();
     await expect(cards(page)).toHaveCount(0);
     await page.locator('[data-action=igView][data-value=available]').click();
-    await expect(cards(page).locator('h3')).toHaveText(['Hermes Agent', 'OpenCode', 'Codex', 'Claude Code']);
+    await expect(cards(page).locator('h3')).toHaveText(['Hermes Agent', 'OpenCode', 'Codex', 'Claude Code', 'HTTP Agent Adapter', 'MCP Server', 'Anthropic-compatible API', 'OpenAI-compatible API', 'Custom LLM Provider', 'GitHub App', 'Obsidian Vault', 'Webhooks']);
     await page.locator('[data-action=igView]').first().click();
     await expect(cards(page)).toHaveCount(all.length);
   });
@@ -87,7 +87,7 @@ export function registerIntegrationTests() {
     await inspect('anthropic').click();
     const anthropic = card(page, 'Anthropic-compatible API');
     await expect(anthropic).toContainText('Protocol: Anthropic Messages API');
-    await expect(anthropic).toContainText('no connection is stored or verified');
+    await expect(anthropic).toContainText('Discovery lists models');
     await expect(anthropic).not.toContainText('OpenAI');
     await snap(page, 'ig-anthropic-inspect-1440');
     await inspect('openai').click();
@@ -96,7 +96,7 @@ export function registerIntegrationTests() {
     await inspect('custom-model').click();
     const custom = card(page, 'Custom LLM Provider');
     await expect(custom).toContainText('Protocol: Manual model configuration');
-    await expect(custom).toContainText('Provider configuration is not available in this release');
+    await expect(custom).toContainText('Discovery lists models');
     // inspect never exposes configuration forms or inputs that could take credentials
     await expect(page.locator('#ig-results input, #ig-results textarea')).toHaveCount(0);
   });
@@ -143,7 +143,7 @@ export function registerIntegrationTests() {
     await expect(card(page, 'Anthropic-compatible API')).toContainText('Konfigurasikan endpoint dengan format Anthropic Messages API.');
     await page.locator('[data-action=igInspect][data-value=anthropic]').click();
     await expect(card(page, 'Anthropic-compatible API')).toContainText('Protokol: Anthropic Messages API');
-    await expect(card(page, 'Anthropic-compatible API')).toContainText('Konfigurasi provider belum tersedia');
+    await expect(card(page, 'Anthropic-compatible API')).toContainText('Penemuan hanya menampilkan model');
     await page.keyboard.press('Escape');
     await expect(page.locator('.pop-prefs')).toBeHidden();
     await page.waitForTimeout(450); // colour transitions

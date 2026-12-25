@@ -77,3 +77,30 @@ test('brand logo registry: known ids, local sanitized SVG files, generic fallbac
   for(const id of ['hermes','codex','claude_code','adapter','custom-model','markdown','in-app','email','webhooks'])expect(items.find(m=>m.id===id)?.logo,id).toBeUndefined();
   expect(items.find(m=>m.id==='github')?.logo).toEqual({file:'github',kind:'mono'});
 });
+
+import type {Integration,IntegrationKind} from './lib/api/auth';
+import {backoffText,probeError} from './integrationCatalog';
+const inst=(o:Partial<Integration>):Integration=>({id:'x',kind:'codex',name:'x',enabled:true,status:'detected',observed_version:null,error_code:null,last_probe_at:null,
+  config_revision:1,capabilities:[],config:{},details:{},has_secret:false,secret_version:null,retry_after_ms:null,...o} as Integration);
+const kind=(k:string,o:Partial<IntegrationKind>={}):IntegrationKind=>({kind:k,supported:true,unsupported_reason:null,multiple:false,secret:false,...o});
+
+test('a detected CLI is never Healthy; only network or vault verification is (T20)',()=>{
+  const cli=integrationCatalog(undefined,true,[inst({})],[kind('codex')]).find(m=>m.id==='codex')!;
+  expect(cli).toMatchObject({status:'Detected',healthy:false,attention:false,configured:true,setup:false});
+  const net=integrationCatalog(undefined,true,[inst({kind:'openai',status:'connected'})],[kind('openai',{multiple:true})]).find(m=>m.id==='openai')!;
+  expect(net).toMatchObject({status:'Healthy',healthy:true,setup:true});
+  const bad=integrationCatalog(undefined,true,[inst({kind:'openai',status:'connected'}),inst({id:'y',kind:'openai',status:'unavailable'})],[kind('openai',{multiple:true})]).find(m=>m.id==='openai')!;
+  expect(bad).toMatchObject({status:'Needs attention',healthy:false,attention:true});
+  const off=integrationCatalog(undefined,true,[inst({enabled:false,status:'disabled'})],[kind('codex')]).find(m=>m.id==='codex')!;
+  expect(off.status).toBe('Disabled');
+});
+
+test('setup follows server capabilities, with honest reasons for unsupported kinds (T20)',()=>{
+  const items=integrationCatalog(undefined,true,[],[kind('telegram',{supported:false,unsupported_reason:'TLS_CLIENT_REQUIRED'}),kind('anthropic',{multiple:true})]);
+  expect(items.find(m=>m.id==='telegram')).toMatchObject({setup:false,unsupported:'TLS_CLIENT_REQUIRED'});
+  expect(items.find(m=>m.id==='anthropic')).toMatchObject({setup:true,status:'Not configured'});
+  expect(probeError('TLS_CLIENT_REQUIRED',false)).toContain('TLS');
+  expect(probeError('SOMETHING_NEW',true)).toBe('The integration could not be verified.');
+  expect(backoffText(1500,true)).toBe('Retry available in 2s.');
+  expect(backoffText(null,true)).toBe('');
+});

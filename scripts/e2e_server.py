@@ -28,4 +28,6 @@ os.execve(binary, [str(binary)], {
     "CREWBIT_DATA_DIR": data_dir,
     "PATH": str(bin_dir),
     "CREWBIT_DATABASE_PATH": str(Path(data_dir) / "crewbit.sqlite"),
+    # Throwaway credential-store key (T20); created 0600 on first stored credential.
+    "CREWBIT_MASTER_KEY_FILE": str(Path(data_dir) / "master.key"),
 })

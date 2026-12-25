@@ -2712,7 +2712,7 @@
     "/api/v1/integrations": {
       "get": {
         "operationId": "listIntegrations",
-        "summary": "List every optional integration with its verified state",
+        "summary": "List supported kinds and configured integration instances",
         "security": [
           {
             "sessionCookie": []
@@ -2723,7 +2723,7 @@
             "$ref": "#/components/responses/Unauthenticated"
           },
           "200": {
-            "description": "Integration list",
+            "description": "Kinds and instances",
             "content": {
               "application/json": {
                 "schema": {
@@ -2736,7 +2736,7 @@
       },
       "post": {
         "operationId": "createIntegration",
-        "summary": "Register a supported integration (created disabled)",
+        "summary": "Create a disabled integration instance (credential input is write-only and stored encrypted)",
         "security": [
           {
             "sessionCookie": []
@@ -2774,17 +2774,14 @@
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
-          },
-          "422": {
-            "$ref": "#/components/responses/InvalidRequest"
           }
         }
       }
     },
-    "/api/v1/integrations/{kind}": {
+    "/api/v1/integrations/{id}": {
       "get": {
         "operationId": "getIntegration",
-        "summary": "Read one integration",
+        "summary": "Read one integration instance",
         "security": [
           {
             "sessionCookie": []
@@ -2792,12 +2789,12 @@
         ],
         "parameters": [
           {
-            "name": "kind",
+            "name": "id",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string",
-              "maxLength": 40
+              "maxLength": 48
             }
           }
         ],
@@ -2820,9 +2817,9 @@
           }
         }
       },
-      "delete": {
-        "operationId": "deleteIntegration",
-        "summary": "Remove an integration registration",
+      "patch": {
+        "operationId": "updateIntegration",
+        "summary": "Change name/config at the expected revision (resets verification)",
         "security": [
           {
             "sessionCookie": []
@@ -2830,12 +2827,69 @@
         ],
         "parameters": [
           {
-            "name": "kind",
+            "name": "id",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string",
-              "maxLength": 40
+              "maxLength": 48
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IntegrationPatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/CsrfFailure"
+          },
+          "200": {
+            "description": "Integration state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Integration"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteIntegration",
+        "summary": "Remove an instance and its credential",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 48
             }
           }
         ],
@@ -2855,10 +2909,10 @@
         }
       }
     },
-    "/api/v1/integrations/{kind}/test": {
+    "/api/v1/integrations/{id}/test": {
       "post": {
         "operationId": "testIntegration",
-        "summary": "Probe an enabled integration (409 when disabled; a disabled integration is never probed)",
+        "summary": "Probe an enabled integration (409 when disabled: a disabled integration is never probed; 429 inside the backoff window)",
         "security": [
           {
             "sessionCookie": []
@@ -2866,12 +2920,12 @@
         ],
         "parameters": [
           {
-            "name": "kind",
+            "name": "id",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string",
-              "maxLength": 40
+              "maxLength": 48
             }
           }
         ],
@@ -2900,14 +2954,17 @@
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         }
       }
     },
-    "/api/v1/integrations/{kind}/connect": {
+    "/api/v1/integrations/{id}/connect": {
       "post": {
         "operationId": "connectIntegration",
-        "summary": "Enable and probe a supported integration",
+        "summary": "Enable and probe",
         "security": [
           {
             "sessionCookie": []
@@ -2915,12 +2972,12 @@
         ],
         "parameters": [
           {
-            "name": "kind",
+            "name": "id",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string",
-              "maxLength": 40
+              "maxLength": 48
             }
           }
         ],
@@ -2949,14 +3006,17 @@
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         }
       }
     },
-    "/api/v1/integrations/{kind}/reconnect": {
+    "/api/v1/integrations/{id}/reconnect": {
       "post": {
         "operationId": "reconnectIntegration",
-        "summary": "Re-enable and probe; invalidates in-flight probes",
+        "summary": "Restart verification (invalidates in-flight probes; bounded by exponential backoff)",
         "security": [
           {
             "sessionCookie": []
@@ -2964,12 +3024,12 @@
         ],
         "parameters": [
           {
-            "name": "kind",
+            "name": "id",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string",
-              "maxLength": 40
+              "maxLength": 48
             }
           }
         ],
@@ -2998,11 +3058,14 @@
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         }
       }
     },
-    "/api/v1/integrations/{kind}/disable": {
+    "/api/v1/integrations/{id}/disable": {
       "post": {
         "operationId": "disableIntegration",
         "summary": "Disable an integration",
@@ -3013,12 +3076,12 @@
         ],
         "parameters": [
           {
-            "name": "kind",
+            "name": "id",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string",
-              "maxLength": 40
+              "maxLength": 48
             }
           }
         ],
@@ -3045,10 +3108,10 @@
         }
       }
     },
-    "/api/v1/integrations/{kind}/rotate-secret": {
+    "/api/v1/integrations/{id}/rotate-secret": {
       "post": {
         "operationId": "rotateIntegrationSecret",
-        "summary": "Credential input is refused until the protected secret store exists (body is never read)",
+        "summary": "Create or replace the credential; a replacement must quote the current secret_version",
         "security": [
           {
             "sessionCookie": []
@@ -3056,12 +3119,71 @@
         ],
         "parameters": [
           {
-            "name": "kind",
+            "name": "id",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string",
-              "maxLength": 40
+              "maxLength": 48
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IntegrationSecret"
+              }
+            }
+          }
+        },
+        "responses": {
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/CsrfFailure"
+          },
+          "200": {
+            "description": "Integration state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Integration"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/{id}/secret": {
+      "delete": {
+        "operationId": "deleteIntegrationSecret",
+        "summary": "Delete the stored credential",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 48
             }
           }
         ],
@@ -3072,8 +3194,15 @@
           "403": {
             "$ref": "#/components/responses/CsrfFailure"
           },
-          "400": {
-            "$ref": "#/components/responses/InvalidRequest"
+          "200": {
+            "description": "Integration state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Integration"
+                }
+              }
+            }
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
@@ -5517,23 +5646,68 @@
           "kind": {
             "type": "string",
             "maxLength": 40
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "config": {
+            "type": "object"
+          },
+          "secret": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "writeOnly": true
           }
         }
       },
-      "Integration": {
+      "IntegrationPatch": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "config_revision"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "config": {
+            "type": "object"
+          },
+          "config_revision": {
+            "type": "integer"
+          }
+        }
+      },
+      "IntegrationSecret": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "secret"
+        ],
+        "properties": {
+          "secret": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "writeOnly": true
+          },
+          "secret_version": {
+            "type": "integer"
+          }
+        }
+      },
+      "IntegrationKind": {
         "type": "object",
         "additionalProperties": false,
         "required": [
           "kind",
           "supported",
           "unsupported_reason",
-          "enabled",
-          "status",
-          "observed_version",
-          "error_code",
-          "last_probe_at",
-          "config_revision",
-          "capabilities"
+          "multiple",
+          "secret"
         ],
         "properties": {
           "kind": {
@@ -5548,10 +5722,48 @@
               "null"
             ],
             "enum": [
-              "SECRET_STORE_REQUIRED",
-              "NOT_IMPLEMENTED",
+              "TLS_CLIENT_REQUIRED",
+              "SMTP_CLIENT_REQUIRED",
               null
             ]
+          },
+          "multiple": {
+            "type": "boolean"
+          },
+          "secret": {
+            "type": "boolean"
+          }
+        }
+      },
+      "Integration": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "enabled",
+          "status",
+          "observed_version",
+          "error_code",
+          "last_probe_at",
+          "config_revision",
+          "capabilities",
+          "config",
+          "details",
+          "has_secret",
+          "secret_version",
+          "retry_after_ms"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
           },
           "enabled": {
             "type": "boolean"
@@ -5559,30 +5771,24 @@
           "status": {
             "type": "string",
             "enum": [
-              "not_configured",
               "disabled",
               "unknown",
+              "detected",
               "connected",
               "unavailable"
-            ]
+            ],
+            "description": "detected = local runtime found only; connected = network/vault verified. Neither implies execution readiness."
           },
           "observed_version": {
             "type": [
               "string",
               "null"
-            ],
-            "maxLength": 64
+            ]
           },
           "error_code": {
             "type": [
               "string",
               "null"
-            ],
-            "enum": [
-              "BINARY_NOT_FOUND",
-              "PROBE_TIMEOUT",
-              "PROBE_FAILED",
-              null
             ]
           },
           "last_probe_at": {
@@ -5597,11 +5803,31 @@
           "capabilities": {
             "type": "array",
             "items": {
-              "type": "string",
-              "enum": [
-                "cli_available"
-              ]
+              "type": "string"
             }
+          },
+          "config": {
+            "type": "object",
+            "description": "Safe configuration (no credentials; vault path is replaced by vault_name)"
+          },
+          "details": {
+            "type": "object",
+            "description": "Verification tiers: installed, authentication, connectivity, capability, execution_ready (always false in this release) plus kind-specific facts"
+          },
+          "has_secret": {
+            "type": "boolean"
+          },
+          "secret_version": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "retry_after_ms": {
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         }
       },
@@ -5609,9 +5835,16 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
+          "kinds",
           "items"
         ],
         "properties": {
+          "kinds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IntegrationKind"
+            }
+          },
           "items": {
             "type": "array",
             "items": {

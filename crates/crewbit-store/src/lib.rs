@@ -13,6 +13,7 @@ pub mod crypto;
 pub mod error;
 pub mod repo;
 pub mod store;
+pub mod vault;
 
 pub use crypto::{
     MIN_PASSWORD_LEN, SessionToken, hash_password, is_rejected_default, validate_password_strength,

@@ -457,3 +457,81 @@ async fn local_storage_state_blocks_until_manifest_verified() {
     // SCM is independent and still not_configured.
     assert_eq!(blocked.scm_state, ScmState::NotConfigured);
 }
+
+type MigratedRow = (
+    String,
+    String,
+    i64,
+    String,
+    i64,
+    Option<String>,
+    String,
+    i64,
+);
+
+/// Migration 0017 rebuilds `integrations` into instance rows; a database created at 0016 keeps its data.
+#[tokio::test]
+async fn migration_0017_preserves_integration_rows_from_0016() {
+    use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("crewbit.sqlite");
+    let old = sqlx::migrate::Migrator {
+        migrations: std::borrow::Cow::Owned(
+            crewbit_store::MIGRATOR
+                .migrations
+                .iter()
+                .filter(|m| m.version <= 16)
+                .cloned()
+                .collect(),
+        ),
+        ..sqlx::migrate::Migrator::DEFAULT
+    };
+    let pool = SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(
+            SqliteConnectOptions::new()
+                .filename(&path)
+                .create_if_missing(true)
+                .foreign_keys(true),
+        )
+        .await
+        .expect("open");
+    old.run(&pool).await.expect("migrate to 0016");
+    sqlx::query("INSERT INTO integrations(id,kind,enabled,status,config_revision,observed_version,capabilities_json,created_at,updated_at) VALUES('codex','codex',1,'connected',3,'codex-cli 1.0','[\"cli\"]',10,20)")
+        .execute(&pool)
+        .await
+        .expect("seed 0016 row");
+    sqlx::query("INSERT INTO integrations(id,kind,enabled,status,created_at,updated_at) VALUES('open_code','open_code',0,'disabled',11,21)")
+        .execute(&pool)
+        .await
+        .expect("seed disabled row");
+    pool.close().await;
+
+    let pool = migrate_store(&path).await;
+    let rows: Vec<MigratedRow> = sqlx::query_as(
+        "SELECT id,kind,enabled,status,config_revision,observed_version,capabilities_json,created_at FROM integrations ORDER BY id",
+    )
+    .fetch_all(&pool)
+    .await
+    .expect("rows");
+    assert_eq!(rows.len(), 2);
+    // A CLI that merely answered --version is "detected", never "connected", after the tiering change.
+    assert_eq!(rows[0].0, "codex");
+    assert_eq!(
+        (rows[0].2, rows[0].3.as_str(), rows[0].4),
+        (1, "detected", 3)
+    );
+    assert_eq!(rows[0].5.as_deref(), Some("codex-cli 1.0"));
+    assert_eq!(rows[0].6, "[\"cli\"]");
+    assert_eq!(rows[0].7, 10);
+    assert_eq!(
+        (rows[1].0.as_str(), rows[1].2, rows[1].3.as_str()),
+        ("open_code", 0, "disabled")
+    );
+    let secret_ref: Option<String> =
+        sqlx::query_scalar("SELECT secret_ref FROM integrations WHERE id='codex'")
+            .fetch_one(&pool)
+            .await
+            .expect("secret_ref column");
+    assert!(secret_ref.is_none());
+}
