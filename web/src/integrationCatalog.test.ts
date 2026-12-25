@@ -82,7 +82,7 @@ import type {Integration,IntegrationKind} from './lib/api/auth';
 import {backoffText,probeError,stateLabel} from './integrationCatalog';
 const inst=(o:Partial<Integration>):Integration=>({id:'x',kind:'codex',name:'x',enabled:true,status:'detected',observed_version:null,error_code:null,last_probe_at:null,
   config_revision:1,capabilities:[],config:{},details:{},has_secret:false,secret_version:null,retry_after_ms:null,...o} as Integration);
-const kind=(k:string,o:Partial<IntegrationKind>={}):IntegrationKind=>({kind:k,supported:true,unsupported_reason:null,multiple:false,secret:false,execution_check:false,...o});
+const kind=(k:string,o:Partial<IntegrationKind>={}):IntegrationKind=>({kind:k,supported:true,unsupported_reason:null,multiple:false,secret:false,execution_check:false,delivery_check:false,...o});
 
 test('a detected CLI is never Healthy; only network or vault verification is (T20)',()=>{
   const cli=integrationCatalog(undefined,true,[inst({})],[kind('codex')]).find(m=>m.id==='codex')!;
@@ -97,11 +97,12 @@ test('a detected CLI is never Healthy; only network or vault verification is (T2
   expect(saved.status).toBe('Configured');
 });
 
-test('setup follows server capabilities, with honest reasons for unsupported kinds (T20)',()=>{
-  const items=integrationCatalog(undefined,true,[],[kind('telegram',{supported:false,unsupported_reason:'TLS_CLIENT_REQUIRED'}),kind('anthropic',{multiple:true})]);
-  expect(items.find(m=>m.id==='telegram')).toMatchObject({setup:false,unsupported:'TLS_CLIENT_REQUIRED'});
+test('setup follows server capabilities; every catalog kind is now implemented (T20)',()=>{
+  const items=integrationCatalog(undefined,true,[],[kind('telegram',{secret:true,multiple:true,delivery_check:true}),kind('anthropic',{multiple:true})]);
+  expect(items.find(m=>m.id==='telegram')).toMatchObject({setup:true,unsupported:undefined,status:'Not configured'});
   expect(items.find(m=>m.id==='anthropic')).toMatchObject({setup:true,status:'Not configured'});
-  expect(probeError('TLS_CLIENT_REQUIRED',false)).toContain('TLS');
+  expect(probeError('TLS_CERTIFICATE_INVALID',false)).toContain('ertifikat');
+  expect(probeError('TLS_CLIENT_REQUIRED',false)).toBe('Integrasi tidak dapat diverifikasi.');
   expect(probeError('SOMETHING_NEW',true)).toBe('The integration could not be verified.');
   expect(backoffText(1500,true)).toBe('Retry available in 2s.');
   expect(backoffText(null,true)).toBe('');
@@ -119,4 +120,15 @@ test('lifecycle labels separate installed, connected, failed and execution-ready
   const ready=integrationCatalog(undefined,true,[inst({status:'connected',details:{execution_ready:true} as never})],[kind('codex')]).find(m=>m.id==='codex')!;
   expect(ready.status).toBe('Execution ready');
   expect(integrationCatalog(undefined,true).find(m=>m.id==='markdown')!.status).toBe('Built in');
+});
+
+import {securityState,deliveryLine,attributionLine} from './integrationCatalog';
+test('security, delivery and attribution lines never overstate what was verified (T20)',()=>{
+  expect(securityState(inst({config:{allow_unauthenticated:true},details:{authentication:'none'}} as unknown as Partial<Integration>),true).key).toBe('unauthenticated');
+  expect(securityState(inst({details:{authentication:'verified'}} as unknown as Partial<Integration>),true).key).toBe('authenticated');
+  expect(securityState(inst({details:{authentication:'rejected'}} as unknown as Partial<Integration>),false).text).toContain('ditolak');
+  expect(securityState(inst({details:{authentication:'none'}} as unknown as Partial<Integration>),true).key).toBe('');
+  expect(deliveryLine(inst({details:{last_delivery:{ok:false,at:1,error:'DELIVERY_FAILED'}}} as unknown as Partial<Integration>),true)).toContain('failed');
+  expect(deliveryLine(inst({}),true)).toBe('');
+  expect(attributionLine(inst({details:{attribution:{state:'pending',opted_in:true}}} as unknown as Partial<Integration>),true)).toBe('Co-author attribution: opted in · official identity pending maintainer verification');
 });

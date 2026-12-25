@@ -13,13 +13,17 @@ export type FieldDef={
   options?:ReadonlyArray<readonly [string,L]>;
   required?:boolean;
   rows?:number;
+  /** Shown only while another field has one of these values (e.g. GitHub mode). */
+  when?:{key:string;in:readonly string[]};
+  /** Checkbox that stays disabled (and cleared) until another checkbox is ticked. */
+  enabledBy?:string;
 };
 export type FormDef={intro?:L;fields:readonly FieldDef[]};
 
 const LOCALHOST:L=['"localhost" and 127.0.0.1 mean the machine running the Crewbit server, not your browser or personal computer.','"localhost" dan 127.0.0.1 berarti mesin yang menjalankan server Crewbit, bukan browser atau komputer pribadi Anda.'];
 const name=(required=true):FieldDef=>({key:'name',type:'text',target:'name',label:['Configuration name','Nama konfigurasi'],required});
 const allowLocal:FieldDef={key:'allow_local',type:'checkbox',target:'config',label:['Allow a local or private-network endpoint (self-hosted gateway)','Izinkan endpoint lokal atau jaringan privat (gateway self-hosted)'],hint:LOCALHOST};
-const noAuth:FieldDef={key:'allow_unauthenticated',type:'checkbox',target:'config',label:['This endpoint is intentionally unauthenticated','Endpoint ini sengaja tanpa autentikasi'],hint:['Only for a trusted local service. It is shown as unauthenticated and no credential is stored.','Hanya untuk layanan lokal tepercaya. Ditampilkan sebagai tanpa autentikasi dan tidak ada kredensial yang disimpan.']};
+const noAuth:FieldDef={key:'allow_unauthenticated',type:'checkbox',target:'config',enabledBy:'allow_local',label:['This private endpoint is intentionally unauthenticated','Endpoint privat ini sengaja tanpa autentikasi'],hint:['Needs the local/private option above. Only for a service you run on a private network: it is shown as unauthenticated, no credential is stored, and public addresses are refused.','Membutuhkan opsi lokal/privat di atas. Hanya untuk layanan yang Anda jalankan di jaringan privat: ditampilkan sebagai tanpa autentikasi, tidak ada kredensial disimpan, dan alamat publik ditolak.']};
 const secret=(label:L,hint?:L):FieldDef=>({key:'secret',type:'password',target:'secret',label,hint,required:true});
 const url=(key:string,label:L,example:string,hint?:L):FieldDef=>({key,type:'url',target:'config',label,example,hint,required:true});
 const models=(required:boolean):FieldDef=>({key:'models',type:'textarea',target:'config',rows:3,required,label:required?['Models (one per line)','Model (satu per baris)']:['Manual models (optional, one per line)','Model manual (opsional, satu per baris)'],hint:required?['This provider has no model list endpoint; name the models you use.','Provider ini tidak punya daftar model; sebutkan model yang dipakai.']:['Used when the endpoint cannot list models.','Dipakai bila endpoint tidak dapat menampilkan daftar model.']});
@@ -41,15 +45,38 @@ export const forms:Readonly<Record<string,FormDef>>={
   'custom-model':{intro:['A manually configured provider for endpoints that cannot list their models.','Provider yang dikonfigurasi manual untuk endpoint yang tidak dapat menampilkan daftar model.'],fields:[
     name(),{key:'protocol',type:'select',target:'config',required:true,label:['API protocol','Protokol API'],options:[['openai',['OpenAI','OpenAI']],['anthropic',['Anthropic','Anthropic']]]},
     url('base_url',['Base URL','Base URL'],'https://llm.example.com/v1'),allowLocal,secret(['API key','Kunci API']),models(true),noAuth]},
-  github:{intro:['Supervised mode uses the GitHub CLI session already signed in on this server; no token is stored. GitHub App and scoped-token modes need the HTTPS client dependency, which is pending owner approval. Official Crewbit identity stays pending until the maintainer manifest exists.','Mode terawasi memakai sesi GitHub CLI yang sudah masuk di server ini; tidak ada token yang disimpan. Mode GitHub App dan token terbatas membutuhkan dependensi klien HTTPS yang menunggu persetujuan owner. Identitas resmi Crewbit tetap tertunda sampai manifes maintainer tersedia.'],fields:[]},
+  telegram:{intro:['Create a bot with @BotFather, copy its token here and enter the chat the bot may write to. Connecting verifies the token and the chat; it sends no message. "Send test notification" sends one fixed message after you confirm.','Buat bot lewat @BotFather, salin tokennya ke sini, dan isi chat tujuan bot. Menghubungkan hanya memverifikasi token dan chat; tidak ada pesan terkirim. "Kirim notifikasi uji" mengirim satu pesan tetap setelah Anda konfirmasi.'],fields:[
+    name(),secret(['Bot token','Token bot']),{key:'chat_id',type:'text',target:'config',required:true,label:['Chat ID','ID chat'],example:'-1001234567890',hint:['Numeric chat id or @channelusername the bot can post to.','ID chat numerik atau @namakanal tempat bot dapat mengirim.']},
+    {key:'api_base',type:'url',target:'config',label:['Bot API address (optional)','Alamat Bot API (opsional)'],example:'https://api.telegram.org',hint:['Leave empty for Telegram. Set only for a self-hosted Bot API server.','Kosongkan untuk Telegram. Isi hanya untuk server Bot API self-hosted.']},allowLocal]},
+  discord:{intro:['Paste a channel webhook URL (Channel settings → Integrations → Webhooks). The URL is the credential and is stored encrypted. Connecting only reads the webhook; "Send test notification" posts one fixed message after you confirm.','Tempel URL webhook kanal (Pengaturan kanal → Integrasi → Webhook). URL ini adalah kredensial dan disimpan terenkripsi. Menghubungkan hanya membaca webhook; "Kirim notifikasi uji" mengirim satu pesan tetap setelah Anda konfirmasi.'],fields:[
+    name(),secret(['Webhook URL','URL webhook'],['https://discord.com/api/webhooks/<id>/<token>','https://discord.com/api/webhooks/<id>/<token>']),allowLocal]},
+  email:{intro:['Outgoing mail through your SMTP server. Certificates and host names are always verified; the password is only sent after the connection is encrypted. Connecting signs in without sending mail.','Surel keluar lewat server SMTP Anda. Sertifikat dan nama host selalu diverifikasi; kata sandi hanya dikirim setelah koneksi terenkripsi. Menghubungkan hanya masuk tanpa mengirim surel.'],fields:[
+    name(),{key:'host',type:'text',target:'config',required:true,label:['SMTP host','Host SMTP'],example:'smtp.example.com'},
+    {key:'port',type:'text',target:'config',required:true,label:['Port','Port'],example:'587',hint:['587 with STARTTLS, 465 with implicit TLS.','587 dengan STARTTLS, 465 dengan TLS implisit.']},
+    {key:'security',type:'select',target:'config',required:true,label:['Encryption','Enkripsi'],options:[['starttls',['STARTTLS (upgrade after connecting)','STARTTLS (ditingkatkan setelah terhubung)']],['tls',['TLS (implicit)','TLS (implisit)']],['none',['None (private network only)','Tanpa (hanya jaringan privat)']]],hint:['"None" is only accepted for a local or private server you approved below.','"Tanpa" hanya diterima untuk server lokal atau privat yang Anda izinkan di bawah.']},
+    {key:'username',type:'text',target:'config',required:true,label:['Username','Nama pengguna']},secret(['Password','Kata sandi']),
+    {key:'from',type:'text',target:'config',required:true,label:['Sender address','Alamat pengirim'],example:'crewbit@example.com'},
+    {key:'to',type:'text',target:'config',required:true,label:['Recipient address','Alamat penerima'],example:'owner@example.com'},allowLocal]},
+  github:{intro:['Supervised uses the GitHub CLI session already signed in on this server; no token is stored. A scoped token or your own GitHub App is verified over HTTPS with certificate checks. The co-author option only records your choice: Crewbit never claims an official identity until a maintainer-verified manifest exists.','Terawasi memakai sesi GitHub CLI yang sudah masuk di server ini; tidak ada token disimpan. Token terbatas atau GitHub App milik Anda diverifikasi lewat HTTPS dengan pemeriksaan sertifikat. Opsi co-author hanya mencatat pilihan Anda: Crewbit tidak pernah mengklaim identitas resmi sebelum manifes terverifikasi maintainer tersedia.'],fields:[
+    {key:'mode',type:'select',target:'config',required:true,label:['Connection mode','Mode koneksi'],options:[['supervised',['Supervised GitHub CLI session','Sesi GitHub CLI terawasi']],['scoped_token',['Scoped access token','Token akses terbatas']],['own_app',['My own GitHub App','GitHub App milik saya']]]},
+    {key:'token',type:'password',target:'secret',required:true,label:['Access token (fine-grained, repository scoped)','Token akses (fine-grained, terbatas repositori)'],hint:['Minimum: Contents and Pull requests read/write on the one repository. Never a classic all-repo token.','Minimum: Contents dan Pull requests baca/tulis pada satu repositori. Bukan token klasik semua repo.'],when:{key:'mode',in:['scoped_token']}},
+    {key:'app_id',type:'text',target:'config',required:true,label:['App ID','App ID'],when:{key:'mode',in:['own_app']}},
+    {key:'installation_id',type:'text',target:'config',required:true,label:['Installation ID','Installation ID'],when:{key:'mode',in:['own_app']}},
+    {key:'private_key',type:'textarea',target:'secret',rows:5,required:true,label:['App private key (PEM)','Kunci privat App (PEM)'],hint:['Paste the whole PEM file. It is stored encrypted and never shown again.','Tempel seluruh berkas PEM. Disimpan terenkripsi dan tidak pernah ditampilkan lagi.'],when:{key:'mode',in:['own_app']}},
+    {key:'repository',type:'text',target:'config',label:['Repository (optional)','Repositori (opsional)'],example:'owner/name',hint:['When set, push permission on this repository is verified.','Bila diisi, izin push pada repositori ini diverifikasi.'],when:{key:'mode',in:['scoped_token','own_app']}},
+    {key:'api_base',type:'url',target:'config',label:['API address (optional)','Alamat API (opsional)'],example:'https://api.github.com',hint:['Leave empty for github.com; set for GitHub Enterprise.','Kosongkan untuk github.com; isi untuk GitHub Enterprise.'],when:{key:'mode',in:['scoped_token','own_app']}},
+    {...allowLocal,when:{key:'mode',in:['scoped_token','own_app']}},
+    {key:'coauthor_opt_in',type:'checkbox',target:'config',label:['Allow Crewbit co-author attribution for this repository','Izinkan atribusi co-author Crewbit untuk repositori ini'],hint:['Off by default. The trailer stays pending until the official identity is verified.','Nonaktif secara default. Trailer tetap tertunda sampai identitas resmi terverifikasi.']}]},
   obsidian:{intro:['Optional. Pick a vault folder that exists on this server. Read only is the default; Crewbit never writes to a read-only vault. No credential is involved.','Opsional. Pilih folder vault yang ada di server ini. Hanya-baca adalah default; Crewbit tidak pernah menulis ke vault hanya-baca. Tidak ada kredensial.'],fields:[
     {key:'path',type:'text',target:'config',required:true,label:['Vault folder on the server','Folder vault di server'],example:'/home/user/Notes',hint:['Absolute path on the Crewbit server, not on your own computer.','Path absolut di server Crewbit, bukan di komputer Anda.']},
     {key:'access',type:'select',target:'config',required:true,label:['Access','Akses'],options:[['read_only',['Read only','Hanya baca']],['read_write',['Read and write','Baca dan tulis']]]}]},
   webhooks:{intro:['Outbound events are posted to this receiver. Testing sends exactly one clearly labelled crewbit.test event.','Peristiwa keluar dikirim ke penerima ini. Pengujian mengirim tepat satu peristiwa crewbit.test yang berlabel jelas.'],fields:[
-    name(),url('url',['Receiver URL','URL penerima'],'https://hooks.example.com/crewbit'),allowLocal,secret(['Bearer token','Token bearer']),noAuth]}
+    name(),url('url',['Receiver URL','URL penerima'],'https://hooks.example.com/crewbit'),allowLocal,secret(['Bearer token','Token bearer'])]}
 };
 
 export type Values=Record<string,string|boolean>;
+/** A field is shown only when its `when` condition holds. */
+export const visible=(f:FieldDef,v:Values)=>!f.when||f.when.in.includes(String(v[f.when.key]??''));
 export function initialValues(kind:string,existing?:Integration):Values{
   const cfg=(existing?.config??{}) as Record<string,unknown>;
   const v:Values={};
@@ -59,7 +86,7 @@ export function initialValues(kind:string,existing?:Integration):Values{
     else if(f.type==='checkbox')v[f.key]=cfg[f.key]===true;
     else if(f.key==='models')v[f.key]=Array.isArray(cfg.models)?(cfg.models as string[]).join('\n'):'';
     else if(f.type==='select')v[f.key]=String(cfg[f.key]??f.options?.[0]?.[0]??'');
-    else v[f.key]=f.key==='path'?'':String(cfg[f.key]??'');
+    else v[f.key]=f.key==='path'?'':cfg[f.key]==null?'':String(cfg[f.key]);
   }
   return v;
 }
@@ -68,22 +95,38 @@ const messages={
   url:['Enter a full http:// or https:// address without a username, query or fragment.','Masukkan alamat http:// atau https:// lengkap tanpa nama pengguna, query, atau fragment.'],
   v1:['Use the server root without /v1.','Gunakan root server tanpa /v1.'],
   path:['Enter an absolute path without "..".','Masukkan path absolut tanpa "..".'],
-  models:['At most 50 models of up to 120 characters.','Maksimal 50 model dengan panjang hingga 120 karakter.']
+  models:['At most 50 models of up to 120 characters.','Maksimal 50 model dengan panjang hingga 120 karakter.'],
+  digits:['Digits only.','Hanya angka.'],
+  port:['Enter a port from 1 to 65535.','Masukkan port 1 sampai 65535.'],
+  repo:['Use owner/name.','Gunakan pemilik/nama.'],
+  mailbox:['Enter a valid e-mail address.','Masukkan alamat surel yang valid.'],
+  host:['Enter a host name or IP address only.','Masukkan hanya nama host atau alamat IP.'],
+  unauth:['Tick the local/private option first: unauthenticated access is only allowed for a private endpoint.','Centang opsi lokal/privat dahulu: akses tanpa autentikasi hanya diizinkan untuk endpoint privat.'],
+  key:['Paste the complete PEM private key.','Tempel kunci privat PEM lengkap.'],
+  webhook:['Enter the full webhook URL from Discord.','Masukkan URL webhook lengkap dari Discord.']
 } as const;
-export const secretRequired=(kind:string,v:Values)=>(forms[kind]?.fields??[]).some(f=>f.target==='secret')&&v.allow_unauthenticated!==true;
+/** Whether the visible form needs a credential: it has a visible secret field and is not an approved unauthenticated endpoint. */
+export const secretRequired=(kind:string,v:Values)=>(forms[kind]?.fields??[]).some(f=>f.target==='secret'&&visible(f,v))&&v.allow_unauthenticated!==true;
 /** Frontend validation; the server stays authoritative. `hasSecret` = a credential is already stored (editing). */
 export function validate(kind:string,v:Values,en:boolean,hasSecret:boolean):Record<string,string>{
   const err:Record<string,string>={};
   const i=en?0:1;
   for(const f of forms[kind]?.fields??[]){
+    if(!visible(f,v))continue;
     const raw=v[f.key];
     const text=typeof raw==='string'?raw.trim():'';
     if(f.target==='secret'){
       if(secretRequired(kind,v)&&!hasSecret&&!text)err[f.key]=messages.required[i];
       else if(raw&&!text)err[f.key]=messages.required[i];
+      else if(text&&f.key==='private_key'&&!/-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(text))err[f.key]=messages.key[i];
+      else if(text&&kind==='discord'&&!/^https?:\/\/[^\s/?#@]+\/api\/webhooks\/\d+\/[\w-]+$/.test(text))err[f.key]=messages.webhook[i];
       continue;
     }
-    if(f.required&&f.type!=='checkbox'&&!text){err[f.key]=messages.required[i];continue;}
+    if(f.type==='checkbox'){
+      if(f.key==='allow_unauthenticated'&&raw===true&&v.allow_local!==true)err[f.key]=messages.unauth[i];
+      continue;
+    }
+    if(f.required&&!text){err[f.key]=messages.required[i];continue;}
     if(f.type==='url'&&text){
       const ok=/^https?:\/\/[^\s/?#@]+(\/[^\s?#]*)?$/.test(text);
       if(!ok)err[f.key]=messages.url[i];
@@ -94,6 +137,11 @@ export function validate(kind:string,v:Values,en:boolean,hasSecret:boolean):Reco
       const list=text.split(/[\n,]/).map(m=>m.trim()).filter(Boolean);
       if(list.length>50||list.some(m=>m.length>120))err[f.key]=messages.models[i];
     }
+    if((f.key==='app_id'||f.key==='installation_id')&&text&&!/^\d{1,20}$/.test(text))err[f.key]=messages.digits[i];
+    if(f.key==='port'&&text&&(!/^\d{1,5}$/.test(text)||Number(text)<1||Number(text)>65535))err[f.key]=messages.port[i];
+    if(f.key==='repository'&&text&&!/^[\w.-]{1,100}\/[\w.-]{1,100}$/.test(text))err[f.key]=messages.repo[i];
+    if((f.key==='from'||f.key==='to')&&text&&!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(text))err[f.key]=messages.mailbox[i];
+    if(f.key==='host'&&text&&!/^[A-Za-z0-9.:-]{1,253}$/.test(text))err[f.key]=messages.host[i];
   }
   return err;
 }
@@ -101,13 +149,18 @@ export function payload(kind:string,v:Values):{name?:string;config:IntegrationCo
   const config:IntegrationConfig={};
   let name:string|undefined,secretValue:string|undefined;
   for(const f of forms[kind]?.fields??[]){
+    if(!visible(f,v))continue;
     const raw=v[f.key];
     if(f.target==='name')name=String(raw).trim()||undefined;
     else if(f.target==='secret')secretValue=String(raw).trim()||undefined;
-    else if(f.type==='checkbox')config[f.key]=raw===true;
+    else if(f.type==='checkbox')config[f.key]=raw===true&&(!f.enabledBy||v[f.enabledBy]===true);
     else if(f.key==='models')config.models=String(raw).split(/[\n,]/).map(m=>m.trim()).filter(Boolean);
-    else config[f.key]=String(raw).trim();
+    else if(f.key==='port')config.port=Number(String(raw).trim());
+    else{
+      const text=String(raw).trim();
+      // Optional empty fields are omitted so the server applies its documented default.
+      if(text||f.required)config[f.key]=text;
+    }
   }
-  if(kind==='github')config.mode='supervised';
   return {name,config,secret:secretValue};
 }

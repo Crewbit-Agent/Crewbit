@@ -3,7 +3,7 @@
   // button; a card opens its own dedicated dialog directly, so the integration type is never editable inside a form.
   import Icon from './Icon.svelte';
   import DialogClose from './DialogClose.svelte';
-  import {forms,initialValues,validate,payload,secretRequired,type FieldDef,type Values} from './integrationForms';
+  import {forms,initialValues,validate,payload,secretRequired,visible,type FieldDef,type Values} from './integrationForms';
   import {probeError,unsupportedReason} from './integrationCatalog';
   import {AuthApiError,createIntegration,updateIntegration,rotateIntegrationSecret,type Integration} from './lib/api/auth';
   type Card={id:string;name:string;glyph:string;logo?:{file:string;kind:string};setup:boolean;unsupported?:string};
@@ -21,7 +21,10 @@
   $: hasSecret=!!existing?.has_secret;
   $: editing=!!existing;
   $: needsSecret=secretRequired(kind,values);
-  const t=(pair:readonly [string,string])=>pair[en?0:1];
+  // Unauthenticated access is only ever offered together with the private-endpoint option.
+  $: if(values.allow_unauthenticated===true&&values.allow_local!==true)values.allow_unauthenticated=false;
+  // Reactive on `en`, so an open or reused dialog re-renders its copy when the language changes.
+  $: t=(pair:readonly [string,string])=>pair[en?0:1];
   export function choose(){
     if(!signedIn()){reauth();return;}
     chooser.showModal();
@@ -62,7 +65,7 @@
       saved(next);
       wipe();dialog.close();
     }catch(e){formError=message(e);await reload();}
-    finally{if(values.secret)values.secret='';busy=false;}
+    finally{for(const f of def?.fields??[])if(f.target==='secret'&&values[f.key])values[f.key]='';busy=false;}
   }
   function onClose(){wipe();errors={};formError='';existing=undefined;}
   const id=(f:FieldDef)=>'ig-form-'+f.key.replace(/_/g,'-');
@@ -95,12 +98,12 @@
     <div class="dialog-body"><div class="od-stack g16">
       {#if formError}<p class="notice danger" role="alert" data-ig-form-error>{formError}</p>{/if}
       {#if def?.intro}<p class="muted">{t(def.intro)}</p>{/if}
-      {#each def?.fields??[] as f (kind+':'+f.key)}
+      {#each (def?.fields??[]).filter(x=>visible(x,values)) as f (kind+':'+f.key)}
         {@const bad=errors[f.key]}
         {@const mandatory=f.target==='secret'?needsSecret&&!hasSecret:!!f.required}
         {#if f.type==='checkbox'}
           <div class="od-field field ig-check">
-            <label class="od-row g8"><input id={id(f)} type="checkbox" disabled={busy} bind:checked={values[f.key] as boolean}/><span>{t(f.label)}</span></label>
+            <label class="od-row g8"><input id={id(f)} type="checkbox" disabled={busy||(!!f.enabledBy&&values[f.enabledBy]!==true)} bind:checked={values[f.key] as boolean}/><span>{t(f.label)}</span></label>
             {#if f.hint}<small>{t(f.hint)}</small>{/if}
           </div>
         {:else}
@@ -109,7 +112,7 @@
             {#if f.type==='select'}
               <select id={id(f)} disabled={busy} bind:value={values[f.key]} aria-invalid={!!bad}>{#each f.options??[] as o (o[0])}<option value={o[0]}>{t(o[1])}</option>{/each}</select>
             {:else if f.type==='textarea'}
-              <textarea id={id(f)} rows={f.rows??3} disabled={busy} bind:value={values[f.key]} aria-invalid={!!bad} aria-describedby={id(f)+'-hint'}></textarea>
+              <textarea id={id(f)} rows={f.rows??3} disabled={busy} bind:value={values[f.key]} aria-invalid={!!bad} aria-required={mandatory} autocomplete="off" spellcheck="false" aria-describedby={id(f)+'-hint'} placeholder={f.target==='secret'&&hasSecret?(en?'Stored — leave empty to keep':'Tersimpan — kosongkan untuk mempertahankan'):''}></textarea>
             {:else if f.type==='password'}
               <div class="od-row g8 ig-secret">
                 <input id={id(f)} type={reveal[f.key]?'text':'password'} autocomplete="new-password" spellcheck="false" maxlength="4096" disabled={busy} bind:value={values[f.key]} aria-invalid={!!bad} aria-required={mandatory} aria-describedby={id(f)+'-hint'} placeholder={hasSecret?(en?'Stored — leave empty to keep':'Tersimpan — kosongkan untuk mempertahankan'):''}/>

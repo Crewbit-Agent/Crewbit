@@ -1,13 +1,13 @@
 <script lang="ts">
   import {onMount} from 'svelte';
-  import {groups,integrationCatalog,providerProtocol,probeError,unsupportedReason,backoffText,tierSummary,instanceLine} from './integrationCatalog';
+  import {groups,integrationCatalog,providerProtocol,probeError,unsupportedReason,backoffText,tierSummary,instanceLine,securityState,deliveryLine,attributionLine} from './integrationCatalog';
   import IntegrationDialogs from './IntegrationDialogs.svelte';
   import {policyFields} from './settingsPolicy';
   import AccessPanels from './AccessPanels.svelte';
   export let signOut:()=>Promise<void>;
   export let passwordChanged:()=>void;
   import Icon from './Icon.svelte';
-  import {AuthApiError,hasSessionToken,changeNotice,getAppearance,getInbox,saveAppearance,listIntegrations,integrationAction,deleteIntegration,deleteIntegrationSecret,verifyIntegrationExecution,
+  import {AuthApiError,hasSessionToken,changeNotice,getAppearance,getInbox,saveAppearance,listIntegrations,integrationAction,deleteIntegration,deleteIntegrationSecret,verifyIntegrationExecution,sendIntegrationTest,subscribeIntegrationEvents,
     type AgentRegistry,type Integration,type IntegrationKind,type IntegrationAction,type Appearance,type Notice,type NoticeChange,type Project} from './lib/api/auth';
   export let navigate:(key:string)=>void;
   export let route:string;
@@ -103,15 +103,22 @@
         (en?'Request failed. Reload to check the current state.':'Permintaan gagal. Muat ulang untuk memeriksa status.');
     }finally{busy=false;}
   }
+  let live:()=>void=()=>{};
+  let refresh:ReturnType<typeof setTimeout>|undefined;
   onMount(()=>{
     mounted=true;
+    // Status changes arrive over SSE (no polling); bursts are coalesced into one list refresh.
+    if(integrations)live=subscribeIntegrationEvents(()=>{
+      if(refresh)clearTimeout(refresh);
+      refresh=setTimeout(()=>{if(mounted&&!busy)void reload();},150);
+    });
     void run(async()=>{
       if(inbox)notices=await getInbox();
       else if(integrations)await reload();
       else if(!integrations){saved=await getAppearance()??saved;}
       ready=true;
     });
-    return ()=>{mounted=false;};
+    return ()=>{mounted=false;live();if(refresh)clearTimeout(refresh);};
   });
   async function reload(){
     const list=await listIntegrations().catch(()=>({kinds:[],items:[]}));
@@ -132,6 +139,14 @@
     if(!confirm(en?'This sends one short test prompt to the runtime. It may use your subscription or API quota. Continue?':'Ini mengirim satu prompt uji singkat ke runtime dan dapat memakai kuota langganan atau API Anda. Lanjutkan?'))return;
     void run(async()=>{
       const next=await verifyIntegrationExecution(i.id).catch(async e=>{await reload();throw e;});
+      swap(next);
+    });
+  }
+  function sendTest(i:Integration){
+    if(!hasSessionToken()){reauth();return;}
+    if(!confirm(en?'This sends one fixed test message through this channel. Continue?':'Ini mengirim satu pesan uji tetap melalui kanal ini. Lanjutkan?'))return;
+    void run(async()=>{
+      const next=await sendIntegrationTest(i.id).catch(async e=>{await reload();throw e;});
       swap(next);
     });
   }
@@ -265,6 +280,9 @@
                       <p><b>{inst.name}</b> · {instanceLine(inst,en)}</p>
                       {#if inst.error_code}<p role="status" data-integration-error={inst.error_code}>{probeError(inst.error_code,en)} {backoffText(inst.retry_after_ms,en)}</p>{/if}
                       {#if inst.status==='detected'}<p>{en?'Installed only. Authentication, capability and execution readiness are not verified.':'Hanya terpasang. Autentikasi, kapabilitas, dan kesiapan eksekusi belum diverifikasi.'}</p>{/if}
+                      {#if securityState(inst,en)}<p class="muted" data-integration-security={securityState(inst,en).key}>{securityState(inst,en).text}</p>{/if}
+                      {#if deliveryLine(inst,en)}<p class="muted" data-integration-delivery>{deliveryLine(inst,en)}</p>{/if}
+                      {#if attributionLine(inst,en)}<p class="muted" data-integration-attribution>{attributionLine(inst,en)}</p>{/if}
                       {#if tierSummary(inst.details)}<p class="muted" data-integration-tiers>{tierSummary(inst.details)}</p>{/if}
                       {#if inst.capabilities.length}<p class="muted" data-integration-capabilities>{inst.capabilities.slice(0,20).join(' · ')}</p>{/if}
                       <div class="od-cluster g8">
@@ -276,6 +294,7 @@
                           <button class="btn secondary compact" data-action="igDisable" data-value={inst.id} disabled={busy} on:click={()=>act(inst.id,'disable')}><span>{en?'Disable':'Nonaktifkan'}</span></button>
                         {/if}
                         {#if item.def?.execution_check&&inst.enabled&&(inst.status==='connected'||inst.status==='detected')}<button class="btn secondary compact" data-action="igVerify" data-value={inst.id} disabled={busy} on:click={()=>verifyExecution(inst)}><span>{en?'Verify execution':'Verifikasi eksekusi'}</span></button>{/if}
+                        {#if item.def?.delivery_check&&inst.enabled&&inst.status==='connected'}<button class="btn secondary compact" data-action="igSendTest" data-value={inst.id} disabled={busy} on:click={()=>sendTest(inst)}><span>{en?'Send test notification':'Kirim notifikasi uji'}</span></button>{/if}
                         <button class="btn secondary compact" data-action="igEdit" data-value={inst.id} disabled={busy} on:click={()=>dlg.open(inst.kind,inst)}><span>{en?'Edit':'Sunting'}</span></button>
                         {#if inst.has_secret}<button class="btn secondary compact" data-action="igDropSecret" data-value={inst.id} disabled={busy} on:click={()=>dropSecret(inst)}><span>{en?'Remove credential':'Hapus kredensial'}</span></button>{/if}
                         <button class="btn quiet compact" data-action="igDelete" data-value={inst.id} disabled={busy} on:click={()=>removeInstance(inst)}><span>{en?'Delete':'Hapus'}</span></button>

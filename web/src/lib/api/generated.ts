@@ -2685,6 +2685,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/integrations/{id}/send-test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send one fixed test notification through a connected Telegram, Discord or e-mail channel (owner-authorised; never part of a routine probe) */
+        post: operations["sendIntegrationTest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Server-sent integration status changes (text/event-stream, no polling)
+         * @description Authenticated, same-origin only. `id` is the durable event sequence; reconnect with `Last-Event-ID` to replay missed events. Event name is the topic (`integration.state`); data is `{v, seq, ts, entity_id, project_id, payload}` and never contains credentials or configuration. A `hb` comment is sent every 15 s. At most 8 concurrent subscribers.
+         */
+        get: operations["streamEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3242,12 +3279,17 @@ export interface components {
         IntegrationKind: {
             kind: string;
             supported: boolean;
-            /** @enum {string|null} */
-            unsupported_reason: "TLS_CLIENT_REQUIRED" | "SMTP_CLIENT_REQUIRED" | null;
+            /**
+             * @description Always null: every catalog kind has an implemented connection check
+             * @enum {string|null}
+             */
+            unsupported_reason: null;
             multiple: boolean;
             secret: boolean;
             /** @description An owner-authorised smoke task can verify execution for this kind */
             execution_check: boolean;
+            /** @description An owner-authorised test notification can be sent for this kind */
+            delivery_check: boolean;
         };
         Integration: {
             id: string;
@@ -3266,7 +3308,7 @@ export interface components {
             capabilities: string[];
             /** @description Safe configuration (no credentials; vault path is replaced by vault_name) */
             config: Record<string, never>;
-            /** @description Verification tiers: installed, authentication, connectivity, capability, execution_ready (always false in this release) plus kind-specific facts */
+            /** @description Verification tiers: installed, authentication, connectivity, capability, execution_ready (true only after an owner-confirmed smoke task) plus kind-specific facts such as actor, repository, installation, attribution and last_delivery */
             details: Record<string, never>;
             has_secret: boolean;
             secret_version: number | null;
@@ -4204,6 +4246,70 @@ export interface operations {
             403: components["responses"]["CsrfFailure"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Problem"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    sendIntegrationTest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Must be true */
+                    confirm: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Integration state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Integration"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["CsrfFailure"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Problem"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    streamEvents: {
+        parameters: {
+            query?: {
+                /** @description Comma separated topics; only `integration.state` is supported */
+                topics?: string;
+            };
+            header?: {
+                "Last-Event-ID"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Event stream */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["CsrfFailure"];
             429: components["responses"]["TooManyRequests"];
         };
     };

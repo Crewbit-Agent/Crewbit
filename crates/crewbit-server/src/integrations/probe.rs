@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use std::ffi::OsString;
 use std::io::Read;
 use std::process::{Command, Stdio};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 pub struct Outcome {
@@ -16,10 +17,10 @@ pub struct Outcome {
     pub caps: Vec<&'static str>,
     pub details: Value,
 }
-fn tiers(installed: impl Into<Value>, auth: &str, conn: &str, cap: &str) -> Value {
+pub(super) fn tiers(installed: impl Into<Value>, auth: &str, conn: &str, cap: &str) -> Value {
     json!({"installed": installed.into(), "authentication": auth, "connectivity": conn, "capability": cap, "execution_ready": false})
 }
-const fn failed(error: &'static str, details: Value) -> Outcome {
+pub(super) const fn failed(error: &'static str, details: Value) -> Outcome {
     Outcome {
         status: "unavailable",
         version: None,
@@ -29,11 +30,23 @@ const fn failed(error: &'static str, details: Value) -> Outcome {
     }
 }
 pub struct Input {
+    pub net: Arc<outbound::Client>,
     pub kind: String,
     pub class: Class,
     pub config: Value,
     pub secret: Option<String>,
     pub search_path: Option<OsString>,
+}
+
+impl Input {
+    /// Network policy for this instance: local only when the owner allowed it; an instance without a
+    /// credential (owner-approved unauthenticated mode) may only reach private addresses.
+    pub fn policy(&self) -> outbound::Policy {
+        outbound::Policy {
+            allow_local: self.config["allow_local"].as_bool().unwrap_or(false),
+            private_only: self.secret.is_none(),
+        }
+    }
 }
 
 pub async fn run(i: Input) -> Outcome {
@@ -49,17 +62,7 @@ pub async fn run(i: Input) -> Outcome {
                     )
                 })
         }
-        Class::Github => {
-            let path = i.search_path;
-            tokio::task::spawn_blocking(move || github(path.as_deref()))
-                .await
-                .unwrap_or_else(|_| {
-                    failed(
-                        "PROBE_FAILED",
-                        tiers(Value::Null, "unknown", "not_applicable", "unverified"),
-                    )
-                })
-        }
+        Class::Github => super::github::probe(&i).await,
         Class::Vault => tokio::task::spawn_blocking(move || vault(&i.config))
             .await
             .unwrap_or_else(|_| failed("PROBE_FAILED", json!({"execution_ready": false}))),
@@ -68,12 +71,14 @@ pub async fn run(i: Input) -> Outcome {
         Class::Mcp => mcp(&i).await,
         Class::HttpAdapter => adapter(&i).await,
         Class::Webhook => webhook(&i).await,
-        Class::Unsupported(_) => failed("UNSUPPORTED", json!({"execution_ready": false})),
+        Class::Telegram => super::notify::telegram(&i).await,
+        Class::Discord => super::notify::discord(&i).await,
+        Class::Email => super::notify::email(&i).await,
     }
 }
 
 /// Run a fixed command with a cleared environment, no stdin, a time limit and capped stdout.
-fn exec(
+pub(super) fn exec(
     binary: &str,
     args: &[&str],
     path: Option<&std::ffi::OsStr>,
@@ -140,7 +145,7 @@ fn exec_in(
     Ok(out)
 }
 /// Directories the CLI itself needs to find the owner's existing session. Credentials are never forwarded.
-fn session_env() -> Vec<(&'static str, OsString)> {
+pub(super) fn session_env() -> Vec<(&'static str, OsString)> {
     [
         "HOME",
         "CODEX_HOME",
@@ -152,7 +157,7 @@ fn session_env() -> Vec<(&'static str, OsString)> {
     .filter_map(|k| std::env::var_os(k).map(|v| (*k, v)))
     .collect()
 }
-fn visible(s: &str, max: usize) -> String {
+pub(super) fn visible(s: &str, max: usize) -> String {
     s.lines()
         .next()
         .unwrap_or("")
@@ -278,19 +283,21 @@ fn smoke_cli(binary: &str, path: Option<&std::ffi::OsStr>) -> Result<(), &'stati
 /// Execution smoke for the Hermes API server: `POST /v1/runs`, poll `GET /v1/runs/{id}`, stop on timeout.
 async fn smoke_hermes(i: &Input) -> Result<(), &'static str> {
     let base = i.config["url"].as_str().unwrap_or("");
-    let allow = i.config["allow_local"].as_bool().unwrap_or(false);
+    let allow = i.policy();
     let mut h = vec![("Content-Type", "application/json".to_owned())];
     h.extend(bearer(i.secret.as_deref()));
     let body = json!({"input": SMOKE_PROMPT}).to_string();
-    let created = outbound::request(
-        "POST",
-        &format!("{base}/v1/runs"),
-        &refs(&h),
-        Some(body.as_bytes()),
-        allow,
-    )
-    .await
-    .map_err(OutError::code)?;
+    let created = i
+        .net
+        .request(
+            "POST",
+            &format!("{base}/v1/runs"),
+            &refs(&h),
+            Some(body.as_bytes()),
+            allow,
+        )
+        .await
+        .map_err(OutError::code)?;
     if created.status == 401 || created.status == 403 {
         return Err("AUTH_FAILED");
     }
@@ -308,15 +315,17 @@ async fn smoke_hermes(i: &Input) -> Result<(), &'static str> {
     let headers = refs(&h);
     for _ in 0..60 {
         tokio::time::sleep(Duration::from_secs(1)).await;
-        let r = outbound::request(
-            "GET",
-            &format!("{base}/v1/runs/{id}"),
-            &headers,
-            None,
-            allow,
-        )
-        .await
-        .map_err(OutError::code)?;
+        let r = i
+            .net
+            .request(
+                "GET",
+                &format!("{base}/v1/runs/{id}"),
+                &headers,
+                None,
+                allow,
+            )
+            .await
+            .map_err(OutError::code)?;
         let v: Value = serde_json::from_slice(&r.body).unwrap_or(Value::Null);
         match v["status"].as_str() {
             Some("completed") => {
@@ -330,14 +339,16 @@ async fn smoke_hermes(i: &Input) -> Result<(), &'static str> {
             _ => {}
         }
     }
-    let _ = outbound::request(
-        "POST",
-        &format!("{base}/v1/runs/{id}/stop"),
-        &headers,
-        Some(b"{}"),
-        allow,
-    )
-    .await;
+    let _ = i
+        .net
+        .request(
+            "POST",
+            &format!("{base}/v1/runs/{id}/stop"),
+            &headers,
+            Some(b"{}"),
+            allow,
+        )
+        .await;
     Err("EXECUTION_TIMEOUT")
 }
 
@@ -352,55 +363,6 @@ pub async fn verify_execution(i: Input) -> Result<(), &'static str> {
         }
         Class::Hermes => smoke_hermes(&i).await,
         _ => Err("EXECUTION_UNSUPPORTED"),
-    }
-}
-
-/// Supervised mode: the owner's own `gh` session (never stored here) names the verified actor.
-fn github(path: Option<&std::ffi::OsStr>) -> Outcome {
-    let env: Vec<(&str, OsString)> = ["HOME", "GH_CONFIG_DIR", "XDG_CONFIG_HOME"]
-        .iter()
-        .filter_map(|k| std::env::var_os(k).map(|v| (*k, v)))
-        .collect();
-    let pending = json!({"state": "pending", "reason": "MANIFEST_UNAVAILABLE"});
-    match exec("gh", &["api", "user"], path, &env) {
-        Ok(out) => {
-            let v: Value = serde_json::from_str(&out).unwrap_or(Value::Null);
-            let (Some(login), Some(id)) = (
-                v["login"].as_str().filter(|l| {
-                    l.len() <= 64 && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
-                }),
-                v["id"].as_i64(),
-            ) else {
-                return failed(
-                    "BAD_RESPONSE",
-                    tiers(json!(true), "unknown", "not_applicable", "unverified"),
-                );
-            };
-            let mut d = tiers(json!(true), "verified", "verified", "unverified");
-            d["mode"] = json!("supervised");
-            d["actor"] = json!({"login": login, "id": id, "type": v["type"].as_str().filter(|t| *t == "User" || *t == "Bot").unwrap_or("Unknown")});
-            d["attribution"] = pending;
-            Outcome {
-                status: "connected",
-                version: Some(login.to_owned()),
-                error: None,
-                caps: vec!["actor_verified"],
-                details: d,
-            }
-        }
-        Err("PROBE_FAILED") => failed(
-            "AUTH_REQUIRED",
-            tiers(json!(true), "rejected", "unknown", "unverified"),
-        ),
-        Err(e) => failed(
-            e,
-            tiers(
-                json!(e != "BINARY_NOT_FOUND"),
-                "unknown",
-                "unknown",
-                "unverified",
-            ),
-        ),
     }
 }
 
@@ -451,20 +413,20 @@ fn vault(config: &Value) -> Outcome {
     }
 }
 
-fn out_err(e: OutError, auth: &str) -> Outcome {
+pub(super) fn out_err(e: OutError, auth: &str) -> Outcome {
     failed(e.code(), tiers(json!(true), auth, "failed", "unverified"))
 }
-fn bearer(secret: Option<&str>) -> Vec<(&'static str, String)> {
+pub(super) fn bearer(secret: Option<&str>) -> Vec<(&'static str, String)> {
     secret.map_or_else(Vec::new, |s| vec![("Authorization", format!("Bearer {s}"))])
 }
-fn refs<'a>(h: &'a [(&'static str, String)]) -> Vec<(&'a str, &'a str)> {
+pub(super) fn refs<'a>(h: &'a [(&'static str, String)]) -> Vec<(&'a str, &'a str)> {
     h.iter().map(|(k, v)| (*k, v.as_str())).collect()
 }
 
 #[allow(clippy::too_many_lines)]
 async fn provider(i: &Input) -> Outcome {
     let base = i.config["base_url"].as_str().unwrap_or("");
-    let allow = i.config["allow_local"].as_bool().unwrap_or(false);
+    let allow = i.policy();
     let manual: Vec<String> = i.config["models"].as_array().map_or_else(Vec::new, |a| {
         a.iter()
             .filter_map(|m| m.as_str().map(str::to_owned))
@@ -501,14 +463,16 @@ async fn provider(i: &Input) -> Outcome {
     headers.push(("Accept", "application/json".to_owned()));
     let has_key = i.secret.is_some();
     // Model discovery only: a GET of the model list, never an inference request.
-    let res = outbound::request(
-        "GET",
-        &format!("{base}{path}"),
-        &refs(&headers),
-        None,
-        allow,
-    )
-    .await;
+    let res = i
+        .net
+        .request(
+            "GET",
+            &format!("{base}{path}"),
+            &refs(&headers),
+            None,
+            allow,
+        )
+        .await;
     let mut d = tiers(
         json!(true),
         if has_key { "unverified" } else { "none" },
@@ -593,7 +557,7 @@ fn rpc_result(body: &[u8]) -> Option<Value> {
 #[allow(clippy::too_many_lines)]
 async fn mcp(i: &Input) -> Outcome {
     let url = i.config["url"].as_str().unwrap_or("");
-    let allow = i.config["allow_local"].as_bool().unwrap_or(false);
+    let allow = i.policy();
     let has_key = i.secret.is_some();
     let base = |session: Option<&str>| {
         let mut h = vec![
@@ -612,7 +576,11 @@ async fn mcp(i: &Input) -> Outcome {
         "initialize",
         &json!({"protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "crewbit", "version": "0.1"}}),
     );
-    let first = match outbound::request("POST", url, &refs(&base(None)), Some(&init), allow).await {
+    let first = match i
+        .net
+        .request("POST", url, &refs(&base(None)), Some(&init), allow)
+        .await
+    {
         Ok(r) if r.status == 401 || r.status == 403 => {
             return failed(
                 "AUTH_FAILED",
@@ -635,26 +603,30 @@ async fn mcp(i: &Input) -> Outcome {
         );
     };
     let session = first.session_id;
-    let _ = outbound::request(
-        "POST",
-        url,
-        &refs(&base(session.as_deref())),
-        Some(
-            json!({"jsonrpc": "2.0", "method": "notifications/initialized"})
-                .to_string()
-                .as_bytes(),
-        ),
-        allow,
-    )
-    .await;
-    let listed = outbound::request(
-        "POST",
-        url,
-        &refs(&base(session.as_deref())),
-        Some(&rpc(2, "tools/list", &json!({}))),
-        allow,
-    )
-    .await;
+    let _ = i
+        .net
+        .request(
+            "POST",
+            url,
+            &refs(&base(session.as_deref())),
+            Some(
+                json!({"jsonrpc": "2.0", "method": "notifications/initialized"})
+                    .to_string()
+                    .as_bytes(),
+            ),
+            allow,
+        )
+        .await;
+    let listed = i
+        .net
+        .request(
+            "POST",
+            url,
+            &refs(&base(session.as_deref())),
+            Some(&rpc(2, "tools/list", &json!({}))),
+            allow,
+        )
+        .await;
     let tools: Vec<String> = listed
         .ok()
         .filter(|r| r.status == 200)
@@ -704,15 +676,17 @@ async fn mcp(i: &Input) -> Outcome {
 #[allow(clippy::too_many_lines, clippy::many_single_char_names)]
 async fn hermes(i: &Input) -> Outcome {
     let base = i.config["url"].as_str().unwrap_or("");
-    let allow = i.config["allow_local"].as_bool().unwrap_or(false);
-    let health = outbound::request(
-        "GET",
-        &format!("{base}/health"),
-        &[("Accept", "application/json")],
-        None,
-        allow,
-    )
-    .await;
+    let allow = i.policy();
+    let health = i
+        .net
+        .request(
+            "GET",
+            &format!("{base}/health"),
+            &[("Accept", "application/json")],
+            None,
+            allow,
+        )
+        .await;
     let auth_state = if i.secret.is_some() {
         "unverified"
     } else {
@@ -742,8 +716,10 @@ async fn hermes(i: &Input) -> Outcome {
         };
     };
     let h = bearer(Some(key));
-    let models =
-        outbound::request("GET", &format!("{base}/v1/models"), &refs(&h), None, allow).await;
+    let models = i
+        .net
+        .request("GET", &format!("{base}/v1/models"), &refs(&h), None, allow)
+        .await;
     match models {
         Err(e) => out_err(e, "unverified"),
         Ok(r) if r.status == 401 || r.status == 403 => {
@@ -753,14 +729,16 @@ async fn hermes(i: &Input) -> Outcome {
         Ok(r) if r.status == 200 => {
             d["authentication"] = json!("verified");
             let mut caps = vec!["hermes_api_server", "model_discovery"];
-            let c = outbound::request(
-                "GET",
-                &format!("{base}/v1/capabilities"),
-                &refs(&h),
-                None,
-                allow,
-            )
-            .await;
+            let c = i
+                .net
+                .request(
+                    "GET",
+                    &format!("{base}/v1/capabilities"),
+                    &refs(&h),
+                    None,
+                    allow,
+                )
+                .await;
             if c.is_ok_and(|c| c.status == 200) {
                 caps.push("capabilities_endpoint");
                 d["api"]["capabilities_endpoint"] = json!(true);
@@ -791,7 +769,7 @@ async fn adapter(i: &Input) -> Outcome {
         "usage",
     ];
     let url = i.config["url"].as_str().unwrap_or("");
-    let allow = i.config["allow_local"].as_bool().unwrap_or(false);
+    let allow = i.policy();
     let auth = if i.secret.is_some() {
         "unverified"
     } else {
@@ -799,14 +777,16 @@ async fn adapter(i: &Input) -> Outcome {
     };
     let mut h = vec![("Accept", "application/json".to_owned())];
     h.extend(bearer(i.secret.as_deref()));
-    match outbound::request(
-        "GET",
-        &format!("{url}/crewbit/v1/capabilities"),
-        &refs(&h),
-        None,
-        allow,
-    )
-    .await
+    match i
+        .net
+        .request(
+            "GET",
+            &format!("{url}/crewbit/v1/capabilities"),
+            &refs(&h),
+            None,
+            allow,
+        )
+        .await
     {
         Ok(r) if r.status == 401 || r.status == 403 => failed(
             "AUTH_FAILED",
@@ -863,13 +843,17 @@ async fn adapter(i: &Input) -> Outcome {
 /// Sends exactly one clearly labelled test event; only an explicit owner `test`/`connect` triggers it.
 async fn webhook(i: &Input) -> Outcome {
     let url = i.config["url"].as_str().unwrap_or("");
-    let allow = i.config["allow_local"].as_bool().unwrap_or(false);
+    let allow = i.policy();
     let mut h = vec![("Content-Type", "application/json".to_owned())];
     h.extend(bearer(i.secret.as_deref()));
     let body =
         json!({"type": "crewbit.test", "note": "Connectivity test sent by the workspace owner."})
             .to_string();
-    match outbound::request("POST", url, &refs(&h), Some(body.as_bytes()), allow).await {
+    match i
+        .net
+        .request("POST", url, &refs(&h), Some(body.as_bytes()), allow)
+        .await
+    {
         Ok(r) if (200..300).contains(&r.status) => Outcome {
             status: "connected",
             version: None,

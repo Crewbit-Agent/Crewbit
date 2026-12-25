@@ -3281,6 +3281,135 @@
           }
         }
       }
+    },
+    "/api/v1/integrations/{id}/send-test": {
+      "post": {
+        "operationId": "sendIntegrationTest",
+        "summary": "Send one fixed test notification through a connected Telegram, Discord or e-mail channel (owner-authorised; never part of a routine probe)",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 48
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/CsrfFailure"
+          },
+          "200": {
+            "description": "Integration state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Integration"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "confirm"
+                ],
+                "properties": {
+                  "confirm": {
+                    "type": "boolean",
+                    "description": "Must be true"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/events": {
+      "get": {
+        "operationId": "streamEvents",
+        "summary": "Server-sent integration status changes (text/event-stream, no polling)",
+        "description": "Authenticated, same-origin only. `id` is the durable event sequence; reconnect with `Last-Event-ID` to replay missed events. Event name is the topic (`integration.state`); data is `{v, seq, ts, entity_id, project_id, payload}` and never contains credentials or configuration. A `hb` comment is sent every 15 s. At most 8 concurrent subscribers.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "topics",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "description": "Comma separated topics; only `integration.state` is supported"
+          },
+          {
+            "name": "Last-Event-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Event stream",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/CsrfFailure"
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -5780,7 +5909,8 @@
           "unsupported_reason",
           "multiple",
           "secret",
-          "execution_check"
+          "execution_check",
+          "delivery_check"
         ],
         "properties": {
           "kind": {
@@ -5795,10 +5925,9 @@
               "null"
             ],
             "enum": [
-              "TLS_CLIENT_REQUIRED",
-              "SMTP_CLIENT_REQUIRED",
               null
-            ]
+            ],
+            "description": "Always null: every catalog kind has an implemented connection check"
           },
           "multiple": {
             "type": "boolean"
@@ -5809,6 +5938,10 @@
           "execution_check": {
             "type": "boolean",
             "description": "An owner-authorised smoke task can verify execution for this kind"
+          },
+          "delivery_check": {
+            "type": "boolean",
+            "description": "An owner-authorised test notification can be sent for this kind"
           }
         }
       },
@@ -5889,7 +6022,7 @@
           },
           "details": {
             "type": "object",
-            "description": "Verification tiers: installed, authentication, connectivity, capability, execution_ready (always false in this release) plus kind-specific facts"
+            "description": "Verification tiers: installed, authentication, connectivity, capability, execution_ready (true only after an owner-confirmed smoke task) plus kind-specific facts such as actor, repository, installation, attribution and last_delivery"
           },
           "has_secret": {
             "type": "boolean"

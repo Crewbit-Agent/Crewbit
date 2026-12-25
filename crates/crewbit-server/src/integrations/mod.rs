@@ -6,6 +6,8 @@
 //! * Disabled integrations are never probed; probes are bounded (timeout, size, concurrency), fenced by the
 //!   row revision and rate-limited per instance with exponential backoff. Nothing polls in the background.
 mod catalog;
+mod github;
+mod notify;
 mod probe;
 
 use crate::app::RequestId;
@@ -15,7 +17,7 @@ use axum::extract::{Extension, Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::{Json, Router};
-use catalog::{CATALOG, Class, Def, find};
+use catalog::{CATALOG, Def, find};
 use crewbit_core::{ErrorCode, FieldError};
 use crewbit_store::vault::{MasterKey, VaultRepository};
 use crewbit_store::{
@@ -28,6 +30,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::sync::Semaphore;
 
+const MAX_STREAMS: usize = 8;
+
 /// Runtime knobs (tests inject their own).
 pub struct IntegrationOptions {
     /// Directories searched for runtime CLIs (defaults to the process `PATH`).
@@ -36,6 +40,8 @@ pub struct IntegrationOptions {
     pub key_file: PathBuf,
     /// Backoff base and cap in milliseconds.
     pub backoff_ms: (i64, i64),
+    /// Owner-approved PEM bundle for a private certificate authority (`CREWBIT_EXTRA_CA_FILE`).
+    pub extra_ca_file: Option<PathBuf>,
 }
 impl IntegrationOptions {
     #[must_use]
@@ -44,6 +50,7 @@ impl IntegrationOptions {
             search_path: std::env::var_os("PATH"),
             key_file,
             backoff_ms: (5_000, 300_000),
+            extra_ca_file: std::env::var_os("CREWBIT_EXTRA_CA_FILE").map(PathBuf::from),
         }
     }
 }
@@ -53,14 +60,26 @@ pub struct IntegrationRouteState {
     pub options: Arc<IntegrationOptions>,
     /// At most four probes run at once.
     pub gate: Arc<Semaphore>,
+    /// Shared outbound client (one TLS configuration, no pool, no background tasks).
+    pub net: Arc<crate::outbound::Client>,
+    /// Wake-up for SSE subscribers after a committed change (no payload; the durable `events` table is the source).
+    pub wake: tokio::sync::broadcast::Sender<()>,
+    /// Concurrent SSE subscribers are bounded.
+    pub streams: Arc<Semaphore>,
 }
 impl IntegrationRouteState {
     #[must_use]
     pub fn new(auth: Arc<AuthState>, options: IntegrationOptions) -> Self {
+        let net = Arc::new(crate::outbound::Client::new(
+            options.extra_ca_file.as_deref(),
+        ));
         Self {
             auth,
             options: Arc::new(options),
             gate: Arc::new(Semaphore::new(4)),
+            net,
+            wake: tokio::sync::broadcast::channel(16).0,
+            streams: Arc::new(Semaphore::new(MAX_STREAMS)),
         }
     }
 }
@@ -75,6 +94,7 @@ struct KindView {
     secret: bool,
     /// Owner-authorised smoke task available (`POST /{id}/verify-execution`).
     execution_check: bool,
+    delivery_check: bool,
 }
 #[derive(Serialize)]
 pub struct IntegrationView {
@@ -215,11 +235,17 @@ pub fn routes(state: IntegrationRouteState) -> Router {
             "/api/v1/integrations/{id}/verify-execution",
             post(verify_execution),
         )
+        .route("/api/v1/integrations/{id}/send-test", post(send_test))
         .route(
             "/api/v1/integrations/{id}/rotate-secret",
             post(rotate_secret),
         )
         .route("/api/v1/integrations/{id}/secret", delete(remove_secret))
+        .route("/api/v1/events", get(events))
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            notify_after_commit,
+        ))
         .with_state(state)
 }
 
@@ -249,7 +275,7 @@ async fn record(
 ) {
     let payload = json!({"kind": row.kind, "enabled": row.enabled == 1, "status": row.status, "error_code": row.error_code, "revision": row.config_revision});
     let _ = EventsRepository
-        .append(c, "integration.updated", None, &row.id, &payload, now_ms())
+        .append(c, "integration.state", None, &row.id, &payload, now_ms())
         .await;
     let _ = EventsRepository
         .append_audit(
@@ -292,15 +318,12 @@ async fn list(
         .iter()
         .map(|d| KindView {
             kind: d.kind,
-            supported: !matches!(d.class, Class::Unsupported(_)),
-            unsupported_reason: if let Class::Unsupported(r) = d.class {
-                Some(r)
-            } else {
-                None
-            },
+            supported: true,
+            unsupported_reason: None,
             multiple: d.multiple,
             secret: d.secret,
             execution_check: catalog::can_verify_execution(d),
+            delivery_check: catalog::can_deliver_test(d),
         })
         .collect();
     Json(List { kinds, items }).into_response()
@@ -339,9 +362,6 @@ async fn create(
     let Some(def) = find(&input.kind) else {
         return rejected("kind", "UNKNOWN_INTEGRATION", &rid.0);
     };
-    if let Class::Unsupported(reason) = def.class {
-        return rejected("kind", reason, &rid.0);
-    }
     let Ok(config) = catalog::validate(def, &input.config) else {
         let (field, code) = catalog::validate(def, &input.config).unwrap_err();
         return rejected(field, code, &rid.0);
@@ -349,7 +369,7 @@ async fn create(
     let Some(name) = clean_name(&input.name) else {
         return rejected("name", "INVALID_VALUE", &rid.0);
     };
-    if input.secret.is_some() && !def.secret {
+    if input.secret.is_some() && !catalog::accepts_secret(def, &config) {
         return rejected("secret", "SECRET_NOT_SUPPORTED", &rid.0);
     }
     // Credentials are trimmed; empty or whitespace-only values never count as a credential.
@@ -361,6 +381,11 @@ async fn create(
         .map(str::to_owned);
     if input.secret.is_some() && secret_value.is_none() {
         return rejected("secret", "REQUIRED", &rid.0);
+    }
+    if let Some(v) = &secret_value
+        && let Err(code) = catalog::check_secret(def, &config, v)
+    {
+        return rejected("secret", code, &rid.0);
     }
     if secret_value.is_none() && catalog::requires_secret(def, &config) {
         return rejected("secret", "REQUIRED", &rid.0);
@@ -533,6 +558,15 @@ async fn rotate_secret(
     if input.secret.is_empty() {
         return rejected("secret", "REQUIRED", &rid.0);
     }
+    if let Some(def) = find(&row.kind) {
+        let config: Value = serde_json::from_str(&row.config_json).unwrap_or(Value::Null);
+        if !catalog::accepts_secret(def, &config) {
+            return rejected("secret", "SECRET_NOT_SUPPORTED", &rid.0);
+        }
+        if let Err(code) = catalog::check_secret(def, &config, &input.secret) {
+            return rejected("secret", code, &rid.0);
+        }
+    }
     let vault = VaultRepository;
     let Ok(key) = vault.key(&mut tx, &state.options.key_file).await else {
         return vault_unavailable(&rid.0);
@@ -630,6 +664,8 @@ enum Action {
     Reconnect,
     /// Owner-authorised smoke task (not a probe).
     Verify,
+    /// Owner-authorised test notification (Telegram / Discord / e-mail).
+    Deliver,
 }
 impl Action {
     const fn name(self) -> &'static str {
@@ -638,6 +674,7 @@ impl Action {
             Self::Connect => "connect",
             Self::Reconnect => "reconnect",
             Self::Verify => "verify_execution",
+            Self::Deliver => "send_test",
         }
     }
 }
@@ -655,9 +692,6 @@ async fn run(state: &IntegrationRouteState, rid: &str, id: &str, action: Action)
     let Some(def): Option<&Def> = find(&row.kind) else {
         return fail(ErrorCode::NotFound, rid);
     };
-    if let Class::Unsupported(reason) = def.class {
-        return rejected("kind", reason, rid);
-    }
     let now = now_ms();
     if row.enabled == 1
         && let Some(wait) = row.next_retry_at.map(|t| t - now).filter(|w| *w > 0)
@@ -674,6 +708,11 @@ async fn run(state: &IntegrationRouteState, rid: &str, id: &str, action: Action)
         // Required credential missing: never connect, never contact the endpoint.
         return rejected("secret", "REQUIRED", rid);
     }
+    if action == Action::Deliver
+        && (row.enabled == 0 || !catalog::can_deliver_test(def) || row.status != "connected")
+    {
+        return rejected("kind", "DELIVERY_CHECK_UNAVAILABLE", rid);
+    }
     if action == Action::Verify
         && (row.enabled == 0
             || !catalog::can_verify_execution(def)
@@ -682,8 +721,10 @@ async fn run(state: &IntegrationRouteState, rid: &str, id: &str, action: Action)
         return rejected("kind", "EXECUTION_CHECK_UNAVAILABLE", rid);
     }
     row = match (action, row.enabled) {
-        (Action::Test | Action::Verify, 0) => return fail(ErrorCode::Conflict, rid), // disabled: refuse without touching the runtime
-        (Action::Test | Action::Verify, _) => row,
+        (Action::Test | Action::Verify | Action::Deliver, 0) => {
+            return fail(ErrorCode::Conflict, rid);
+        } // disabled: refuse without touching the runtime
+        (Action::Test | Action::Verify | Action::Deliver, _) => row,
         (_, 0) => match repo.set_enabled(&mut c, id, true, now).await {
             Ok(r) => r,
             Err(e) => return map_error(&e, rid),
@@ -706,6 +747,7 @@ async fn run(state: &IntegrationRouteState, rid: &str, id: &str, action: Action)
         }
     };
     let input = probe::Input {
+        net: state.net.clone(),
         kind: row.kind.clone(),
         class: def.class,
         config: serde_json::from_str(&row.config_json).unwrap_or(Value::Null),
@@ -717,7 +759,11 @@ async fn run(state: &IntegrationRouteState, rid: &str, id: &str, action: Action)
         return fail(ErrorCode::InternalError, rid);
     };
     let previous: Value = serde_json::from_str(&row.details_json).unwrap_or(Value::Null);
-    let outcome = if action == Action::Verify {
+    let outcome = if action == Action::Deliver {
+        let result = notify::deliver(&input).await;
+        drop(permit);
+        delivery_outcome(&row, &previous, result)
+    } else if action == Action::Verify {
         let result = probe::verify_execution(input).await;
         drop(permit);
         smoke_outcome(&row, &previous, result)
@@ -758,6 +804,27 @@ async fn run(state: &IntegrationRouteState, rid: &str, id: &str, action: Action)
         Err(e) => map_error(&e, rid), // disabled or reconfigured while probing: the result is discarded
     }
 }
+/// Fold a test-notification result into the instance: connection status is unchanged, `last_delivery` records it.
+fn delivery_outcome(
+    row: &IntegrationRow,
+    previous: &Value,
+    result: Result<(), &'static str>,
+) -> probe::Outcome {
+    let mut details = if previous.is_object() {
+        previous.clone()
+    } else {
+        json!({})
+    };
+    details["last_delivery"] = json!({"ok": result.is_ok(), "at": now_ms(), "error": result.err()});
+    let caps: Vec<String> = serde_json::from_str(&row.capabilities_json).unwrap_or_default();
+    probe::Outcome {
+        status: "connected",
+        version: row.observed_version.clone(),
+        error: result.err(),
+        caps: caps.iter().filter_map(|c| intern_cap(c)).collect(),
+        details,
+    }
+}
 /// Capability names a smoke-capable runtime (local CLI or Hermes) can carry; anything else is dropped.
 fn intern_cap(c: &str) -> Option<&'static str> {
     [
@@ -767,6 +834,15 @@ fn intern_cap(c: &str) -> Option<&'static str> {
         "model_discovery",
         "capabilities_endpoint",
         "execution_verified",
+        "bot_verified",
+        "chat_reachable",
+        "smtp_authenticated",
+        "webhook_verified",
+        "test_event_delivered",
+        "actor_verified",
+        "app_verified",
+        "installation_verified",
+        "repository_access",
     ]
     .into_iter()
     .find(|k| *k == c)
@@ -821,6 +897,23 @@ lifecycle!(test, Action::Test);
 lifecycle!(connect, Action::Connect);
 lifecycle!(reconnect, Action::Reconnect);
 
+/// Owner-authorised test notification: one fixed message through the channel. Never part of a routine probe.
+async fn send_test(
+    State(state): State<IntegrationRouteState>,
+    Extension(rid): Extension<RequestId>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(input): Json<VerifyInput>,
+) -> Response {
+    if let Err(r) = guard(&state, &headers, &rid.0, true).await {
+        return r;
+    }
+    if !input.confirm {
+        return rejected("confirm", "REQUIRED", &rid.0);
+    }
+    run(&state, &rid.0, &id, Action::Deliver).await
+}
+
 async fn disable(
     State(state): State<IntegrationRouteState>,
     Extension(rid): Extension<RequestId>,
@@ -865,4 +958,129 @@ async fn verify_execution(
         return rejected("confirm", "REQUIRED", &rid.0);
     }
     run(&state, &rid.0, &id, Action::Verify).await
+}
+
+/// After any successful mutating request the handler's transaction is committed; wake SSE subscribers.
+async fn notify_after_commit(
+    State(state): State<IntegrationRouteState>,
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    let mutating = req.method() != axum::http::Method::GET;
+    let res = next.run(req).await;
+    if mutating && res.status().is_success() {
+        let _ = state.wake.send(());
+    }
+    res
+}
+
+#[derive(Deserialize)]
+struct EventsQuery {
+    topics: Option<String>,
+}
+const SSE_TOPIC: &str = "integration.state";
+
+/// `GET /api/v1/events`: server-sent integration status changes. Authenticated, same-origin only, replays from
+/// `Last-Event-ID` out of the durable events table, driven by a wake-up channel (no polling), at most
+/// `MAX_STREAMS` concurrent subscribers, 15 s heartbeat. Payloads carry no secrets or configuration.
+async fn events(
+    State(state): State<IntegrationRouteState>,
+    Extension(rid): Extension<RequestId>,
+    headers: HeaderMap,
+    axum::extract::Query(q): axum::extract::Query<EventsQuery>,
+) -> Response {
+    use axum::response::sse::{Event, KeepAlive, Sse};
+    if let Err(r) = guard(&state, &headers, &rid.0, false).await {
+        return r;
+    }
+    // Browsers attach Origin to cross-origin EventSource requests; refuse any that is not this host.
+    if let Some(origin) = headers.get("origin").and_then(|v| v.to_str().ok()) {
+        let host = headers
+            .get("host")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("");
+        if origin.split_once("://").map(|(_, h)| h) != Some(host) {
+            return fail(ErrorCode::Forbidden, &rid.0);
+        }
+    }
+    if q.topics
+        .as_deref()
+        .is_some_and(|t| !t.split(',').any(|x| x.trim() == SSE_TOPIC))
+    {
+        return rejected("topics", "UNSUPPORTED_TOPIC", &rid.0);
+    }
+    let Ok(permit) = state.streams.clone().try_acquire_owned() else {
+        return problem_response(
+            AuthProblem::new(ErrorCode::TooManyRequests, &rid.0).with_retry_after(5),
+        );
+    };
+    let pool = state.auth.pool().clone();
+    let last = match headers
+        .get("last-event-id")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<i64>().ok())
+    {
+        Some(n) => n.max(0),
+        None => match pool.acquire().await {
+            Ok(mut c) => EventsRepository.latest_sequence(&mut c).await.unwrap_or(0),
+            Err(_) => return fail(ErrorCode::InternalError, &rid.0),
+        },
+    };
+    let wake = state.wake.subscribe();
+    let stream = futures_util::stream::unfold(
+        (permit, std::collections::VecDeque::new(), wake, last),
+        move |(permit, mut pending, mut wake, mut last): (
+            _,
+            std::collections::VecDeque<Event>,
+            _,
+            i64,
+        )| {
+            let pool = pool.clone();
+            async move {
+                loop {
+                    if let Some(ev) = pending.pop_front() {
+                        return Some((
+                            Ok::<_, std::convert::Infallible>(ev),
+                            (permit, pending, wake, last),
+                        ));
+                    }
+                    if let Ok(mut c) = pool.acquire().await
+                        && let Ok(rows) = EventsRepository
+                            .replay(&mut c, last, Some(SSE_TOPIC), 100)
+                            .await
+                    {
+                        for e in rows {
+                            last = last.max(e.sequence);
+                            let body = json!({"v": 1, "seq": e.sequence, "ts": e.occurred_at, "entity_id": e.entity_id,
+                                "project_id": e.project_id, "payload": e.redacted_payload});
+                            if let Ok(ev) = Event::default()
+                                .id(e.sequence.to_string())
+                                .event(e.topic)
+                                .json_data(body)
+                            {
+                                pending.push_back(ev);
+                            }
+                        }
+                    }
+                    if !pending.is_empty() {
+                        continue;
+                    }
+                    // Nothing new: sleep until a committed change wakes us (`KeepAlive` sends the heartbeat comments).
+                    if matches!(
+                        wake.recv().await,
+                        Err(tokio::sync::broadcast::error::RecvError::Closed)
+                    ) {
+                        return None;
+                    }
+                }
+            }
+        },
+    );
+    Sse::new(stream)
+        .keep_alive(
+            KeepAlive::new()
+                .interval(std::time::Duration::from_secs(15))
+                .text("hb"),
+        )
+        .into_response()
 }

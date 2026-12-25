@@ -1,16 +1,23 @@
-//! Minimal bounded outbound HTTP/1.1 client for owner-initiated integration checks (no new dependency).
+//! Bounded outbound HTTP(S)/1.1 client for owner-initiated integration checks.
 //!
-//! Safety rules (SSRF): only `http://` is spoken here (TLS needs a separate dependency CR, so `https://`
-//! returns `TLS_UNAVAILABLE` instead of pretending); credentials never cross a public network in clear text,
-//! so plain HTTP is allowed only to loopback/private addresses and only when the owner marked the endpoint
-//! `allow_local`; link-local (cloud metadata), unspecified, multicast and broadcast addresses are always blocked;
-//! the connection goes to the vetted resolved IP (no re-resolution), redirects are never followed, and
-//! connect time, total time and response size are bounded.
+//! One small client (no second HTTP stack): TLS is `tokio-rustls` with the Mozilla root set plus optional
+//! owner-approved extra CAs (`CREWBIT_EXTRA_CA_FILE`); certificate and hostname verification are always on and
+//! there is no way to turn them off. SSRF rules: every resolved address is vetted and the connection goes to the
+//! vetted IP (no re-resolution, SNI/verification still use the hostname); link-local (cloud metadata),
+//! unspecified, multicast and broadcast addresses are always blocked; loopback/private/CGNAT addresses need the
+//! owner's explicit `allow_local`; credentials never cross a public network in clear text; an unauthenticated
+//! endpoint must be private; redirects are never followed (so credentials are never forwarded); connect time,
+//! total time and response size are bounded.
 use std::fmt::Write as _;
 use std::net::{IpAddr, SocketAddr};
+use std::sync::Arc;
 use std::time::Duration;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
+use tokio_rustls::TlsConnector;
+use tokio_rustls::rustls::pki_types::pem::PemObject;
+use tokio_rustls::rustls::pki_types::{CertificateDer, ServerName};
+use tokio_rustls::rustls::{self, ClientConfig, RootCertStore};
 
 pub const MAX_RESPONSE: usize = 256 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(5);
@@ -18,7 +25,10 @@ const TIMEOUT: Duration = Duration::from_secs(5);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OutError {
     InvalidUrl,
-    TlsUnavailable,
+    TlsCertificate,
+    TlsHandshake,
+    TlsCa,
+    UnauthenticatedPublic,
     Blocked,
     LocalNotAllowed,
     CleartextPublic,
@@ -33,7 +43,10 @@ impl OutError {
     pub const fn code(self) -> &'static str {
         match self {
             Self::InvalidUrl => "INVALID_URL",
-            Self::TlsUnavailable => "TLS_UNAVAILABLE",
+            Self::TlsCertificate => "TLS_CERTIFICATE_INVALID",
+            Self::TlsHandshake => "TLS_HANDSHAKE_FAILED",
+            Self::TlsCa => "TLS_CA_INVALID",
+            Self::UnauthenticatedPublic => "UNAUTHENTICATED_PUBLIC_ENDPOINT",
             Self::Blocked => "ENDPOINT_BLOCKED",
             Self::LocalNotAllowed => "LOCAL_ENDPOINT_NOT_ALLOWED",
             Self::CleartextPublic => "CLEARTEXT_PUBLIC_ENDPOINT",
@@ -54,6 +67,7 @@ pub struct Response {
 }
 #[derive(Debug, PartialEq, Eq)]
 pub struct Url {
+    pub https: bool,
     pub host: String,
     pub port: u16,
     /// Path plus query, always starting with `/`.
@@ -61,17 +75,17 @@ pub struct Url {
 }
 
 /// # Errors
-/// Returns the matching [`OutError`] for non-`http://` or malformed URLs.
+/// Returns the matching [`OutError`] for non-http(s) or malformed URLs.
 pub fn parse_url(raw: &str) -> Result<Url, OutError> {
     if raw.len() > 512 || raw.chars().any(|c| c.is_control() || c == ' ') {
         return Err(OutError::InvalidUrl);
     }
-    let Some(rest) = raw.strip_prefix("http://") else {
-        return Err(if raw.starts_with("https://") {
-            OutError::TlsUnavailable
-        } else {
-            OutError::InvalidUrl
-        });
+    let (https, rest) = if let Some(r) = raw.strip_prefix("https://") {
+        (true, r)
+    } else if let Some(r) = raw.strip_prefix("http://") {
+        (false, r)
+    } else {
+        return Err(OutError::InvalidUrl);
     };
     let cut = rest.find(['/', '?']).unwrap_or(rest.len());
     let authority = &rest[..cut];
@@ -97,12 +111,14 @@ pub fn parse_url(raw: &str) -> Result<Url, OutError> {
     };
     let port = match port {
         Some(p) => p.parse::<u16>().map_err(|_| OutError::InvalidUrl)?,
+        None if https => 443,
         None => 80,
     };
     if host.is_empty() || port == 0 || path.contains('#') {
         return Err(OutError::InvalidUrl);
     }
     Ok(Url {
+        https,
         host: host.to_owned(),
         port,
         path,
@@ -137,67 +153,179 @@ fn local(ip: IpAddr) -> bool {
         }
     }
 }
+/// Per-request network policy chosen by the owner's configuration.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Policy {
+    /// The owner explicitly allowed loopback/private-network addresses.
+    pub allow_local: bool,
+    /// No credential is sent (owner-approved unauthenticated mode): only private addresses are acceptable.
+    pub private_only: bool,
+}
 /// Vet every resolved address; returns the one to connect to.
 /// # Errors
-/// Returns an [`OutError`] when any address is blocked or a local address is not allowed.
-pub fn vet(addrs: &[IpAddr], allow_local: bool) -> Result<IpAddr, OutError> {
+/// Returns an [`OutError`] when any address is blocked, a local address is not allowed, a public address would
+/// be reached in clear text, or an unauthenticated endpoint is not private.
+pub fn vet(addrs: &[IpAddr], https: bool, policy: Policy) -> Result<IpAddr, OutError> {
     let first = *addrs.first().ok_or(OutError::Unreachable)?;
     if addrs.iter().any(|a| always_blocked(*a)) {
         return Err(OutError::Blocked);
     }
-    if addrs.iter().any(|a| !local(*a)) {
+    if policy.private_only && addrs.iter().any(|a| !local(*a)) {
+        return Err(OutError::UnauthenticatedPublic);
+    }
+    if !https && addrs.iter().any(|a| !local(*a)) {
         return Err(OutError::CleartextPublic);
     }
-    if !allow_local {
+    if addrs.iter().any(|a| local(*a)) && !policy.allow_local {
         return Err(OutError::LocalNotAllowed);
     }
     Ok(first)
 }
 
-/// # Errors
-/// Returns an [`OutError`] for blocked, unreachable, slow, oversized or malformed exchanges.
-pub async fn request(
-    method: &str,
-    url: &str,
-    headers: &[(&str, &str)],
-    body: Option<&[u8]>,
-    allow_local: bool,
-) -> Result<Response, OutError> {
-    let url = parse_url(url)?;
-    let resolved: Vec<IpAddr> = match url.host.parse::<IpAddr>() {
-        Ok(ip) => vec![ip],
-        Err(_) => tokio::time::timeout(
-            TIMEOUT,
-            tokio::net::lookup_host((url.host.as_str(), url.port)),
-        )
-        .await
-        .map_err(|_| OutError::Timeout)?
-        .map_err(|_| OutError::Unreachable)?
-        .map(|s| s.ip())
-        .collect(),
-    };
-    let ip = vet(&resolved, allow_local)?;
-    tokio::time::timeout(
-        TIMEOUT,
-        exchange(SocketAddr::new(ip, url.port), &url, method, headers, body),
-    )
-    .await
-    .map_err(|_| OutError::Timeout)?
+/// Shared outbound client: one TLS configuration, no pool and no background tasks (every check is a short-lived
+/// connection that is closed when it ends).
+pub struct Client {
+    tls: Result<Arc<ClientConfig>, OutError>,
+}
+impl Client {
+    /// `extra_ca` is an owner-approved PEM bundle for a private certificate authority.
+    #[must_use]
+    pub fn new(extra_ca: Option<&std::path::Path>) -> Self {
+        let mut roots = RootCertStore::empty();
+        roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+        let tls = extra_ca.map_or(Ok(()), |path| {
+            CertificateDer::pem_file_iter(path)
+                .map_err(|_| OutError::TlsCa)
+                .and_then(|certs| {
+                    let mut count = 0;
+                    for cert in certs {
+                        roots
+                            .add(cert.map_err(|_| OutError::TlsCa)?)
+                            .map_err(|_| OutError::TlsCa)?;
+                        count += 1;
+                    }
+                    if count == 0 {
+                        Err(OutError::TlsCa)
+                    } else {
+                        Ok(())
+                    }
+                })
+        });
+        // The ring provider is deprecated only because it lacks post-quantum key exchange; classical TLS 1.2/1.3
+        // with certificate and hostname verification is what the supported endpoints need. Revisit with aws-lc-rs.
+        #[allow(deprecated)]
+        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let config = tls.and_then(|()| {
+            ClientConfig::builder_with_provider(provider)
+                .with_safe_default_protocol_versions()
+                .map_err(|_| OutError::TlsHandshake)
+                .map(|b| Arc::new(b.with_root_certificates(roots).with_no_client_auth()))
+        });
+        Self { tls: config }
+    }
+    fn connector(&self) -> Result<TlsConnector, OutError> {
+        self.tls.clone().map(TlsConnector::from)
+    }
+
+    /// Resolve, vet and connect (TCP only) to a host:port.
+    /// # Errors
+    /// Returns an [`OutError`] for blocked, unreachable or slow targets.
+    pub async fn connect(
+        &self,
+        host: &str,
+        port: u16,
+        https: bool,
+        policy: Policy,
+    ) -> Result<TcpStream, OutError> {
+        let resolved: Vec<IpAddr> = match host.parse::<IpAddr>() {
+            Ok(ip) => vec![ip],
+            Err(_) => tokio::time::timeout(TIMEOUT, tokio::net::lookup_host((host, port)))
+                .await
+                .map_err(|_| OutError::Timeout)?
+                .map_err(|_| OutError::Unreachable)?
+                .map(|s| s.ip())
+                .collect(),
+        };
+        let ip = vet(&resolved, https, policy)?;
+        tokio::time::timeout(TIMEOUT, TcpStream::connect(SocketAddr::new(ip, port)))
+            .await
+            .map_err(|_| OutError::Timeout)?
+            .map_err(|_| OutError::Unreachable)
+    }
+    /// Upgrade a connected stream to TLS, verifying the certificate chain and the host name.
+    /// # Errors
+    /// Returns [`OutError::TlsCertificate`] for an untrusted, expired or mismatching certificate.
+    pub async fn upgrade(
+        &self,
+        host: &str,
+        stream: TcpStream,
+    ) -> Result<tokio_rustls::client::TlsStream<TcpStream>, OutError> {
+        let name = ServerName::try_from(host.to_owned()).map_err(|_| OutError::InvalidUrl)?;
+        self.connector()?.connect(name, stream).await.map_err(|e| {
+            let cert = e
+                .get_ref()
+                .and_then(|i| i.downcast_ref::<rustls::Error>())
+                .is_some_and(|r| matches!(r, rustls::Error::InvalidCertificate(_)));
+            if cert {
+                OutError::TlsCertificate
+            } else {
+                OutError::TlsHandshake
+            }
+        })
+    }
+
+    /// One bounded request.
+    /// # Errors
+    /// Returns an [`OutError`] for blocked, unreachable, slow, oversized or malformed exchanges.
+    pub async fn request(
+        &self,
+        method: &str,
+        url: &str,
+        headers: &[(&str, &str)],
+        body: Option<&[u8]>,
+        policy: Policy,
+    ) -> Result<Response, OutError> {
+        let url = parse_url(url)?;
+        if url.https {
+            self.connector()?; // an unusable CA bundle fails closed before anything is sent
+        }
+        let work = async {
+            let tcp = self.connect(&url.host, url.port, url.https, policy).await?;
+            if url.https {
+                let mut tls = self.upgrade(&url.host, tcp).await?;
+                talk(&mut tls, &url, method, headers, body).await
+            } else {
+                let mut tcp = tcp;
+                talk(&mut tcp, &url, method, headers, body).await
+            }
+        };
+        tokio::time::timeout(TIMEOUT, work)
+            .await
+            .map_err(|_| OutError::Timeout)?
+    }
 }
 
-async fn exchange(
-    addr: SocketAddr,
+async fn talk<S: AsyncRead + AsyncWrite + Unpin>(
+    stream: &mut S,
     url: &Url,
     method: &str,
     headers: &[(&str, &str)],
     body: Option<&[u8]>,
 ) -> Result<Response, OutError> {
-    let mut stream = TcpStream::connect(addr)
-        .await
-        .map_err(|_| OutError::Unreachable)?;
+    let host = if url.host.contains(':') {
+        format!("[{}]", url.host)
+    } else {
+        url.host.clone()
+    };
+    let default_port = if url.https { 443 } else { 80 };
+    let authority = if url.port == default_port {
+        host
+    } else {
+        format!("{host}:{}", url.port)
+    };
     let mut head = format!(
-        "{method} {} HTTP/1.1\r\nHost: {}:{}\r\nConnection: close\r\nUser-Agent: crewbit\r\n",
-        url.path, url.host, url.port
+        "{method} {} HTTP/1.1\r\nHost: {authority}\r\nConnection: close\r\nUser-Agent: crewbit\r\n",
+        url.path
     );
     for (k, v) in headers {
         if k.contains(['\r', '\n', ':']) || v.contains(['\r', '\n']) {
@@ -220,11 +348,13 @@ async fn exchange(
             .map_err(|_| OutError::Unreachable)?;
     }
     let mut raw = Vec::new();
-    let mut limited = (&mut stream).take(MAX_RESPONSE as u64 + 1);
-    limited
-        .read_to_end(&mut raw)
-        .await
-        .map_err(|_| OutError::Unreachable)?;
+    let mut limited = stream.take(MAX_RESPONSE as u64 + 1);
+    // Many servers close a TLS connection without close_notify; data already received is still a response.
+    match limited.read_to_end(&mut raw).await {
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof && !raw.is_empty() => {}
+        Err(_) => return Err(OutError::Unreachable),
+    }
     if raw.len() > MAX_RESPONSE {
         return Err(OutError::TooLarge);
     }
@@ -298,15 +428,26 @@ fn dechunk(mut data: &[u8]) -> Result<Vec<u8>, OutError> {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
+    #![allow(clippy::missing_panics_doc, clippy::must_use_candidate)]
     use super::*;
+    use rcgen::{BasicConstraints, CertificateParams, IsCa, Issuer, KeyPair};
     use tokio::net::TcpListener;
+    use tokio_rustls::TlsAcceptor;
+    use tokio_rustls::rustls::ServerConfig;
+    use tokio_rustls::rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
+
+    const LOCAL: Policy = Policy {
+        allow_local: true,
+        private_only: false,
+    };
 
     #[test]
     fn urls_and_address_policy() {
         assert_eq!(
             parse_url("http://127.0.0.1:20128/v1").unwrap(),
             Url {
+                https: false,
                 host: "127.0.0.1".into(),
                 port: 20128,
                 path: "/v1".into()
@@ -314,10 +455,8 @@ mod tests {
         );
         assert_eq!(parse_url("http://localhost").unwrap().path, "/");
         assert_eq!(parse_url("http://[::1]:8/x?a=1").unwrap().host, "::1");
-        assert_eq!(
-            parse_url("https://api.example.com"),
-            Err(OutError::TlsUnavailable)
-        );
+        let tls = parse_url("https://api.example.com").unwrap();
+        assert_eq!((tls.https, tls.port, tls.path.as_str()), (true, 443, "/"));
         for bad in [
             "ftp://x",
             "http://user:pw@host/",
@@ -326,29 +465,59 @@ mod tests {
             "http://h /x",
             "http://h/x#f",
             "gopher://x",
+            "https://user:pw@host/",
         ] {
             assert!(parse_url(bad).is_err(), "{bad}");
         }
         let ip = |s: &str| s.parse::<IpAddr>().unwrap();
-        assert_eq!(vet(&[ip("127.0.0.1")], true), Ok(ip("127.0.0.1")));
+        let none = Policy::default();
+        assert_eq!(vet(&[ip("127.0.0.1")], true, LOCAL), Ok(ip("127.0.0.1")));
         assert_eq!(
-            vet(&[ip("127.0.0.1")], false),
+            vet(&[ip("127.0.0.1")], true, none),
             Err(OutError::LocalNotAllowed)
         );
-        assert_eq!(vet(&[ip("192.168.1.5")], true), Ok(ip("192.168.1.5")));
-        assert_eq!(vet(&[ip("169.254.169.254")], true), Err(OutError::Blocked));
-        assert_eq!(vet(&[ip("fe80::1")], true), Err(OutError::Blocked));
-        assert_eq!(vet(&[ip("0.0.0.0")], true), Err(OutError::Blocked));
         assert_eq!(
-            vet(&[ip("::ffff:169.254.169.254")], true),
-            Err(OutError::Blocked)
+            vet(&[ip("192.168.1.5")], true, LOCAL),
+            Ok(ip("192.168.1.5"))
         );
-        assert_eq!(vet(&[ip("8.8.8.8")], true), Err(OutError::CleartextPublic));
-        // rebinding-style answer mixing a public and a private address is refused
+        for blocked in [
+            "169.254.169.254",
+            "fe80::1",
+            "0.0.0.0",
+            "::ffff:169.254.169.254",
+            "224.0.0.1",
+        ] {
+            assert_eq!(
+                vet(&[ip(blocked)], true, LOCAL),
+                Err(OutError::Blocked),
+                "{blocked}"
+            );
+        }
+        // public over TLS is fine, in clear text it is not
+        assert_eq!(vet(&[ip("8.8.8.8")], true, none), Ok(ip("8.8.8.8")));
         assert_eq!(
-            vet(&[ip("10.0.0.1"), ip("8.8.8.8")], true),
+            vet(&[ip("8.8.8.8")], false, none),
             Err(OutError::CleartextPublic)
         );
+        // rebinding-style answer mixing a public and a private address is refused
+        assert_eq!(
+            vet(&[ip("10.0.0.1"), ip("8.8.8.8")], false, LOCAL),
+            Err(OutError::CleartextPublic)
+        );
+        assert_eq!(
+            vet(&[ip("10.0.0.1"), ip("8.8.8.8")], true, none),
+            Err(OutError::LocalNotAllowed)
+        );
+        // an unauthenticated endpoint must be private, whatever the transport
+        let unauth = Policy {
+            allow_local: true,
+            private_only: true,
+        };
+        assert_eq!(
+            vet(&[ip("8.8.8.8")], true, unauth),
+            Err(OutError::UnauthenticatedPublic)
+        );
+        assert_eq!(vet(&[ip("10.0.0.1")], false, unauth), Ok(ip("10.0.0.1")));
     }
 
     async fn serve(reply: &'static [u8]) -> u16 {
@@ -362,26 +531,31 @@ mod tests {
         });
         port
     }
+    fn plain() -> Client {
+        Client::new(None)
+    }
     #[tokio::test]
     async fn bounded_requests_parse_length_chunked_redirect_and_oversize() {
+        let c = plain();
         let p =
             serve(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nMcp-Session-Id: abc\r\n\r\nhi").await;
-        let r = request(
-            "GET",
-            &format!("http://127.0.0.1:{p}/x"),
-            &[("X-A", "b")],
-            None,
-            true,
-        )
-        .await
-        .unwrap();
+        let r = c
+            .request(
+                "GET",
+                &format!("http://127.0.0.1:{p}/x"),
+                &[("X-A", "b")],
+                None,
+                LOCAL,
+            )
+            .await
+            .unwrap();
         assert_eq!(
             (r.status, r.body.as_slice(), r.session_id.as_deref()),
             (200, &b"hi"[..], Some("abc"))
         );
         let p = serve(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n2\r\nde\r\n0\r\n\r\n").await;
         assert_eq!(
-            request("GET", &format!("http://127.0.0.1:{p}/"), &[], None, true)
+            c.request("GET", &format!("http://127.0.0.1:{p}/"), &[], None, LOCAL)
                 .await
                 .unwrap()
                 .body,
@@ -389,7 +563,7 @@ mod tests {
         );
         let p = serve(b"HTTP/1.1 302 Found\r\nLocation: http://169.254.169.254/\r\n\r\n").await;
         assert_eq!(
-            request("GET", &format!("http://127.0.0.1:{p}/"), &[], None, true)
+            c.request("GET", &format!("http://127.0.0.1:{p}/"), &[], None, LOCAL)
                 .await
                 .unwrap_err(),
             OutError::Redirect
@@ -404,28 +578,178 @@ mod tests {
         );
         let p = serve(big).await;
         assert_eq!(
-            request("GET", &format!("http://127.0.0.1:{p}/"), &[], None, true)
+            c.request("GET", &format!("http://127.0.0.1:{p}/"), &[], None, LOCAL)
                 .await
                 .unwrap_err(),
             OutError::TooLarge
         );
         assert_eq!(
-            request("GET", "http://127.0.0.1:9/", &[], None, false)
+            c.request("GET", "http://127.0.0.1:9/", &[], None, Policy::default())
                 .await
                 .unwrap_err(),
             OutError::LocalNotAllowed
         );
         assert_eq!(
-            request("GET", "http://127.0.0.1:1/", &[], None, true)
+            c.request("GET", "http://127.0.0.1:1/", &[], None, LOCAL)
                 .await
                 .unwrap_err(),
             OutError::Unreachable
         );
         assert_eq!(
-            request("GET", "http://127.0.0.1/\r\nX: y", &[], None, true)
+            c.request("GET", "http://127.0.0.1/\r\nX: y", &[], None, LOCAL)
                 .await
                 .unwrap_err(),
             OutError::InvalidUrl
+        );
+    }
+
+    /// A throw-away private CA plus a server certificate issued by it, for the 127.0.0.1 IP SAN (or `name`).
+    pub struct Pki {
+        pub ca_pem: String,
+        pub server: Arc<ServerConfig>,
+    }
+    pub fn pki(san: &str, expired: bool) -> Pki {
+        let ca_key = KeyPair::generate().unwrap();
+        let mut ca = CertificateParams::new(Vec::<String>::new()).unwrap();
+        ca.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        let ca_cert = ca.self_signed(&ca_key).unwrap();
+        let issuer = Issuer::new(ca, ca_key);
+        let key = KeyPair::generate().unwrap();
+        let mut leaf = CertificateParams::new(vec![san.to_owned()]).unwrap();
+        if expired {
+            leaf.not_before = rcgen::date_time_ymd(2000, 1, 1);
+            leaf.not_after = rcgen::date_time_ymd(2001, 1, 1);
+        }
+        let cert = leaf.signed_by(&key, &issuer).unwrap();
+        #[allow(deprecated)]
+        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let server = ServerConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(
+                vec![cert.der().clone()],
+                PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key.serialize_der())),
+            )
+            .unwrap();
+        Pki {
+            ca_pem: ca_cert.pem(),
+            server: Arc::new(server),
+        }
+    }
+    /// One-shot TLS server answering a fixed reply; returns the port (and whether the handshake completed).
+    pub async fn tls_serve(cfg: Arc<ServerConfig>, reply: &'static [u8]) -> u16 {
+        let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = l.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let (tcp, _) = l.accept().await.unwrap();
+            if let Ok(mut s) = TlsAcceptor::from(cfg).accept(tcp).await {
+                let mut buf = [0u8; 2048];
+                let _ = s.read(&mut buf).await;
+                let _ = s.write_all(reply).await;
+                let _ = s.shutdown().await;
+            }
+        });
+        port
+    }
+    pub fn client_trusting(ca_pem: &str) -> (Client, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ca.pem");
+        std::fs::write(&path, ca_pem).unwrap();
+        (Client::new(Some(&path)), dir)
+    }
+    const OK: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok";
+
+    #[tokio::test]
+    async fn https_verifies_chain_and_host_name_against_public_and_private_roots() {
+        // trusted private CA (owner-approved bundle) + matching IP SAN → success
+        let good = pki("127.0.0.1", false);
+        let (client, _d) = client_trusting(&good.ca_pem);
+        let p = tls_serve(good.server.clone(), OK).await;
+        let r = client
+            .request("GET", &format!("https://127.0.0.1:{p}/"), &[], None, LOCAL)
+            .await
+            .unwrap();
+        assert_eq!((r.status, r.body.as_slice()), (200, &b"ok"[..]));
+        // the same server without the private CA in the trust store is rejected (no verification bypass)
+        let p = tls_serve(good.server.clone(), OK).await;
+        assert_eq!(
+            plain()
+                .request("GET", &format!("https://127.0.0.1:{p}/"), &[], None, LOCAL)
+                .await
+                .unwrap_err(),
+            OutError::TlsCertificate
+        );
+        // trusted CA but the certificate names another host → host-name verification fails
+        let wrong = pki("other.example", false);
+        let (client, _d) = client_trusting(&wrong.ca_pem);
+        let p = tls_serve(wrong.server.clone(), OK).await;
+        assert_eq!(
+            client
+                .request("GET", &format!("https://127.0.0.1:{p}/"), &[], None, LOCAL)
+                .await
+                .unwrap_err(),
+            OutError::TlsCertificate
+        );
+        // expired certificate from a trusted CA is rejected
+        let old = pki("127.0.0.1", true);
+        let (client, _d) = client_trusting(&old.ca_pem);
+        let p = tls_serve(old.server.clone(), OK).await;
+        assert_eq!(
+            client
+                .request("GET", &format!("https://127.0.0.1:{p}/"), &[], None, LOCAL)
+                .await
+                .unwrap_err(),
+            OutError::TlsCertificate
+        );
+        // a server that does not speak TLS fails the handshake, not the certificate check
+        let p = serve(b"HTTP/1.1 200 OK\r\n\r\n").await;
+        assert!(matches!(
+            plain()
+                .request("GET", &format!("https://127.0.0.1:{p}/"), &[], None, LOCAL)
+                .await
+                .unwrap_err(),
+            OutError::TlsHandshake | OutError::Unreachable | OutError::Timeout
+        ));
+    }
+    #[tokio::test]
+    async fn https_redirects_are_not_followed_and_bad_ca_bundles_fail_closed() {
+        let good = pki("127.0.0.1", false);
+        let (client, _d) = client_trusting(&good.ca_pem);
+        let p = tls_serve(
+            good.server.clone(),
+            b"HTTP/1.1 307 Temporary Redirect\r\nLocation: https://evil.example/\r\n\r\n",
+        )
+        .await;
+        assert_eq!(
+            client
+                .request(
+                    "GET",
+                    &format!("https://127.0.0.1:{p}/"),
+                    &[("Authorization", "Bearer secret")],
+                    None,
+                    LOCAL
+                )
+                .await
+                .unwrap_err(),
+            OutError::Redirect
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let bad = dir.path().join("bad.pem");
+        std::fs::write(&bad, "not a certificate").unwrap();
+        assert_eq!(
+            Client::new(Some(&bad))
+                .request("GET", "https://127.0.0.1:9/", &[], None, LOCAL)
+                .await
+                .unwrap_err(),
+            OutError::TlsCa
+        );
+        assert_eq!(
+            Client::new(Some(&dir.path().join("missing.pem")))
+                .request("GET", "https://127.0.0.1:9/", &[], None, LOCAL)
+                .await
+                .unwrap_err(),
+            OutError::TlsCa
         );
     }
 }

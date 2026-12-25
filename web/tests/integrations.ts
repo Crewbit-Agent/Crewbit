@@ -69,7 +69,7 @@ export function registerIntegrationTests() {
     await page.locator('[data-action=igView][data-value=active]').click();
     await expect(cards(page)).toHaveCount(0);
     await page.locator('[data-action=igView][data-value=available]').click();
-    await expect(cards(page).locator('h3')).toHaveText(['Hermes Agent', 'OpenCode', 'Codex', 'Claude Code', 'HTTP Agent Adapter', 'MCP Server', 'Anthropic-compatible API', 'OpenAI-compatible API', 'Custom LLM Provider', 'GitHub App', 'Obsidian Vault', 'Webhooks']);
+    await expect(cards(page).locator('h3')).toHaveText(['Hermes Agent', 'OpenCode', 'Codex', 'Claude Code', 'HTTP Agent Adapter', 'MCP Server', 'Anthropic-compatible API', 'OpenAI-compatible API', 'Custom LLM Provider', 'GitHub App', 'Obsidian Vault', 'Telegram', 'Discord', 'Email', 'Webhooks']);
     await page.locator('[data-action=igView]').first().click();
     await expect(cards(page)).toHaveCount(all.length);
   });

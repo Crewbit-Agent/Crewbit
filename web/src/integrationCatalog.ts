@@ -98,9 +98,27 @@ const errors:Readonly<Record<string,readonly [string,string]>>={
   SECRET_STORE_UNAVAILABLE:['The credential store is unavailable (key missing or unreadable). Nothing was changed.','Penyimpanan kredensial tidak tersedia (kunci hilang atau tidak terbaca). Tidak ada yang diubah.'],
   AUTH_FAILED:['The endpoint rejected the credential.','Endpoint menolak kredensial.'],
   DISCOVERY_UNSUPPORTED:['The endpoint does not list models. Add models manually.','Endpoint tidak menampilkan daftar model. Tambahkan model secara manual.'],
-  TLS_UNAVAILABLE:['HTTPS endpoints need the TLS client, which is not available in this release. Use a local HTTP endpoint.','Endpoint HTTPS membutuhkan klien TLS yang belum tersedia di rilis ini. Gunakan endpoint HTTP lokal.'],
-  TLS_CLIENT_REQUIRED:['Needs the TLS client, which is not available in this release.','Membutuhkan klien TLS yang belum tersedia di rilis ini.'],
-  SMTP_CLIENT_REQUIRED:['Needs the SMTP client, which is not available in this release.','Membutuhkan klien SMTP yang belum tersedia di rilis ini.'],
+  TLS_CERTIFICATE_INVALID:['The server certificate was rejected (untrusted, expired or not valid for this host name). Verification is never disabled; for a private CA ask the server owner to set CREWBIT_EXTRA_CA_FILE.','Sertifikat server ditolak (tidak tepercaya, kedaluwarsa, atau tidak berlaku untuk nama host ini). Verifikasi tidak pernah dimatikan; untuk CA privat minta pemilik server mengatur CREWBIT_EXTRA_CA_FILE.'],
+  TLS_HANDSHAKE_FAILED:['The secure connection could not be established.','Koneksi aman tidak dapat dibuat.'],
+  TLS_CA_INVALID:['The private CA bundle (CREWBIT_EXTRA_CA_FILE) is missing or invalid, so HTTPS checks are refused.','Bundel CA privat (CREWBIT_EXTRA_CA_FILE) hilang atau tidak valid, sehingga pemeriksaan HTTPS ditolak.'],
+  UNAUTHENTICATED_PUBLIC_ENDPOINT:['An unauthenticated endpoint must be on a private network; a public address was refused.','Endpoint tanpa autentikasi harus berada di jaringan privat; alamat publik ditolak.'],
+  NOT_PERMITTED:['Not allowed for this configuration (unauthenticated access needs a private endpoint and is limited to model, MCP, adapter and Hermes endpoints).','Tidak diizinkan untuk konfigurasi ini (akses tanpa autentikasi butuh endpoint privat dan hanya untuk endpoint model, MCP, adapter, dan Hermes).'],
+  CHAT_UNREACHABLE:['The bot token works but the chat is not reachable. Check the chat ID and that the bot was added.','Token bot berfungsi tetapi chat tidak dapat dijangkau. Periksa ID chat dan pastikan bot sudah ditambahkan.'],
+  WEBHOOK_NOT_FOUND:['The webhook does not exist (deleted or wrong URL).','Webhook tidak ada (dihapus atau URL salah).'],
+  INVALID_WEBHOOK_URL:['Enter the full Discord webhook URL (https://discord.com/api/webhooks/<id>/<token>).','Masukkan URL webhook Discord lengkap (https://discord.com/api/webhooks/<id>/<token>).'],
+  INSTALLATION_NOT_FOUND:['The GitHub App is not installed with this installation ID.','GitHub App tidak terpasang dengan installation ID ini.'],
+  REPO_NOT_ACCESSIBLE:['The credential cannot access this repository.','Kredensial tidak dapat mengakses repositori ini.'],
+  INSUFFICIENT_PERMISSIONS:['The credential can read this repository but cannot push to it.','Kredensial dapat membaca repositori ini tetapi tidak dapat melakukan push.'],
+  APP_ID_MISMATCH:['The private key belongs to a different GitHub App than the App ID.','Kunci privat milik GitHub App lain dibanding App ID.'],
+  INVALID_PRIVATE_KEY:['The private key is not a valid RSA PEM key.','Kunci privat bukan kunci PEM RSA yang valid.'],
+  SUPERVISED_USES_GH_SESSION:['Supervised mode uses the server\'s GitHub CLI session; remove the repository and API address, or pick another mode.','Mode terawasi memakai sesi GitHub CLI server; hapus repositori dan alamat API, atau pilih mode lain.'],
+  STARTTLS_UNSUPPORTED:['The mail server does not offer STARTTLS, so the password was not sent. Use implicit TLS or another server.','Server surel tidak menawarkan STARTTLS, sehingga kata sandi tidak dikirim. Gunakan TLS implisit atau server lain.'],
+  SMTP_PROTOCOL_ERROR:['The mail server answered unexpectedly.','Server surel menjawab secara tak terduga.'],
+  DELIVERY_FAILED:['The test notification was not accepted by the service.','Notifikasi uji tidak diterima oleh layanan.'],
+  DELIVERY_CHECK_UNAVAILABLE:['Connect successfully first; test notifications need an enabled, connected channel.','Hubungkan dengan sukses dahulu; notifikasi uji membutuhkan kanal yang aktif dan terhubung.'],
+  CLEARTEXT_NOT_ALLOWED:['Plain connections are only allowed to a private server you approved.','Koneksi tanpa enkripsi hanya diizinkan ke server privat yang Anda setujui.'],
+  CREDENTIAL_REQUIRED:['A credential is required for this configuration.','Kredensial diperlukan untuk konfigurasi ini.'],
+  INSUFFICIENT_SCOPE:['The credential lacks a required permission.','Kredensial tidak memiliki izin yang diperlukan.'],
   ENDPOINT_BLOCKED:['This address is never allowed (metadata, link-local or unspecified).','Alamat ini tidak pernah diizinkan (metadata, link-local, atau tidak ditentukan).'],
   LOCAL_ENDPOINT_NOT_ALLOWED:['Local and private addresses need "Allow local endpoint".','Alamat lokal dan privat membutuhkan "Izinkan endpoint lokal".'],
   CLEARTEXT_PUBLIC_ENDPOINT:['Public endpoints cannot use plain HTTP.','Endpoint publik tidak boleh memakai HTTP biasa.'],
@@ -141,4 +159,25 @@ export function tierSummary(details:object|undefined){
 }
 export function instanceLine(i:Integration,en:boolean){
   return [stateLabel(i,en),i.observed_version,i.has_secret?(en?'credential stored (write-only)':'kredensial tersimpan (hanya tulis)'):''].filter(Boolean).join(' · ');
+}
+/** Honest security state: an owner-approved unauthenticated endpoint is never shown as authenticated. */
+export function securityState(i:Integration,en:boolean):{key:string;text:string}{
+  const cfg=(i.config??{}) as Record<string,unknown>;
+  const auth=(i.details as Record<string,unknown>|undefined)?.authentication;
+  if(cfg.allow_unauthenticated===true)return {key:'unauthenticated',text:en?'Unauthenticated (owner-approved, private endpoint only)':'Tanpa autentikasi (disetujui owner, hanya endpoint privat)'};
+  if(auth==='verified')return {key:'authenticated',text:en?'Authentication verified':'Autentikasi terverifikasi'};
+  if(auth==='rejected')return {key:'rejected',text:en?'Credential rejected':'Kredensial ditolak'};
+  return {key:'',text:''};
+}
+export function deliveryLine(i:Integration,en:boolean){
+  const d=(i.details as Record<string,unknown>|undefined)?.last_delivery as {ok?:boolean;at?:number;error?:string|null}|undefined;
+  if(!d)return '';
+  const when=d.at?new Date(d.at).toLocaleString(en?'en-US':'id-ID'):'';
+  return d.ok?(en?`Test notification delivered ${when}`:`Notifikasi uji terkirim ${when}`):(en?`Test notification failed: ${probeError(d.error,true)}`:`Notifikasi uji gagal: ${probeError(d.error,false)}`);
+}
+export function attributionLine(i:Integration,en:boolean){
+  const a=(i.details as Record<string,unknown>|undefined)?.attribution as {state?:string;opted_in?:boolean}|undefined;
+  if(!a)return '';
+  const choice=a.opted_in?(en?'Co-author attribution: opted in':'Atribusi co-author: dipilih'):(en?'Co-author attribution: off':'Atribusi co-author: nonaktif');
+  return `${choice} · ${a.state==='pending'?(en?'official identity pending maintainer verification':'identitas resmi menunggu verifikasi maintainer'):a.state??''}`;
 }
