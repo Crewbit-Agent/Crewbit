@@ -1194,3 +1194,36 @@ async fn in_app_notifications_follow_real_state_changes_with_read_state() {
         StatusCode::BAD_REQUEST
     );
 }
+
+// Regression: GitHub write bodies carry free-form fields next to `confirm`; the request must reach the domain
+// checks (here: the instance is not connected) instead of failing JSON deserialization.
+#[tokio::test]
+async fn github_write_body_reaches_domain_checks_and_supervised_accepts_a_repository() {
+    let h = harness().await;
+    let id = make(
+        &h,
+        json!({"kind":"github","config":{"mode":"supervised","repository":"owner/verification"}}),
+    )
+    .await;
+    for (resource, body) in [
+        ("issues", json!({"confirm":true,"title":"t"})),
+        ("branches", json!({"confirm":true,"name":"issue/1-x"})),
+        (
+            "files",
+            json!({"confirm":true,"path":"a.md","branch":"b","content":"c","message":"m"}),
+        ),
+    ] {
+        let (s, v) = h
+            .ok(
+                "POST",
+                &format!("/api/v1/integrations/{id}/github/{resource}"),
+                Some(body),
+            )
+            .await;
+        assert_eq!(
+            (s, fail_code(&v)),
+            (StatusCode::BAD_REQUEST, Some("OPERATION_UNAVAILABLE")),
+            "{resource}"
+        );
+    }
+}

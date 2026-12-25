@@ -144,6 +144,9 @@ export async function searchIntegrationVault(id: string, q: string): Promise<{ n
 export async function readGithubResource(id: string, resource: string): Promise<Record<string, unknown[]>> {
   return request<Record<string, unknown[]>>(igPath(id, `/github/${encodeURIComponent(resource)}`));
 }
+export async function writeGithubResource(id: string, resource: string, fields: Record<string, unknown>): Promise<Record<string, unknown>> {
+  return request<Record<string, unknown>>(igPath(id, `/github/${encodeURIComponent(resource)}`), { method: 'POST', body: JSON.stringify({ confirm: true, ...fields }) });
+}
 export type Alert = components['schemas']['Alert'];
 export async function listAlerts(): Promise<{ notifications: Alert[]; unread: number }> {
   return request<{ notifications: Alert[]; unread: number }>('/api/v1/alerts?limit=20');

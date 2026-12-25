@@ -61,6 +61,8 @@ test('GitHub fields follow the chosen mode: supervised needs no credential, toke
   const p=payload('github',v('scoped_token',{token:' t ',app_id:'9',private_key:'x',repository:'octo/repo',coauthor_opt_in:true}));
   expect(p).toEqual({name:undefined,config:{mode:'scoped_token',repository:'octo/repo',allow_local:false,coauthor_opt_in:true},secret:'t'});
   expect(visible(forms['github']!.fields.find(f=>f.key==='app_id')!,v('supervised'))).toBe(false);
+  // repository actions need a repository in every mode, supervised included
+  expect(visible(forms['github']!.fields.find(f=>f.key==='repository')!,v('supervised'))).toBe(true);
 });
 
 test('Telegram, Discord and e-mail forms validate their own fields and require credentials (T20)',()=>{

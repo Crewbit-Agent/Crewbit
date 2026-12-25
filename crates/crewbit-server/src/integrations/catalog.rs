@@ -334,7 +334,7 @@ fn github_config(m: &Map<String, Value>) -> Result<Value, Reject> {
         return Err(("app_id", "UNKNOWN_FIELD"));
     }
     let supplied = m.get("api_base").is_some_and(|v| !v.is_null());
-    if mode == "supervised" && (supplied || repository.is_some()) {
+    if mode == "supervised" && supplied {
         return Err(("mode", "SUPERVISED_USES_GH_SESSION"));
     }
     let api_base = if mode == "supervised" {
