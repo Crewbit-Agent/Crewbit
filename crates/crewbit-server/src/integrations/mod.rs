@@ -7,6 +7,7 @@
 //!   row revision and rate-limited per instance with exponential backoff. Nothing polls in the background.
 mod catalog;
 mod github;
+mod infer;
 mod notify;
 mod probe;
 
@@ -95,6 +96,8 @@ struct KindView {
     /// Owner-authorised smoke task available (`POST /{id}/verify-execution`).
     execution_check: bool,
     delivery_check: bool,
+    /// Owner-authorised inference request available (`POST /{id}/verify-inference`).
+    inference_check: bool,
 }
 #[derive(Serialize)]
 pub struct IntegrationView {
@@ -235,6 +238,10 @@ pub fn routes(state: IntegrationRouteState) -> Router {
             "/api/v1/integrations/{id}/verify-execution",
             post(verify_execution),
         )
+        .route(
+            "/api/v1/integrations/{id}/verify-inference",
+            post(verify_inference),
+        )
         .route("/api/v1/integrations/{id}/send-test", post(send_test))
         .route(
             "/api/v1/integrations/{id}/rotate-secret",
@@ -323,6 +330,7 @@ async fn list(
             multiple: d.multiple,
             secret: d.secret,
             execution_check: catalog::can_verify_execution(d),
+            inference_check: catalog::can_infer(d),
             delivery_check: catalog::can_deliver_test(d),
         })
         .collect();
@@ -666,6 +674,8 @@ enum Action {
     Verify,
     /// Owner-authorised test notification (Telegram / Discord / e-mail).
     Deliver,
+    /// Owner-authorised (billable) inference request against a model provider.
+    Infer,
 }
 impl Action {
     const fn name(self) -> &'static str {
@@ -675,12 +685,27 @@ impl Action {
             Self::Reconnect => "reconnect",
             Self::Verify => "verify_execution",
             Self::Deliver => "send_test",
+            Self::Infer => "verify_inference",
         }
     }
 }
 /// Enable / restart as the action requires, then probe once. A disabled instance is never probed.
-#[allow(clippy::too_many_lines)]
 async fn run(state: &IntegrationRouteState, rid: &str, id: &str, action: Action) -> Response {
+    run_with(state, rid, id, action, None).await
+}
+/// Options of one owner-confirmed inference request.
+struct InferOpts {
+    model: Option<String>,
+    stream: bool,
+}
+#[allow(clippy::too_many_lines)]
+async fn run_with(
+    state: &IntegrationRouteState,
+    rid: &str,
+    id: &str,
+    action: Action,
+    infer_opts: Option<InferOpts>,
+) -> Response {
     let Ok(mut c) = state.auth.pool().acquire().await else {
         return fail(ErrorCode::InternalError, rid);
     };
@@ -713,6 +738,11 @@ async fn run(state: &IntegrationRouteState, rid: &str, id: &str, action: Action)
     {
         return rejected("kind", "DELIVERY_CHECK_UNAVAILABLE", rid);
     }
+    if action == Action::Infer
+        && (row.enabled == 0 || !catalog::can_infer(def) || row.status != "connected")
+    {
+        return rejected("kind", "INFERENCE_CHECK_UNAVAILABLE", rid);
+    }
     if action == Action::Verify
         && (row.enabled == 0
             || !catalog::can_verify_execution(def)
@@ -721,10 +751,10 @@ async fn run(state: &IntegrationRouteState, rid: &str, id: &str, action: Action)
         return rejected("kind", "EXECUTION_CHECK_UNAVAILABLE", rid);
     }
     row = match (action, row.enabled) {
-        (Action::Test | Action::Verify | Action::Deliver, 0) => {
+        (Action::Test | Action::Verify | Action::Deliver | Action::Infer, 0) => {
             return fail(ErrorCode::Conflict, rid);
         } // disabled: refuse without touching the runtime
-        (Action::Test | Action::Verify | Action::Deliver, _) => row,
+        (Action::Test | Action::Verify | Action::Deliver | Action::Infer, _) => row,
         (_, 0) => match repo.set_enabled(&mut c, id, true, now).await {
             Ok(r) => r,
             Err(e) => return map_error(&e, rid),
@@ -763,6 +793,31 @@ async fn run(state: &IntegrationRouteState, rid: &str, id: &str, action: Action)
         let result = notify::deliver(&input).await;
         drop(permit);
         delivery_outcome(&row, &previous, result)
+    } else if action == Action::Infer {
+        let opts = infer_opts.unwrap_or(InferOpts {
+            model: None,
+            stream: false,
+        });
+        let discovered: Vec<String> = previous["models"].as_array().map_or_else(Vec::new, |a| {
+            a.iter()
+                .filter_map(|m| m.as_str().map(str::to_owned))
+                .collect()
+        });
+        let result = match infer::pick_model(&input, opts.model.as_deref(), &discovered) {
+            None => Err(("NO_MODEL_SELECTED", None)),
+            Some(m) => {
+                infer::complete(
+                    &input,
+                    &m,
+                    "Reply with the single word: ok",
+                    16,
+                    opts.stream,
+                )
+                .await
+            }
+        };
+        drop(permit);
+        inference_outcome(&row, &previous, &result)
     } else if action == Action::Verify {
         let result = probe::verify_execution(input).await;
         drop(permit);
@@ -777,6 +832,13 @@ async fn run(state: &IntegrationRouteState, rid: &str, id: &str, action: Action)
             o.details["execution"] = prev.clone();
             o.details["execution_ready"] = json!(true);
             o.caps.push("execution_verified");
+        }
+        if let Some(prev) = previous.get("inference").filter(|e| e["verified"] == true)
+            && o.status == "connected"
+        {
+            o.details["inference"] = prev.clone();
+            o.details["inference_ready"] = json!(true);
+            o.caps.push("inference_verified");
         }
         o
     };
@@ -834,6 +896,7 @@ fn intern_cap(c: &str) -> Option<&'static str> {
         "model_discovery",
         "capabilities_endpoint",
         "execution_verified",
+        "inference_verified",
         "bot_verified",
         "chat_reachable",
         "smtp_authenticated",
@@ -846,6 +909,44 @@ fn intern_cap(c: &str) -> Option<&'static str> {
     ]
     .into_iter()
     .find(|k| *k == c)
+}
+/// Fold an inference result into the instance: status and tiers stay as probed, `inference_ready` follows the
+/// result, and only observed facts (model, token usage, latency) are recorded; never the prompt, answer or key.
+fn inference_outcome(
+    row: &IntegrationRow,
+    previous: &Value,
+    result: &Result<infer::Reply, infer::Failure>,
+) -> probe::Outcome {
+    let mut details = if previous.is_object() {
+        previous.clone()
+    } else {
+        json!({})
+    };
+    let mut caps: Vec<String> = serde_json::from_str(&row.capabilities_json).unwrap_or_default();
+    caps.retain(|c| c != "inference_verified");
+    let (ok, error) = match result {
+        Ok(_) => (true, None),
+        Err((code, _)) => (false, Some(*code)),
+    };
+    details["inference_ready"] = json!(ok);
+    details["inference"] = match result {
+        Ok(r) => json!({"verified": true, "at": now_ms(), "model": r.model, "streamed": r.streamed,
+            "input_tokens": r.input_tokens, "output_tokens": r.output_tokens,
+            "stop_reason": r.stop_reason, "latency_ms": r.latency_ms, "error": null}),
+        Err((code, retry)) => {
+            json!({"verified": false, "at": now_ms(), "error": code, "retry_after": retry})
+        }
+    };
+    if ok {
+        caps.push("inference_verified".into());
+    }
+    probe::Outcome {
+        status: "connected",
+        version: row.observed_version.clone(),
+        error,
+        caps: caps.iter().filter_map(|c| intern_cap(c)).collect(),
+        details,
+    }
 }
 /// Fold a smoke-task result into the instance: status and tiers stay as probed, `execution_ready` follows the result.
 fn smoke_outcome(
@@ -958,6 +1059,42 @@ async fn verify_execution(
         return rejected("confirm", "REQUIRED", &rid.0);
     }
     run(&state, &rid.0, &id, Action::Verify).await
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct InferInput {
+    confirm: bool,
+    model: Option<String>,
+    #[serde(default)]
+    stream: bool,
+}
+/// Owner-authorised inference: one tiny real request (billable) to the provider. Never part of a routine probe.
+async fn verify_inference(
+    State(state): State<IntegrationRouteState>,
+    Extension(rid): Extension<RequestId>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(input): Json<InferInput>,
+) -> Response {
+    if let Err(r) = guard(&state, &headers, &rid.0, true).await {
+        return r;
+    }
+    if !input.confirm {
+        return rejected("confirm", "REQUIRED", &rid.0);
+    }
+    if input
+        .model
+        .as_deref()
+        .is_some_and(|m| m.trim().is_empty() || m.len() > 120 || m.chars().any(char::is_control))
+    {
+        return rejected("model", "INVALID_VALUE", &rid.0);
+    }
+    let opts = InferOpts {
+        model: input.model,
+        stream: input.stream,
+    };
+    run_with(&state, &rid.0, &id, Action::Infer, Some(opts)).await
 }
 
 /// After any successful mutating request the handler's transaction is committed; wake SSE subscribers.

@@ -3410,6 +3410,84 @@
           }
         }
       }
+    },
+    "/api/v1/integrations/{id}/verify-inference": {
+      "post": {
+        "operationId": "verifyIntegrationInference",
+        "summary": "Send one owner-authorised, billable inference request to a connected model provider (never part of a routine probe)",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 48
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/CsrfFailure"
+          },
+          "200": {
+            "description": "Integration state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Integration"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "confirm"
+                ],
+                "properties": {
+                  "confirm": {
+                    "type": "boolean"
+                  },
+                  "model": {
+                    "type": "string",
+                    "maxLength": 120
+                  },
+                  "stream": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -5910,7 +5988,8 @@
           "multiple",
           "secret",
           "execution_check",
-          "delivery_check"
+          "delivery_check",
+          "inference_check"
         ],
         "properties": {
           "kind": {
@@ -5942,6 +6021,10 @@
           "delivery_check": {
             "type": "boolean",
             "description": "An owner-authorised test notification can be sent for this kind"
+          },
+          "inference_check": {
+            "type": "boolean",
+            "description": "An owner-authorised (billable) inference request can verify this provider"
           }
         }
       },

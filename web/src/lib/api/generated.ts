@@ -2722,6 +2722,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/integrations/{id}/verify-inference": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send one owner-authorised, billable inference request to a connected model provider (never part of a routine probe) */
+        post: operations["verifyIntegrationInference"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3290,6 +3307,8 @@ export interface components {
             execution_check: boolean;
             /** @description An owner-authorised test notification can be sent for this kind */
             delivery_check: boolean;
+            /** @description An owner-authorised (billable) inference request can verify this provider */
+            inference_check: boolean;
         };
         Integration: {
             id: string;
@@ -4310,6 +4329,42 @@ export interface operations {
             400: components["responses"]["Problem"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["CsrfFailure"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    verifyIntegrationInference: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    confirm: boolean;
+                    model?: string;
+                    stream?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Integration state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Integration"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["CsrfFailure"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Problem"];
             429: components["responses"]["TooManyRequests"];
         };
     };
