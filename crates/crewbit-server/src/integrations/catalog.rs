@@ -143,7 +143,16 @@ pub const fn can_deliver_test(def: &Def) -> bool {
 /// Runtimes that can be asked to run one owner-authorised smoke task.
 #[must_use]
 pub const fn can_verify_execution(def: &Def) -> bool {
-    matches!(def.class, Class::Cli(_) | Class::Hermes)
+    matches!(
+        def.class,
+        Class::Cli(_) | Class::Hermes | Class::HttpAdapter
+    )
+}
+
+/// Providers that can be asked for one owner-authorised (billable) inference request.
+#[must_use]
+pub const fn can_infer(def: &Def) -> bool {
+    matches!(def.class, Class::Provider)
 }
 
 pub type Reject = (&'static str, &'static str); // (field, code)
@@ -203,6 +212,38 @@ fn models(m: &Map<String, Value>) -> Result<Vec<String>, Reject> {
                 .ok_or(("models", "INVALID_VALUE"))
         })
         .collect()
+}
+
+/// MCP tool allow-list: at most 50 plain tool names.
+fn tool_names(m: &Map<String, Value>) -> Result<Vec<String>, Reject> {
+    let a = m
+        .get("allowed_tools")
+        .and_then(Value::as_array)
+        .filter(|a| a.len() <= 50)
+        .ok_or(("allowed_tools", "INVALID_VALUE"))?;
+    a.iter()
+        .map(|x| {
+            x.as_str()
+                .map(str::trim)
+                .filter(|s| {
+                    !s.is_empty()
+                        && s.len() <= 80
+                        && s.bytes().all(|b| {
+                            b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b'/')
+                        })
+                })
+                .map(str::to_owned)
+                .ok_or(("allowed_tools", "INVALID_VALUE"))
+        })
+        .collect()
+}
+
+fn model_name(v: &Value) -> Result<String, Reject> {
+    v.as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && s.len() <= 120 && s.chars().all(|c| !c.is_control()))
+        .map(str::to_owned)
+        .ok_or(("default_model", "INVALID_VALUE"))
 }
 
 /// One plain mailbox: no display name, no control characters, nothing that could add headers or recipients.
@@ -310,8 +351,33 @@ fn github_config(m: &Map<String, Value>) -> Result<Value, Reject> {
 }
 
 /// Validate and normalise a configuration object for `kind`.
-#[allow(clippy::too_many_lines)]
+///
+/// # Errors
+/// Returns `(field, code)` for the first invalid or unknown field.
 pub fn validate(def: &Def, config: &Value) -> Result<Value, Reject> {
+    let m = config.as_object().ok_or(("config", "INVALID_VALUE"))?;
+    // Owner opt-in to route Crewbit alerts through a notification channel (default off, channels only).
+    if m.contains_key("notify_alerts") {
+        if !matches!(
+            def.class,
+            Class::Telegram | Class::Discord | Class::Email | Class::Webhook
+        ) {
+            return Err(("notify_alerts", "UNKNOWN_FIELD"));
+        }
+        let on = flag(m, "notify_alerts")?;
+        let mut rest = m.clone();
+        rest.remove("notify_alerts");
+        let mut out = validate_inner(def, &Value::Object(rest))?;
+        if on {
+            out["notify_alerts"] = json!(true);
+        }
+        return Ok(out);
+    }
+    validate_inner(def, config)
+}
+
+#[allow(clippy::too_many_lines)]
+fn validate_inner(def: &Def, config: &Value) -> Result<Value, Reject> {
     let m = config.as_object().ok_or(("config", "INVALID_VALUE"))?;
     match (def.class, def.kind) {
         (Class::Cli(_), _) => only_keys(m, &[]).map(|()| json!({})),
@@ -324,9 +390,13 @@ pub fn validate(def: &Def, config: &Value) -> Result<Value, Reject> {
                     "models",
                     "protocol",
                     "allow_unauthenticated",
+                    "default_model",
                 ],
             )?;
             let mut out = json!({"base_url": url_field(m, "base_url")?, "allow_local": flag(m, "allow_local")?, "allow_unauthenticated": unauth(def, m)?, "models": models(m)?});
+            if let Some(v) = m.get("default_model").filter(|v| !v.is_null()) {
+                out["default_model"] = json!(model_name(v)?);
+            }
             if kind == "custom-model" {
                 let p = m
                     .get("protocol")
@@ -343,15 +413,28 @@ pub fn validate(def: &Def, config: &Value) -> Result<Value, Reject> {
             Ok(out)
         }
         (Class::Mcp | Class::HttpAdapter | Class::Webhook | Class::Hermes, _) => {
-            only_keys(m, &["url", "allow_local", "allow_unauthenticated"])?;
+            only_keys(
+                m,
+                &[
+                    "url",
+                    "allow_local",
+                    "allow_unauthenticated",
+                    "allowed_tools",
+                ],
+            )?;
             let url = url_field(m, "url")?;
             // Hermes: the server root (default http://127.0.0.1:8642); `/v1` is appended by the adapter, never guessed.
             if def.class == Class::Hermes && url.ends_with("/v1") {
                 return Err(("url", "BASE_URL_WITHOUT_V1"));
             }
-            Ok(
-                json!({"url": url, "allow_local": flag(m, "allow_local")?, "allow_unauthenticated": unauth(def, m)?}),
-            )
+            let mut out = json!({"url": url, "allow_local": flag(m, "allow_local")?, "allow_unauthenticated": unauth(def, m)?});
+            if m.contains_key("allowed_tools") {
+                if def.class != Class::Mcp {
+                    return Err(("allowed_tools", "UNKNOWN_FIELD"));
+                }
+                out["allowed_tools"] = json!(tool_names(m)?);
+            }
+            Ok(out)
         }
         (Class::Github, _) => github_config(m),
         (Class::Telegram, _) => {

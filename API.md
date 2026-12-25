@@ -52,7 +52,7 @@ Notation GET/POST/PATCH/DELETE; actions explicit POST. Project paths P=/projects
 | Logs | GET /logs, /logs/:id, /logs/export (bounded redacted) |
 | Usage | GET /usage/summary,/series,/events,/export; GET/PATCH /usage/budgets/:id |
 | Resources | GET /resources/current,/history,/guard; POST /resources/cleanup-plan then owner-confirm |
-| Integrations | GET/POST /integrations; GET/PATCH/DELETE /:id; POST /:id/test,/connect,/reconnect,/disable,/rotate-secret; credential input write-only |
+| Integrations | GET/POST /integrations; GET/PATCH/DELETE /:id; POST /:id/test,/connect,/reconnect,/disable,/rotate-secret; credential input write-only; owner-confirmed `POST /:id/verify-execution`, `/verify-inference`, `/send-test`, `/tools/call` (MCP), `/vault/sync`, `/vault/write`; `GET /:id/vault/notes[?q=]`, `/vault/notes/{note}`; `GET|POST /:id/github/{resource}`. Alerts: `GET /api/v1/alerts`, `POST /api/v1/alerts/read` |
 | Notifications | GET /notifications,/unread; POST /:id/read,/unread,/archive,/dismiss; GET/PATCH /notifications/preferences |
 | Settings | GET/PATCH /settings; POST /settings/backup,/restore-plan,/restore-confirm,/export-config,/import-plan,/import-confirm; auth change endpoint above |
 | Webhook | POST /webhooks/github (raw bounded body HMAC before parse, dedup delivery + repo scope) |

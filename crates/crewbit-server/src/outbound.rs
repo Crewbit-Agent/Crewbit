@@ -22,6 +22,24 @@ use tokio_rustls::rustls::{self, ClientConfig, RootCertStore};
 pub const MAX_RESPONSE: usize = 256 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(5);
 
+/// Per-request bounds. Probes use [`Limits::PROBE`]; owner-confirmed inference needs longer replies.
+#[derive(Clone, Copy, Debug)]
+pub struct Limits {
+    pub timeout: Duration,
+    pub max_body: usize,
+}
+impl Limits {
+    pub const PROBE: Self = Self {
+        timeout: TIMEOUT,
+        max_body: MAX_RESPONSE,
+    };
+    /// Model inference: up to 90 s and 1 MiB of response (streams are buffered within this bound).
+    pub const INFERENCE: Self = Self {
+        timeout: Duration::from_secs(90),
+        max_body: 1024 * 1024,
+    };
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OutError {
     InvalidUrl,
@@ -64,6 +82,8 @@ pub struct Response {
     pub status: u16,
     pub body: Vec<u8>,
     pub session_id: Option<String>,
+    /// `Retry-After` in seconds when the service sent one (rate limits).
+    pub retry_after: Option<u64>,
 }
 #[derive(Debug, PartialEq, Eq)]
 pub struct Url {
@@ -285,6 +305,22 @@ impl Client {
         body: Option<&[u8]>,
         policy: Policy,
     ) -> Result<Response, OutError> {
+        self.request_limited(method, url, headers, body, policy, Limits::PROBE)
+            .await
+    }
+
+    /// Like [`Client::request`] with explicit bounds.
+    /// # Errors
+    /// Returns an [`OutError`] for blocked, unreachable, slow, oversized or malformed exchanges.
+    pub async fn request_limited(
+        &self,
+        method: &str,
+        url: &str,
+        headers: &[(&str, &str)],
+        body: Option<&[u8]>,
+        policy: Policy,
+        limits: Limits,
+    ) -> Result<Response, OutError> {
         let url = parse_url(url)?;
         if url.https {
             self.connector()?; // an unusable CA bundle fails closed before anything is sent
@@ -293,13 +329,13 @@ impl Client {
             let tcp = self.connect(&url.host, url.port, url.https, policy).await?;
             if url.https {
                 let mut tls = self.upgrade(&url.host, tcp).await?;
-                talk(&mut tls, &url, method, headers, body).await
+                talk(&mut tls, &url, method, headers, body, limits.max_body).await
             } else {
                 let mut tcp = tcp;
-                talk(&mut tcp, &url, method, headers, body).await
+                talk(&mut tcp, &url, method, headers, body, limits.max_body).await
             }
         };
-        tokio::time::timeout(TIMEOUT, work)
+        tokio::time::timeout(limits.timeout, work)
             .await
             .map_err(|_| OutError::Timeout)?
     }
@@ -311,6 +347,7 @@ async fn talk<S: AsyncRead + AsyncWrite + Unpin>(
     method: &str,
     headers: &[(&str, &str)],
     body: Option<&[u8]>,
+    max_body: usize,
 ) -> Result<Response, OutError> {
     let host = if url.host.contains(':') {
         format!("[{}]", url.host)
@@ -348,14 +385,14 @@ async fn talk<S: AsyncRead + AsyncWrite + Unpin>(
             .map_err(|_| OutError::Unreachable)?;
     }
     let mut raw = Vec::new();
-    let mut limited = stream.take(MAX_RESPONSE as u64 + 1);
+    let mut limited = stream.take(max_body as u64 + 1);
     // Many servers close a TLS connection without close_notify; data already received is still a response.
     match limited.read_to_end(&mut raw).await {
         Ok(_) => {}
         Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof && !raw.is_empty() => {}
         Err(_) => return Err(OutError::Unreachable),
     }
-    if raw.len() > MAX_RESPONSE {
+    if raw.len() > max_body {
         return Err(OutError::TooLarge);
     }
     parse_response(&raw)
@@ -376,12 +413,15 @@ fn parse_response(raw: &[u8]) -> Result<Response, OutError> {
     if (300..400).contains(&status) {
         return Err(OutError::Redirect);
     }
-    let (mut chunked, mut session_id) = (false, None);
+    let (mut chunked, mut session_id, mut retry_after) = (false, None, None);
     for l in lines {
         if let Some((k, v)) = l.split_once(':') {
             let (k, v) = (k.trim().to_ascii_lowercase(), v.trim());
             if k == "transfer-encoding" && v.to_ascii_lowercase().contains("chunked") {
                 chunked = true;
+            }
+            if k == "retry-after" {
+                retry_after = v.parse::<u64>().ok().map(|n| n.min(3600));
             }
             if k == "mcp-session-id" && v.len() <= 128 && v.bytes().all(|b| b.is_ascii_graphic()) {
                 session_id = Some(v.to_owned());
@@ -396,6 +436,7 @@ fn parse_response(raw: &[u8]) -> Result<Response, OutError> {
         status,
         body,
         session_id,
+        retry_after,
     })
 }
 fn dechunk(mut data: &[u8]) -> Result<Vec<u8>, OutError> {

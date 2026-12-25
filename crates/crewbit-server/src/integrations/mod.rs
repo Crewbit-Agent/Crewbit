@@ -7,8 +7,13 @@
 //!   row revision and rate-limited per instance with exponential backoff. Nothing polls in the background.
 mod catalog;
 mod github;
+mod github_ops;
+mod infer;
+mod mcp;
+mod notifications;
 mod notify;
 mod probe;
+mod vault;
 
 use crate::app::RequestId;
 use crate::auth::routes::{csrf_header, problem_response, session_cookie};
@@ -95,6 +100,8 @@ struct KindView {
     /// Owner-authorised smoke task available (`POST /{id}/verify-execution`).
     execution_check: bool,
     delivery_check: bool,
+    /// Owner-authorised inference request available (`POST /{id}/verify-inference`).
+    inference_check: bool,
 }
 #[derive(Serialize)]
 pub struct IntegrationView {
@@ -235,6 +242,24 @@ pub fn routes(state: IntegrationRouteState) -> Router {
             "/api/v1/integrations/{id}/verify-execution",
             post(verify_execution),
         )
+        .route(
+            "/api/v1/integrations/{id}/verify-inference",
+            post(verify_inference),
+        )
+        .route("/api/v1/integrations/{id}/tools/call", post(call_tool))
+        .route(
+            "/api/v1/integrations/{id}/github/{resource}",
+            get(github_read).post(github_write),
+        )
+        .route("/api/v1/alerts", get(notifications_list))
+        .route("/api/v1/alerts/read", post(notifications_read))
+        .route("/api/v1/integrations/{id}/vault/sync", post(vault_sync))
+        .route("/api/v1/integrations/{id}/vault/notes", get(vault_search))
+        .route(
+            "/api/v1/integrations/{id}/vault/notes/{note_id}",
+            get(vault_note),
+        )
+        .route("/api/v1/integrations/{id}/vault/write", post(vault_write))
         .route("/api/v1/integrations/{id}/send-test", post(send_test))
         .route(
             "/api/v1/integrations/{id}/rotate-secret",
@@ -323,6 +348,7 @@ async fn list(
             multiple: d.multiple,
             secret: d.secret,
             execution_check: catalog::can_verify_execution(d),
+            inference_check: catalog::can_infer(d),
             delivery_check: catalog::can_deliver_test(d),
         })
         .collect();
@@ -666,6 +692,8 @@ enum Action {
     Verify,
     /// Owner-authorised test notification (Telegram / Discord / e-mail).
     Deliver,
+    /// Owner-authorised (billable) inference request against a model provider.
+    Infer,
 }
 impl Action {
     const fn name(self) -> &'static str {
@@ -675,12 +703,27 @@ impl Action {
             Self::Reconnect => "reconnect",
             Self::Verify => "verify_execution",
             Self::Deliver => "send_test",
+            Self::Infer => "verify_inference",
         }
     }
 }
 /// Enable / restart as the action requires, then probe once. A disabled instance is never probed.
-#[allow(clippy::too_many_lines)]
 async fn run(state: &IntegrationRouteState, rid: &str, id: &str, action: Action) -> Response {
+    run_with(state, rid, id, action, None).await
+}
+/// Options of one owner-confirmed inference request.
+struct InferOpts {
+    model: Option<String>,
+    stream: bool,
+}
+#[allow(clippy::too_many_lines)]
+async fn run_with(
+    state: &IntegrationRouteState,
+    rid: &str,
+    id: &str,
+    action: Action,
+    infer_opts: Option<InferOpts>,
+) -> Response {
     let Ok(mut c) = state.auth.pool().acquire().await else {
         return fail(ErrorCode::InternalError, rid);
     };
@@ -713,6 +756,11 @@ async fn run(state: &IntegrationRouteState, rid: &str, id: &str, action: Action)
     {
         return rejected("kind", "DELIVERY_CHECK_UNAVAILABLE", rid);
     }
+    if action == Action::Infer
+        && (row.enabled == 0 || !catalog::can_infer(def) || row.status != "connected")
+    {
+        return rejected("kind", "INFERENCE_CHECK_UNAVAILABLE", rid);
+    }
     if action == Action::Verify
         && (row.enabled == 0
             || !catalog::can_verify_execution(def)
@@ -720,11 +768,12 @@ async fn run(state: &IntegrationRouteState, rid: &str, id: &str, action: Action)
     {
         return rejected("kind", "EXECUTION_CHECK_UNAVAILABLE", rid);
     }
+    let status_before = row.status.clone();
     row = match (action, row.enabled) {
-        (Action::Test | Action::Verify | Action::Deliver, 0) => {
+        (Action::Test | Action::Verify | Action::Deliver | Action::Infer, 0) => {
             return fail(ErrorCode::Conflict, rid);
         } // disabled: refuse without touching the runtime
-        (Action::Test | Action::Verify | Action::Deliver, _) => row,
+        (Action::Test | Action::Verify | Action::Deliver | Action::Infer, _) => row,
         (_, 0) => match repo.set_enabled(&mut c, id, true, now).await {
             Ok(r) => r,
             Err(e) => return map_error(&e, rid),
@@ -763,6 +812,31 @@ async fn run(state: &IntegrationRouteState, rid: &str, id: &str, action: Action)
         let result = notify::deliver(&input).await;
         drop(permit);
         delivery_outcome(&row, &previous, result)
+    } else if action == Action::Infer {
+        let opts = infer_opts.unwrap_or(InferOpts {
+            model: None,
+            stream: false,
+        });
+        let discovered: Vec<String> = previous["models"].as_array().map_or_else(Vec::new, |a| {
+            a.iter()
+                .filter_map(|m| m.as_str().map(str::to_owned))
+                .collect()
+        });
+        let result = match infer::pick_model(&input, opts.model.as_deref(), &discovered) {
+            None => Err(("NO_MODEL_SELECTED", None)),
+            Some(m) => {
+                infer::complete(
+                    &input,
+                    &m,
+                    "Reply with the single word: ok",
+                    16,
+                    opts.stream,
+                )
+                .await
+            }
+        };
+        drop(permit);
+        inference_outcome(&row, &previous, &result)
     } else if action == Action::Verify {
         let result = probe::verify_execution(input).await;
         drop(permit);
@@ -777,6 +851,13 @@ async fn run(state: &IntegrationRouteState, rid: &str, id: &str, action: Action)
             o.details["execution"] = prev.clone();
             o.details["execution_ready"] = json!(true);
             o.caps.push("execution_verified");
+        }
+        if let Some(prev) = previous.get("inference").filter(|e| e["verified"] == true)
+            && o.status == "connected"
+        {
+            o.details["inference"] = prev.clone();
+            o.details["inference_ready"] = json!(true);
+            o.caps.push("inference_verified");
         }
         o
     };
@@ -797,9 +878,23 @@ async fn run(state: &IntegrationRouteState, rid: &str, id: &str, action: Action)
         )
         .await
     {
-        Ok(row) => {
-            record(&mut c, action.name(), &row, rid).await;
-            respond(&mut c, &row, StatusCode::OK).await
+        Ok(row_after) => {
+            record(&mut c, action.name(), &row_after, rid).await;
+            if matches!(action, Action::Test | Action::Connect | Action::Reconnect)
+                && let Some(alert) = notifications::transition(
+                    &row_after.name,
+                    &row_after.id,
+                    &status_before,
+                    &row_after.status,
+                    row_after.error_code.as_deref(),
+                )
+                && notifications::raise(&mut c, &alert, now_ms())
+                    .await
+                    .is_some()
+            {
+                notifications::route(state, &mut c, &alert).await;
+            }
+            respond(&mut c, &row_after, StatusCode::OK).await
         }
         Err(e) => map_error(&e, rid), // disabled or reconfigured while probing: the result is discarded
     }
@@ -834,6 +929,7 @@ fn intern_cap(c: &str) -> Option<&'static str> {
         "model_discovery",
         "capabilities_endpoint",
         "execution_verified",
+        "inference_verified",
         "bot_verified",
         "chat_reachable",
         "smtp_authenticated",
@@ -846,6 +942,44 @@ fn intern_cap(c: &str) -> Option<&'static str> {
     ]
     .into_iter()
     .find(|k| *k == c)
+}
+/// Fold an inference result into the instance: status and tiers stay as probed, `inference_ready` follows the
+/// result, and only observed facts (model, token usage, latency) are recorded; never the prompt, answer or key.
+fn inference_outcome(
+    row: &IntegrationRow,
+    previous: &Value,
+    result: &Result<infer::Reply, infer::Failure>,
+) -> probe::Outcome {
+    let mut details = if previous.is_object() {
+        previous.clone()
+    } else {
+        json!({})
+    };
+    let mut caps: Vec<String> = serde_json::from_str(&row.capabilities_json).unwrap_or_default();
+    caps.retain(|c| c != "inference_verified");
+    let (ok, error) = match result {
+        Ok(_) => (true, None),
+        Err((code, _)) => (false, Some(*code)),
+    };
+    details["inference_ready"] = json!(ok);
+    details["inference"] = match result {
+        Ok(r) => json!({"verified": true, "at": now_ms(), "model": r.model, "streamed": r.streamed,
+            "input_tokens": r.input_tokens, "output_tokens": r.output_tokens,
+            "stop_reason": r.stop_reason, "latency_ms": r.latency_ms, "error": null}),
+        Err((code, retry)) => {
+            json!({"verified": false, "at": now_ms(), "error": code, "retry_after": retry})
+        }
+    };
+    if ok {
+        caps.push("inference_verified".into());
+    }
+    probe::Outcome {
+        status: "connected",
+        version: row.observed_version.clone(),
+        error,
+        caps: caps.iter().filter_map(|c| intern_cap(c)).collect(),
+        details,
+    }
 }
 /// Fold a smoke-task result into the instance: status and tiers stay as probed, `execution_ready` follows the result.
 fn smoke_outcome(
@@ -958,6 +1092,710 @@ async fn verify_execution(
         return rejected("confirm", "REQUIRED", &rid.0);
     }
     run(&state, &rid.0, &id, Action::Verify).await
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct InferInput {
+    confirm: bool,
+    model: Option<String>,
+    #[serde(default)]
+    stream: bool,
+}
+/// Owner-authorised inference: one tiny real request (billable) to the provider. Never part of a routine probe.
+async fn verify_inference(
+    State(state): State<IntegrationRouteState>,
+    Extension(rid): Extension<RequestId>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(input): Json<InferInput>,
+) -> Response {
+    if let Err(r) = guard(&state, &headers, &rid.0, true).await {
+        return r;
+    }
+    if !input.confirm {
+        return rejected("confirm", "REQUIRED", &rid.0);
+    }
+    if input
+        .model
+        .as_deref()
+        .is_some_and(|m| m.trim().is_empty() || m.len() > 120 || m.chars().any(char::is_control))
+    {
+        return rejected("model", "INVALID_VALUE", &rid.0);
+    }
+    let opts = InferOpts {
+        model: input.model,
+        stream: input.stream,
+    };
+    run_with(&state, &rid.0, &id, Action::Infer, Some(opts)).await
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ToolCallInput {
+    confirm: bool,
+    tool: String,
+    #[serde(default)]
+    arguments: Value,
+}
+/// Owner-authorised MCP tool call: only tools the owner allow-listed on this connected instance, bounded in size.
+async fn call_tool(
+    State(state): State<IntegrationRouteState>,
+    Extension(rid): Extension<RequestId>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(input): Json<ToolCallInput>,
+) -> Response {
+    if let Err(r) = guard(&state, &headers, &rid.0, true).await {
+        return r;
+    }
+    if !input.confirm {
+        return rejected("confirm", "REQUIRED", &rid.0);
+    }
+    if input.tool.is_empty() || input.tool.len() > 80 {
+        return rejected("tool", "INVALID_VALUE", &rid.0);
+    }
+    let Ok(mut c) = state.auth.pool().acquire().await else {
+        return fail(ErrorCode::InternalError, &rid.0);
+    };
+    let row = match IntegrationRepository.get(&mut c, &id).await {
+        Ok(r) => r,
+        Err(e) => return map_error(&e, &rid.0),
+    };
+    let Some(def) = find(&row.kind).filter(|d| d.class == catalog::Class::Mcp) else {
+        return rejected("kind", "TOOL_CALL_UNAVAILABLE", &rid.0);
+    };
+    if row.enabled == 0 || row.status != "connected" {
+        return rejected("kind", "TOOL_CALL_UNAVAILABLE", &rid.0);
+    }
+    let secret = match &row.secret_ref {
+        None if catalog::requires_secret(
+            def,
+            &serde_json::from_str(&row.config_json).unwrap_or(Value::Null),
+        ) =>
+        {
+            return rejected("secret", "REQUIRED", &rid.0);
+        }
+        None => None,
+        Some(sid) => {
+            let Ok(key) = MasterKey::load(&state.options.key_file) else {
+                return vault_unavailable(&rid.0);
+            };
+            match VaultRepository.open(&mut c, &key, sid).await {
+                Ok(s) => Some(s),
+                Err(_) => return vault_unavailable(&rid.0),
+            }
+        }
+    };
+    let probe_input = probe::Input {
+        net: state.net.clone(),
+        kind: row.kind.clone(),
+        class: def.class,
+        config: serde_json::from_str(&row.config_json).unwrap_or(Value::Null),
+        secret,
+        search_path: None,
+    };
+    drop(c);
+    let Ok(permit) = state.gate.acquire().await else {
+        return fail(ErrorCode::InternalError, &rid.0);
+    };
+    let result = mcp::call(&probe_input, &input.tool, &input.arguments).await;
+    drop(permit);
+    match result {
+        Ok(v) => (
+            StatusCode::OK,
+            Json(json!({"tool": input.tool, "result": v})),
+        )
+            .into_response(),
+        Err(code) => rejected_with(
+            if code == "TOOL_NOT_ALLOWED"
+                || code == "TOOL_NOT_ADVERTISED"
+                || code == "INVALID_ARGUMENTS"
+            {
+                ErrorCode::InvalidRequest
+            } else {
+                ErrorCode::Conflict
+            },
+            "tool",
+            code,
+            &rid.0,
+        ),
+    }
+}
+
+/// Connected instance of `kind` with its decrypted credential, or the response to return.
+async fn live_input(
+    state: &IntegrationRouteState,
+    rid: &str,
+    id: &str,
+    kind: &str,
+) -> Result<probe::Input, Response> {
+    let Ok(mut c) = state.auth.pool().acquire().await else {
+        return Err(fail(ErrorCode::InternalError, rid));
+    };
+    let row = IntegrationRepository
+        .get(&mut c, id)
+        .await
+        .map_err(|e| map_error(&e, rid))?;
+    let Some(def) = find(&row.kind).filter(|d| d.kind == kind) else {
+        return Err(rejected("kind", "OPERATION_UNAVAILABLE", rid));
+    };
+    if row.enabled == 0 || row.status != "connected" {
+        return Err(rejected("kind", "OPERATION_UNAVAILABLE", rid));
+    }
+    let config: Value = serde_json::from_str(&row.config_json).unwrap_or(Value::Null);
+    let secret = match &row.secret_ref {
+        None if catalog::requires_secret(def, &config) => {
+            return Err(rejected("secret", "REQUIRED", rid));
+        }
+        None => None,
+        Some(sid) => {
+            let Ok(key) = MasterKey::load(&state.options.key_file) else {
+                return Err(vault_unavailable(rid));
+            };
+            match VaultRepository.open(&mut c, &key, sid).await {
+                Ok(s) => Some(s),
+                Err(_) => return Err(vault_unavailable(rid)),
+            }
+        }
+    };
+    Ok(probe::Input {
+        net: state.net.clone(),
+        kind: row.kind.clone(),
+        class: def.class,
+        config,
+        secret,
+        search_path: state.options.search_path.clone(),
+    })
+}
+
+fn ops_error(code: &'static str, rid: &str) -> Response {
+    let class = match code {
+        "NOT_FOUND" => ErrorCode::NotFound,
+        "RATE_LIMITED" => ErrorCode::TooManyRequests,
+        "UNKNOWN_RESOURCE"
+        | "INVALID_INPUT"
+        | "REPOSITORY_NOT_CONFIGURED"
+        | "UNSUPPORTED_FOR_APP"
+        | "VALIDATION_FAILED" => ErrorCode::InvalidRequest,
+        _ => ErrorCode::Conflict,
+    };
+    rejected_with(class, "github", code, rid)
+}
+
+/// Read-only GitHub resource listing (whitelisted) as the instance's authenticated actor.
+async fn github_read(
+    State(state): State<IntegrationRouteState>,
+    Extension(rid): Extension<RequestId>,
+    headers: HeaderMap,
+    Path((id, resource)): Path<(String, String)>,
+) -> Response {
+    if let Err(r) = guard(&state, &headers, &rid.0, false).await {
+        return r;
+    }
+    let input = match live_input(&state, &rid.0, &id, "github").await {
+        Ok(i) => i,
+        Err(r) => return r,
+    };
+    let Ok(permit) = state.gate.acquire().await else {
+        return fail(ErrorCode::InternalError, &rid.0);
+    };
+    let out = github_ops::read(&input, &resource).await;
+    drop(permit);
+    out.map_or_else(
+        |c| ops_error(c, &rid.0),
+        |v| (StatusCode::OK, Json(v)).into_response(),
+    )
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GithubWrite {
+    confirm: bool,
+    #[serde(flatten)]
+    fields: serde_json::Map<String, Value>,
+}
+/// Owner-confirmed GitHub write (create issue / branch / pull request) in the configured repository.
+async fn github_write(
+    State(state): State<IntegrationRouteState>,
+    Extension(rid): Extension<RequestId>,
+    headers: HeaderMap,
+    Path((id, resource)): Path<(String, String)>,
+    Json(input): Json<GithubWrite>,
+) -> Response {
+    if let Err(r) = guard(&state, &headers, &rid.0, true).await {
+        return r;
+    }
+    if !input.confirm {
+        return rejected("confirm", "REQUIRED", &rid.0);
+    }
+    let live = match live_input(&state, &rid.0, &id, "github").await {
+        Ok(i) => i,
+        Err(r) => return r,
+    };
+    let Ok(permit) = state.gate.acquire().await else {
+        return fail(ErrorCode::InternalError, &rid.0);
+    };
+    let out = github_ops::write(&live, &resource, &Value::Object(input.fields)).await;
+    drop(permit);
+    // Every repository write is audited (actor mode, action, repository); contents are not.
+    if out.is_ok()
+        && let Ok(mut c) = state.auth.pool().acquire().await
+    {
+        let _ = EventsRepository
+            .append_audit(
+                &mut c,
+                "owner",
+                &OWNER_ID.to_string(),
+                "integrations",
+                &format!("github.{resource}.create"),
+                Some(&id),
+                "ok",
+                Some(
+                    &json!({"repository": live.config["repository"], "mode": live.config["mode"]}),
+                ),
+                &rid.0,
+                now_ms(),
+            )
+            .await;
+    }
+    out.map_or_else(
+        |c| ops_error(c, &rid.0),
+        |v| (StatusCode::CREATED, Json(v)).into_response(),
+    )
+}
+
+type NoteRow = (
+    String,
+    String,
+    String,
+    Option<String>,
+    String,
+    i64,
+    Option<i64>,
+);
+#[derive(Deserialize)]
+struct NotificationsQuery {
+    unread: Option<bool>,
+    limit: Option<i64>,
+}
+/// Owner-scoped in-app notification centre: newest first, with the unread count.
+async fn notifications_list(
+    State(state): State<IntegrationRouteState>,
+    Extension(rid): Extension<RequestId>,
+    headers: HeaderMap,
+    axum::extract::Query(q): axum::extract::Query<NotificationsQuery>,
+) -> Response {
+    if let Err(r) = guard(&state, &headers, &rid.0, false).await {
+        return r;
+    }
+    let Ok(mut c) = state.auth.pool().acquire().await else {
+        return fail(ErrorCode::InternalError, &rid.0);
+    };
+    let rows: Result<Vec<NoteRow>, _> = sqlx::query_as(
+        "SELECT id, kind, severity, entity_id, summary, created_at, read_at FROM notifications
+         WHERE (?1 = 0 OR read_at IS NULL) ORDER BY created_at DESC, id DESC LIMIT ?2",
+    )
+    .bind(i64::from(q.unread.unwrap_or(false)))
+    .bind(q.limit.unwrap_or(50).clamp(1, 100))
+    .fetch_all(&mut *c)
+    .await;
+    let unread: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM notifications WHERE read_at IS NULL")
+            .fetch_one(&mut *c)
+            .await
+            .unwrap_or(0);
+    match rows {
+        Ok(r) => (
+            StatusCode::OK,
+            Json(json!({"notifications": r.into_iter().map(|r| notifications::view(&r)).collect::<Vec<_>>(), "unread": unread})),
+        )
+            .into_response(),
+        Err(_) => fail(ErrorCode::InternalError, &rid.0),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReadInput {
+    ids: Option<Vec<String>>,
+    #[serde(default)]
+    all: bool,
+    /// `false` marks them unread again.
+    #[serde(default = "yes")]
+    read: bool,
+}
+const fn yes() -> bool {
+    true
+}
+async fn notifications_read(
+    State(state): State<IntegrationRouteState>,
+    Extension(rid): Extension<RequestId>,
+    headers: HeaderMap,
+    Json(input): Json<ReadInput>,
+) -> Response {
+    if let Err(r) = guard(&state, &headers, &rid.0, true).await {
+        return r;
+    }
+    let ids = input.ids.unwrap_or_default();
+    if (input.all != ids.is_empty()) || ids.len() > 100 || ids.iter().any(|i| i.len() > 64) {
+        return rejected("ids", "INVALID_VALUE", &rid.0);
+    }
+    let Ok(mut c) = state.auth.pool().acquire().await else {
+        return fail(ErrorCode::InternalError, &rid.0);
+    };
+    let at = input.read.then(now_ms);
+    let changed = if input.all {
+        sqlx::query("UPDATE notifications SET read_at = ?1")
+            .bind(at)
+            .execute(&mut *c)
+            .await
+            .map_or(0, |r| r.rows_affected())
+    } else {
+        let mut n = 0;
+        for id in &ids {
+            n += sqlx::query("UPDATE notifications SET read_at = ?2 WHERE id = ?1")
+                .bind(id)
+                .bind(at)
+                .execute(&mut *c)
+                .await
+                .map_or(0, |r| r.rows_affected());
+        }
+        n
+    };
+    let unread: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM notifications WHERE read_at IS NULL")
+            .fetch_one(&mut *c)
+            .await
+            .unwrap_or(0);
+    (
+        StatusCode::OK,
+        Json(json!({"changed": changed, "unread": unread})),
+    )
+        .into_response()
+}
+
+/// Loads a connected Obsidian instance and its canonical vault root, or the response to return.
+async fn vault_ctx(
+    state: &IntegrationRouteState,
+    rid: &str,
+    id: &str,
+) -> Result<(Value, std::path::PathBuf), Response> {
+    let Ok(mut c) = state.auth.pool().acquire().await else {
+        return Err(fail(ErrorCode::InternalError, rid));
+    };
+    let row = IntegrationRepository
+        .get(&mut c, id)
+        .await
+        .map_err(|e| map_error(&e, rid))?;
+    if row.kind != "obsidian" {
+        return Err(rejected("kind", "VAULT_UNAVAILABLE", rid));
+    }
+    if row.enabled == 0 || row.status != "connected" {
+        // Disabled or unverified vault: external sync is paused; native knowledge keeps working.
+        return Err(rejected("kind", "VAULT_UNAVAILABLE", rid));
+    }
+    let config: Value = serde_json::from_str(&row.config_json).unwrap_or(Value::Null);
+    match vault::root(&config) {
+        Ok(root) => Ok((config, root)),
+        Err(code) => Err(rejected_with(ErrorCode::Conflict, "vault", code, rid)),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SyncInput {
+    confirm: bool,
+}
+/// Incremental, read-only sync: new/changed files become immutable versions, vanished files are marked
+/// `removed` (never deleted), unchanged files are skipped by content hash. The vault is not modified.
+async fn vault_sync(
+    State(state): State<IntegrationRouteState>,
+    Extension(rid): Extension<RequestId>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(input): Json<SyncInput>,
+) -> Response {
+    if let Err(r) = guard(&state, &headers, &rid.0, true).await {
+        return r;
+    }
+    if !input.confirm {
+        return rejected("confirm", "REQUIRED", &rid.0);
+    }
+    let (_, root) = match vault_ctx(&state, &rid.0, &id).await {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let Ok(scan) = tokio::task::spawn_blocking(move || vault::scan(&root)).await else {
+        return fail(ErrorCode::InternalError, &rid.0);
+    };
+    let Ok(mut c) = state.auth.pool().acquire().await else {
+        return fail(ErrorCode::InternalError, &rid.0);
+    };
+    match vault_apply(&mut c, &scan, now_ms()).await {
+        Ok(report) => (StatusCode::OK, Json(report)).into_response(),
+        Err(_) => fail(ErrorCode::InternalError, &rid.0),
+    }
+}
+
+async fn vault_apply(
+    c: &mut sqlx::sqlite::SqliteConnection,
+    scan: &vault::Scan,
+    now: i64,
+) -> Result<Value, sqlx::Error> {
+    use crewbit_store::repo::knowledge::{KnowledgeRepository, SourceKind};
+    let repo = KnowledgeRepository;
+    let existing: Vec<(String, String, Option<String>, String)> = sqlx::query_as(
+        "SELECT id, relative_path, last_synced_hash, status FROM knowledge_notes
+         WHERE source_kind = 'obsidian' AND scope = 'obsidian' AND relative_path IS NOT NULL",
+    )
+    .fetch_all(&mut *c)
+    .await?;
+    let known: std::collections::HashMap<&str, &(String, String, Option<String>, String)> =
+        existing.iter().map(|e| (e.1.as_str(), e)).collect();
+    let (mut added, mut updated, mut unchanged) = (0, 0, 0);
+    let mut tx = sqlx::Connection::begin(&mut *c).await?;
+    for f in &scan.files {
+        match known.get(f.rel.as_str()) {
+            Some((_, _, Some(h), status)) if *h == f.hash && status == "active" => unchanged += 1,
+            other => {
+                let note_id = if let Some((nid, ..)) = other {
+                    updated += 1;
+                    nid.clone()
+                } else {
+                    added += 1;
+                    let nid = uuid::Uuid::new_v4().to_string();
+                    repo.create_note(
+                        &mut tx,
+                        &nid,
+                        None,
+                        "obsidian",
+                        SourceKind::Obsidian,
+                        &f.title,
+                        "active",
+                        now,
+                    )
+                    .await
+                    .map_err(|_| sqlx::Error::RowNotFound)?;
+                    nid
+                };
+                repo.create_version(
+                    &mut tx,
+                    &note_id,
+                    &f.markdown,
+                    &f.hash,
+                    Some(&vault::provenance(f)),
+                    now,
+                )
+                .await
+                .map_err(|_| sqlx::Error::RowNotFound)?;
+                sqlx::query(
+                    "UPDATE knowledge_notes SET relative_path = ?2, last_synced_hash = ?3, title = ?4,
+                     status = 'active', conflict_state = NULL, updated_at = ?5 WHERE id = ?1",
+                )
+                .bind(&note_id)
+                .bind(&f.rel)
+                .bind(&f.hash)
+                .bind(&f.title)
+                .bind(now)
+                .execute(&mut *tx)
+                .await?;
+            }
+        }
+    }
+    let present: std::collections::HashSet<&str> =
+        scan.files.iter().map(|f| f.rel.as_str()).collect();
+    let mut removed = 0;
+    // A truncated scan cannot prove absence, so nothing is marked removed then.
+    if !scan.truncated {
+        for (nid, rel, _, status) in &existing {
+            if status == "active" && !present.contains(rel.as_str()) {
+                sqlx::query(
+                    "UPDATE knowledge_notes SET status = 'removed', updated_at = ?2 WHERE id = ?1",
+                )
+                .bind(nid)
+                .bind(now)
+                .execute(&mut *tx)
+                .await?;
+                removed += 1;
+            }
+        }
+    }
+    tx.commit().await?;
+    Ok(
+        json!({"scanned": scan.files.len(), "added": added, "updated": updated, "unchanged": unchanged,
+        "removed": removed, "skipped_large": scan.skipped_large, "skipped_unreadable": scan.skipped_unreadable,
+        "truncated": scan.truncated, "at": now}),
+    )
+}
+
+#[derive(Deserialize)]
+struct VaultQuery {
+    q: Option<String>,
+    limit: Option<i64>,
+}
+/// Full-text search (FTS5) over synced vault notes; without `q`, the most recently changed notes.
+async fn vault_search(
+    State(state): State<IntegrationRouteState>,
+    Extension(rid): Extension<RequestId>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    axum::extract::Query(q): axum::extract::Query<VaultQuery>,
+) -> Response {
+    if let Err(r) = guard(&state, &headers, &rid.0, false).await {
+        return r;
+    }
+    let Ok(mut c) = state.auth.pool().acquire().await else {
+        return fail(ErrorCode::InternalError, &rid.0);
+    };
+    if let Err(e) = IntegrationRepository.get(&mut c, &id).await {
+        return map_error(&e, &rid.0);
+    }
+    let limit = q.limit.unwrap_or(20).clamp(1, 50);
+    let rows: Result<Vec<(String, String, String, i64)>, _> =
+        match q.q.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            Some(term) if term.len() <= 200 => {
+                // Quote every term so user input can never be interpreted as FTS5 syntax.
+                let m = term
+                    .split_whitespace()
+                    .map(|w| format!("\"{}\"", w.replace('"', "")))
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                sqlx::query_as(
+                    "SELECT n.id, n.title, n.relative_path, n.updated_at FROM knowledge_notes n
+                 JOIN knowledge_versions v ON v.id = n.current_version_id
+                 JOIN knowledge_fts f ON f.note_id = n.id AND f.version_no = v.version_no
+                 WHERE n.scope = 'obsidian' AND n.status = 'active' AND knowledge_fts MATCH ?1
+                 ORDER BY rank LIMIT ?2",
+                )
+                .bind(m)
+                .bind(limit)
+                .fetch_all(&mut *c)
+                .await
+            }
+            Some(_) => return rejected("q", "INVALID_VALUE", &rid.0),
+            None => {
+                sqlx::query_as(
+                    "SELECT id, title, relative_path, updated_at FROM knowledge_notes
+                 WHERE scope = 'obsidian' AND status = 'active' ORDER BY updated_at DESC LIMIT ?1",
+                )
+                .bind(limit)
+                .fetch_all(&mut *c)
+                .await
+            }
+        };
+    match rows {
+        Ok(r) => {
+            let notes: Vec<Value> = r
+                .into_iter()
+                .map(|(id, title, path, at)| json!({"id": id, "title": title, "path": path, "updated_at": at}))
+                .collect();
+            (StatusCode::OK, Json(json!({"notes": notes}))).into_response()
+        }
+        Err(_) => rejected("q", "INVALID_VALUE", &rid.0),
+    }
+}
+
+/// One synced note: current Markdown plus its content hash (the `expected_hash` a later write must present).
+async fn vault_note(
+    State(state): State<IntegrationRouteState>,
+    Extension(rid): Extension<RequestId>,
+    headers: HeaderMap,
+    Path((id, note_id)): Path<(String, String)>,
+) -> Response {
+    if let Err(r) = guard(&state, &headers, &rid.0, false).await {
+        return r;
+    }
+    let Ok(mut c) = state.auth.pool().acquire().await else {
+        return fail(ErrorCode::InternalError, &rid.0);
+    };
+    if let Err(e) = IntegrationRepository.get(&mut c, &id).await {
+        return map_error(&e, &rid.0);
+    }
+    let row: Option<(String, String, String, String, String)> = sqlx::query_as(
+        "SELECT n.id, n.title, n.relative_path, v.markdown, v.digest FROM knowledge_notes n
+         JOIN knowledge_versions v ON v.id = n.current_version_id
+         WHERE n.id = ?1 AND n.scope = 'obsidian' AND n.status = 'active'",
+    )
+    .bind(&note_id)
+    .fetch_optional(&mut *c)
+    .await
+    .unwrap_or(None);
+    row.map_or_else(
+        || fail(ErrorCode::NotFound, &rid.0),
+        |(nid, title, path, markdown, hash)| {
+            (StatusCode::OK, Json(json!({"id": nid, "title": title, "path": path, "markdown": markdown, "hash": hash}))).into_response()
+        },
+    )
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct VaultWriteInput {
+    confirm: bool,
+    path: String,
+    markdown: String,
+    expected_hash: Option<String>,
+}
+/// Owner-authorised write into a vault the owner opened as `read_write`. Create needs no `expected_hash`
+/// (and refuses to overwrite); update needs the hash the owner last saw (409 on mismatch). The written file is
+/// re-indexed so Crewbit's knowledge store matches the disk.
+async fn vault_write(
+    State(state): State<IntegrationRouteState>,
+    Extension(rid): Extension<RequestId>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(input): Json<VaultWriteInput>,
+) -> Response {
+    if let Err(r) = guard(&state, &headers, &rid.0, true).await {
+        return r;
+    }
+    if !input.confirm {
+        return rejected("confirm", "REQUIRED", &rid.0);
+    }
+    let (config, root) = match vault_ctx(&state, &rid.0, &id).await {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    if config["access"] != "read_write" {
+        return rejected("access", "VAULT_READ_ONLY", &rid.0);
+    }
+    let (path, markdown, expected) = (
+        input.path.clone(),
+        input.markdown.clone(),
+        input.expected_hash.clone(),
+    );
+    let root2 = root.clone();
+    let written = tokio::task::spawn_blocking(move || {
+        vault::write(&root2, &path, &markdown, expected.as_deref())
+    })
+    .await;
+    let hash = match written {
+        Ok(Ok(h)) => h,
+        Ok(Err("CONFLICT")) => {
+            return rejected_with(ErrorCode::Conflict, "expected_hash", "CONFLICT", &rid.0);
+        }
+        Ok(Err(code)) => return rejected("path", code, &rid.0),
+        Err(_) => return fail(ErrorCode::InternalError, &rid.0),
+    };
+    // Re-index just this file (the scan is bounded; a single-file scan is simplest and exact).
+    let rel = input.path.clone();
+    let scan = tokio::task::spawn_blocking(move || {
+        let mut s = vault::scan(&root);
+        s.files.retain(|f| f.rel == rel);
+        s.truncated = true; // a partial view must never mark other notes removed
+        s
+    })
+    .await
+    .unwrap_or_default();
+    if let Ok(mut c) = state.auth.pool().acquire().await {
+        let _ = vault_apply(&mut c, &scan, now_ms()).await;
+    }
+    (
+        StatusCode::OK,
+        Json(json!({"path": input.path, "hash": hash})),
+    )
+        .into_response()
 }
 
 /// After any successful mutating request the handler's transaction is committed; wake SSE subscribers.

@@ -126,6 +126,31 @@ export async function verifyIntegrationExecution(id: string): Promise<Integratio
 export async function sendIntegrationTest(id: string): Promise<Integration> {
   return request<Integration>(igPath(id, '/send-test'), { method: 'POST', body: JSON.stringify({ confirm: true }) });
 }
+export async function verifyIntegrationInference(id: string, input: { model?: string; stream?: boolean } = {}): Promise<Integration> {
+  return request<Integration>(igPath(id, '/verify-inference'), { method: 'POST', body: JSON.stringify({ confirm: true, ...input }) });
+}
+export type McpToolResult = { tool: string; result: { is_error: boolean; content: Array<{ type: string; text?: string }> } };
+export async function callIntegrationTool(id: string, tool: string, args: Record<string, unknown> = {}): Promise<McpToolResult> {
+  return request<McpToolResult>(igPath(id, '/tools/call'), { method: 'POST', body: JSON.stringify({ confirm: true, tool, arguments: args }) });
+}
+export type VaultSyncReport = { scanned: number; added: number; updated: number; unchanged: number; removed: number; skipped_large: number; skipped_unreadable: number; truncated: boolean; at: number };
+export async function syncIntegrationVault(id: string): Promise<VaultSyncReport> {
+  return request<VaultSyncReport>(igPath(id, '/vault/sync'), { method: 'POST', body: JSON.stringify({ confirm: true }) });
+}
+export type VaultNoteHit = { id: string; title: string; path: string; updated_at: number };
+export async function searchIntegrationVault(id: string, q: string): Promise<{ notes: VaultNoteHit[] }> {
+  return request<{ notes: VaultNoteHit[] }>(igPath(id, `/vault/notes${q.trim() ? `?q=${encodeURIComponent(q.trim())}` : ''}`));
+}
+export async function readGithubResource(id: string, resource: string): Promise<Record<string, unknown[]>> {
+  return request<Record<string, unknown[]>>(igPath(id, `/github/${encodeURIComponent(resource)}`));
+}
+export type Alert = components['schemas']['Alert'];
+export async function listAlerts(): Promise<{ notifications: Alert[]; unread: number }> {
+  return request<{ notifications: Alert[]; unread: number }>('/api/v1/alerts?limit=20');
+}
+export async function markAlertsRead(input: { ids?: string[]; all?: boolean; read?: boolean }): Promise<{ changed: number; unread: number }> {
+  return request<{ changed: number; unread: number }>('/api/v1/alerts/read', { method: 'POST', body: JSON.stringify(input) });
+}
 export type IntegrationEvent = { v: number; seq: number; ts: number; entity_id: string; payload: { kind: string; enabled: boolean; status: string; error_code: string | null; revision: number } };
 /** Server-sent status changes (no polling). Returns a function that closes the stream; the browser reconnects with Last-Event-ID on its own. */
 export function subscribeIntegrationEvents(onEvent: (e: IntegrationEvent) => void): () => void {

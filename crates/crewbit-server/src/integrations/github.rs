@@ -106,7 +106,7 @@ fn supervised(path: Option<&std::ffi::OsStr>, coauthor: bool) -> Outcome {
     }
 }
 
-fn api_headers(token: &str) -> Vec<(&'static str, String)> {
+pub(super) fn api_headers(token: &str) -> Vec<(&'static str, String)> {
     let mut h = vec![
         ("Accept", "application/vnd.github+json".to_owned()),
         ("X-GitHub-Api-Version", "2022-11-28".to_owned()),
@@ -207,7 +207,7 @@ async fn token(i: &Input, coauthor: bool) -> Outcome {
 }
 
 /// RS256 JWT for the App (10 minute lifetime, 60 s clock allowance), signed with `ring`.
-fn app_jwt(app_id: &str, pem: &str, now: i64) -> Result<String, &'static str> {
+pub(super) fn app_jwt(app_id: &str, pem: &str, now: i64) -> Result<String, &'static str> {
     let key = PrivateKeyDer::from_pem_slice(pem.as_bytes()).map_err(|_| "INVALID_PRIVATE_KEY")?;
     let pair = match &key {
         PrivateKeyDer::Pkcs1(k) => RsaKeyPair::from_der(k.secret_pkcs1_der()),

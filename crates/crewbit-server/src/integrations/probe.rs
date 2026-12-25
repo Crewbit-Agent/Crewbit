@@ -86,6 +86,25 @@ pub(super) fn exec(
 ) -> Result<String, &'static str> {
     exec_in(binary, args, path, extra_env, Duration::from_secs(3), None)
 }
+/// Like `exec`, with a longer limit, a larger output cap and optional stdin (used for `gh api` calls).
+pub(super) fn exec_data(
+    binary: &str,
+    args: &[&str],
+    path: Option<&std::ffi::OsStr>,
+    extra_env: &[(&str, OsString)],
+    stdin: Option<Vec<u8>>,
+) -> Result<String, &'static str> {
+    run_cmd(
+        binary,
+        args,
+        path,
+        extra_env,
+        Duration::from_secs(30),
+        None,
+        stdin,
+        1024 * 1024,
+    )
+}
 fn exec_in(
     binary: &str,
     args: &[&str],
@@ -94,10 +113,27 @@ fn exec_in(
     limit: Duration,
     cwd: Option<&std::path::Path>,
 ) -> Result<String, &'static str> {
+    run_cmd(binary, args, path, extra_env, limit, cwd, None, 16 * 1024)
+}
+#[allow(clippy::too_many_arguments)]
+fn run_cmd(
+    binary: &str,
+    args: &[&str],
+    path: Option<&std::ffi::OsStr>,
+    extra_env: &[(&str, OsString)],
+    limit: Duration,
+    cwd: Option<&std::path::Path>,
+    stdin: Option<Vec<u8>>,
+    cap: u64,
+) -> Result<String, &'static str> {
     let mut cmd = Command::new(binary);
     cmd.args(args)
         .env_clear()
-        .stdin(Stdio::null())
+        .stdin(if stdin.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
     if let Some(dir) = cwd {
@@ -114,13 +150,17 @@ fn exec_in(
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err("BINARY_NOT_FOUND"),
         Err(_) => return Err("PROBE_FAILED"),
     };
+    if let (Some(data), Some(mut pipe)) = (stdin, child.stdin.take()) {
+        // Small, bounded request bodies only; the pipe is closed (dropped) right after writing.
+        let _ = std::io::Write::write_all(&mut pipe, &data);
+    }
     // Drain stdout on a thread so a chatty child can never block on a full pipe; the cap bounds memory.
     let mut stdout = child.stdout.take();
     let reader = std::thread::spawn(move || {
         let mut out = String::new();
         if let Some(s) = stdout.as_mut() {
             let mut buf = Vec::new();
-            let _ = s.by_ref().take(16 * 1024).read_to_end(&mut buf);
+            let _ = s.by_ref().take(cap).read_to_end(&mut buf);
             out = String::from_utf8_lossy(&buf).into_owned();
             let _ = std::io::copy(s, &mut std::io::sink());
         }
@@ -148,6 +188,9 @@ fn exec_in(
 pub(super) fn session_env() -> Vec<(&'static str, OsString)> {
     [
         "HOME",
+        // macOS keychain-backed CLI logins (Claude Code) look the account up by user name.
+        "USER",
+        "LOGNAME",
         "CODEX_HOME",
         "CLAUDE_CONFIG_DIR",
         "XDG_CONFIG_HOME",
@@ -281,7 +324,7 @@ fn smoke_cli(binary: &str, path: Option<&std::ffi::OsStr>) -> Result<(), &'stati
 }
 
 /// Execution smoke for the Hermes API server: `POST /v1/runs`, poll `GET /v1/runs/{id}`, stop on timeout.
-async fn smoke_hermes(i: &Input) -> Result<(), &'static str> {
+async fn smoke_run_api(i: &Input, prefix: &str) -> Result<(), &'static str> {
     let base = i.config["url"].as_str().unwrap_or("");
     let allow = i.policy();
     let mut h = vec![("Content-Type", "application/json".to_owned())];
@@ -291,7 +334,7 @@ async fn smoke_hermes(i: &Input) -> Result<(), &'static str> {
         .net
         .request(
             "POST",
-            &format!("{base}/v1/runs"),
+            &format!("{base}{prefix}/runs"),
             &refs(&h),
             Some(body.as_bytes()),
             allow,
@@ -319,7 +362,7 @@ async fn smoke_hermes(i: &Input) -> Result<(), &'static str> {
             .net
             .request(
                 "GET",
-                &format!("{base}/v1/runs/{id}"),
+                &format!("{base}{prefix}/runs/{id}"),
                 &headers,
                 None,
                 allow,
@@ -343,7 +386,7 @@ async fn smoke_hermes(i: &Input) -> Result<(), &'static str> {
         .net
         .request(
             "POST",
-            &format!("{base}/v1/runs/{id}/stop"),
+            &format!("{base}{prefix}/runs/{id}/stop"),
             &headers,
             Some(b"{}"),
             allow,
@@ -361,7 +404,8 @@ pub async fn verify_execution(i: Input) -> Result<(), &'static str> {
                 .await
                 .unwrap_or(Err("EXECUTION_FAILED"))
         }
-        Class::Hermes => smoke_hermes(&i).await,
+        Class::Hermes => smoke_run_api(&i, "/v1").await,
+        Class::HttpAdapter => smoke_run_api(&i, "/crewbit/v1").await,
         _ => Err("EXECUTION_UNSUPPORTED"),
     }
 }
@@ -537,13 +581,13 @@ async fn provider(i: &Input) -> Outcome {
     }
 }
 
-fn rpc(id: u64, method: &str, params: &Value) -> Vec<u8> {
+pub(super) fn rpc(id: u64, method: &str, params: &Value) -> Vec<u8> {
     json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params})
         .to_string()
         .into_bytes()
 }
 /// A JSON-RPC reply arrives as plain JSON or as a single SSE `data:` event.
-fn rpc_result(body: &[u8]) -> Option<Value> {
+pub(super) fn rpc_result(body: &[u8]) -> Option<Value> {
     let text = std::str::from_utf8(body).ok()?;
     let json = if text.trim_start().starts_with('{') {
         text.to_owned()
@@ -653,7 +697,8 @@ async fn mcp(i: &Input) -> Outcome {
             "tools_listed"
         },
     );
-    d["server"] = json!({"name": info["serverInfo"]["name"].as_str().map(|s| visible(s, 64)), "protocol": info["protocolVersion"].as_str().map(|s| visible(s, 16))});
+    d["server"] = json!({"name": info["serverInfo"]["name"].as_str().map(|s| visible(s, 64)), "protocol": info["protocolVersion"].as_str().map(|s| visible(s, 16)),
+        "capabilities": info["capabilities"].as_object().map_or_else(Vec::new, |o| o.keys().take(16).map(|k| visible(k, 32)).collect::<Vec<_>>())});
     d["tools"] = json!(tools);
     Outcome {
         status: "connected",
