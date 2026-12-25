@@ -4,8 +4,8 @@ import { signIn, snap } from './ui-regressions';
 
 // Integration catalog refinement (#145). Registered from foundation.spec.ts so it shares the
 // disposable server's owner state and runs before the password-change scenario.
-const RUNTIME = ['Hermes Agent', 'OpenCode', 'Codex', 'Claude Code', 'HTTP Agent Adapter', 'MCP Server'];
-const MODELS = ['Anthropic-compatible API', 'OpenAI-compatible API', 'Custom LLM Provider'];
+const RUNTIME = ['Hermes Agent', 'OpenCode', 'Codex', 'Claude Code', 'HTTP Agent Adapter'];
+const MODELS = ['Anthropic-compatible API', 'OpenAI-compatible API', 'Custom Provider'];
 const cards = (page: Page) => page.locator('#ig-results .sys-card');
 const names = (page: Page, group: string) => page.locator(`section[aria-labelledby="ig-group-${group}"] .sys-card h3`).allInnerTexts();
 const card = (page: Page, name: string) => cards(page).filter({ has: page.locator('h3', { hasText: new RegExp(`^${name}$`) }) });
@@ -29,13 +29,14 @@ export function registerIntegrationTests() {
     await open(page);
     expect(await names(page, 'runtime')).toEqual(RUNTIME);
     expect(await names(page, 'models')).toEqual(MODELS);
+    expect(await names(page, 'tools')).toEqual(['MCP Server']);
     const all = await cards(page).locator('h3').allInnerTexts();
     expect(new Set(all).size).toBe(all.length);
     expect(all.join('|')).not.toMatch(/9router|openrouter|litellm/i);
     // counters are derived from what is rendered, never from a literal total
     const heads = await page.locator('#ig-results .sys-group-head .count').allInnerTexts();
     expect(heads.map(Number).reduce((a, b) => a + b, 0)).toBe(all.length);
-    expect(await page.locator('#ig-group-runtime + .count').innerText()).toBe('6');
+    expect(await page.locator('#ig-group-runtime + .count').innerText()).toBe('5');
     expect(await page.locator('#ig-group-models + .count').innerText()).toBe('3');
     await expect(page.locator('.sys-band .num')).toHaveText(['0', '0', String(all.length)]);
 
@@ -49,8 +50,8 @@ export function registerIntegrationTests() {
     // statuses come from the registry: runtimes it reports are "Not configured", providers have no adapter
     await expect(card(page, 'Claude Code')).toContainText('Not configured');
     for (const m of MODELS) await expect(card(page, m)).toContainText('Not configured');
-    await expect(card(page, 'Claude Code')).toContainText('Use the Claude Code command-line adapter for agent tasks.');
-    await expect(card(page, 'Anthropic-compatible API')).toContainText('Configure an endpoint that implements the Anthropic Messages API format.');
+    await expect(card(page, 'Claude Code')).toContainText('Run Crew Member tasks with the Claude Code command-line Engine.');
+    await expect(card(page, 'Anthropic-compatible API')).toContainText('configure an endpoint that implements the Anthropic Messages API format.');
     await expect(card(page, 'OpenAI-compatible API')).toContainText('OpenAI API format');
 
     // search and category filters
@@ -61,7 +62,7 @@ export function registerIntegrationTests() {
     await expect(cards(page)).toHaveCount(1);
     await page.locator('#ig-search').fill('');
     await page.locator('#field-ig-category').selectOption('runtime');
-    await expect(cards(page)).toHaveCount(6);
+    await expect(cards(page)).toHaveCount(5);
     await page.locator('#field-ig-category').selectOption('models');
     await expect(cards(page)).toHaveCount(3);
     await page.locator('#field-ig-category').selectOption('');
@@ -69,7 +70,7 @@ export function registerIntegrationTests() {
     await page.locator('[data-action=igView][data-value=active]').click();
     await expect(cards(page)).toHaveCount(0);
     await page.locator('[data-action=igView][data-value=available]').click();
-    await expect(cards(page).locator('h3')).toHaveText(['Hermes Agent', 'OpenCode', 'Codex', 'Claude Code', 'HTTP Agent Adapter', 'MCP Server', 'Anthropic-compatible API', 'OpenAI-compatible API', 'Custom LLM Provider', 'GitHub App', 'Obsidian Vault', 'Telegram', 'Discord', 'Email', 'Webhooks']);
+    await expect(cards(page).locator('h3')).toHaveText(['Hermes Agent', 'OpenCode', 'Codex', 'Claude Code', 'HTTP Agent Adapter', 'Anthropic-compatible API', 'OpenAI-compatible API', 'Custom Provider', 'MCP Server', 'Obsidian Vault', 'GitHub App', 'Telegram', 'Discord', 'Email', 'Webhooks']);
     await page.locator('[data-action=igView]').first().click();
     await expect(cards(page)).toHaveCount(all.length);
   });
@@ -94,7 +95,7 @@ export function registerIntegrationTests() {
     await expect(card(page, 'OpenAI-compatible API')).toContainText('Protocol: OpenAI API');
     await expect(card(page, 'Anthropic-compatible API')).not.toContainText('Protocol:');
     await inspect('custom-model').click();
-    const custom = card(page, 'Custom LLM Provider');
+    const custom = card(page, 'Custom Provider');
     await expect(custom).toContainText('Protocol: Manual model configuration');
     await expect(custom).toContainText('Discovery lists models');
     // inspect never exposes configuration forms or inputs that could take credentials
@@ -137,10 +138,10 @@ export function registerIntegrationTests() {
     await page.evaluate(() => window.scrollTo(0, 0));
     await prefs(page);
     await page.locator('.pop-prefs .segments').nth(1).locator('button', { hasText: 'Bahasa Indonesia' }).click();
-    await expect(page.locator('#ig-group-runtime')).toHaveText('AI & Runtime Agent');
-    await expect(page.locator('#ig-group-models')).toHaveText('Provider LLM');
-    await expect(card(page, 'Claude Code')).toContainText('Gunakan adapter baris perintah Claude Code untuk tugas agen.');
-    await expect(card(page, 'Anthropic-compatible API')).toContainText('Konfigurasikan endpoint dengan format Anthropic Messages API.');
+    await expect(page.locator('#ig-group-runtime')).toHaveText('Engine — Harness Agen');
+    await expect(page.locator('#ig-group-models')).toHaveText('Brain — Provider & Model AI');
+    await expect(card(page, 'Claude Code')).toContainText('Jalankan tugas Crew Member dengan Engine baris perintah Claude Code.');
+    await expect(card(page, 'Anthropic-compatible API')).toContainText('konfigurasikan endpoint dengan format Anthropic Messages API.');
     await page.locator('[data-action=igInspect][data-value=anthropic]').click();
     await expect(card(page, 'Anthropic-compatible API')).toContainText('Protokol: Anthropic Messages API');
     await expect(card(page, 'Anthropic-compatible API')).toContainText('Penemuan hanya menampilkan model');
@@ -151,6 +152,6 @@ export function registerIntegrationTests() {
     await page.evaluate(() => window.scrollTo(0, 0));
     await prefs(page);
     await page.locator('.pop-prefs .segments').nth(1).locator('button', { hasText: 'English' }).click();
-    await expect(page.locator('#ig-group-runtime')).toHaveText('AI & Agent Runtime');
+    await expect(page.locator('#ig-group-runtime')).toHaveText('Engines — Agent Harness');
   });
 }

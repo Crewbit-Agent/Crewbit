@@ -2,7 +2,7 @@ type Field = readonly [key:string, label:string, local:string, control:'select'|
 
 export const policyFields:Partial<Record<string,readonly Field[]>>={
   security:[
-    ["toolPolicy","Agent tool policy","Kebijakan tool agent","select"],
+    ["toolPolicy","Crew tool policy","Kebijakan tool Crew","select"],
     ["sensitive","Sensitive actions","Tindakan sensitif","select"],
     ["sessionHours","Session lifetime (hours)","Durasi sesi (jam)","number"],
     ["masking","Secret masking","Penyamaran rahasia","select"],
@@ -12,12 +12,12 @@ export const policyFields:Partial<Record<string,readonly Field[]>>={
     ["migration","Migration policy","Kebijakan migrasi","select"],
   ],
   execution:[
-    ["runtime", "Default runtime", "Runtime default", "select"],
+    ["runtime", "Default Engine", "Engine default", "select"],
     ["provider", "Default provider", "Provider default", "select"],
     ["model", "Default primary model", "Model utama default", "select"],
     ["fallback", "Fallback model", "Model cadangan", "select"],
     ["fallbackPolicy", "Fallback policy", "Kebijakan cadangan", "select", ["The fallback cannot retry a policy or permission denial.","Model cadangan tidak dapat mengulangi permintaan yang ditolak karena kebijakan atau izin."]],
-    ["concurrency", "Maximum concurrent agents", "Jumlah agent bersamaan maksimum", "number"],
+    ["concurrency", "Maximum concurrent Crew Members", "Jumlah Crew Member bersamaan maksimum", "number"],
     ["timeout", "Execution timeout (seconds)", "Batas waktu eksekusi (detik)", "number"],
     ["retries", "Maximum recovery retries", "Percobaan pemulihan maksimum", "number"],
     ["cooldown", "Recovery cooldown (seconds)", "Jeda pemulihan (detik)", "number"],

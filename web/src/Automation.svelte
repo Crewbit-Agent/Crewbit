@@ -32,11 +32,11 @@
   $: agent=kind==='agents';
   $: skill=kind==='skills';
   $: prefix=agent?'ag':skill?'sk':'wf';
-  $: heading=agent?(en?'Agents':'Agent'):skill?(en?'Skills':'Skill'):(en?'Workflows':'Alur Kerja');
-  $: add=agent?(en?'Create agent':'Buat agent'):skill?(en?'New skill':'Skill baru'):(en?'New workflow':'Alur kerja baru');
+  $: heading=agent?(en?'Crew':'Crew'):skill?(en?'Skills':'Skill'):(en?'Workflows':'Alur Kerja');
+  $: add=agent?(en?'Create Crew Member':'Buat Crew Member'):skill?(en?'New skill':'Skill baru'):(en?'New workflow':'Alur kerja baru');
   $: draft=en?'Draft':'Draf';
-  $: search=agent?(en?'Search agents by name, role, skill or model':'Cari agent berdasarkan nama, peran, skill, atau model'):skill?(en?'Search skills by name, tag, category or source':'Cari skill berdasarkan nama, tag, kategori, atau sumber'):(en?'Search workflows by name, trigger or step':'Cari alur kerja berdasarkan nama, pemicu, atau langkah');
-  $: columns=[heading,en?'Status':'Status',...(agent?[en?'Current task':'Tugas saat ini',en?'Runtime configuration':'Konfigurasi runtime',en?'Success rate':'Tingkat keberhasilan']:skill?[en?'Scope':'Cakupan',en?'Source':'Sumber',en?'Runs':'Eksekusi']:[en?'Trigger':'Pemicu',en?'Most steps':'Langkah terbanyak',en?'Last run':'Eksekusi terakhir'])];
+  $: search=agent?(en?'Search Crew by name, role, skill or Brain':'Cari Crew berdasarkan nama, peran, skill, atau Brain'):skill?(en?'Search skills by name, tag, category or source':'Cari skill berdasarkan nama, tag, kategori, atau sumber'):(en?'Search workflows by name, trigger or step':'Cari alur kerja berdasarkan nama, pemicu, atau langkah');
+  $: columns=[heading,en?'Status':'Status',...(agent?[en?'Current task':'Tugas saat ini',en?'Engine configuration':'Konfigurasi Engine',en?'Success rate':'Tingkat keberhasilan']:skill?[en?'Scope':'Cakupan',en?'Source':'Sumber',en?'Runs':'Eksekusi']:[en?'Trigger':'Pemicu',en?'Most steps':'Langkah terbanyak',en?'Last run':'Eksekusi terakhir'])];
   $: stateOk=!state||(!agent&&(skill?state==='draft':state==='disabled'));
   $: visible=rows.filter(r=>stateOk&&(!filter||r.category===filter)&&
     (agent||!scope||(skill?scope==='global':scope==='manual'))&&
@@ -93,7 +93,7 @@
         <div class="od-row between wrap g8">
           <div class="od-field g4">
             <h3 aria-level="2">{en?'Team composition':'Komposisi tim'}</h3>
-            <small>{en?'Enabled profiles assigned to each active project, grouped by role. Open a profile to adjust assignments or capacity.':'Profil aktif yang ditugaskan ke setiap proyek, dikelompokkan menurut peran. Buka profil untuk mengubah penugasan atau kapasitas.'}</small>
+            <small>{en?'Enabled Crew Members assigned to each active project, grouped by role. Open a Crew Profile to adjust assignments or capacity.':'Crew Member aktif yang ditugaskan ke setiap proyek, dikelompokkan menurut peran. Buka Crew Profile untuk mengubah penugasan atau kapasitas.'}</small>
           </div>
           <span class="pill neutral"><Icon name="users" size={14}/>{loading||error?'—':0} {en?'enabled':'aktif'}</span>
         </div>
@@ -135,7 +135,7 @@
           <option value="">{en?'All scopes':'Semua cakupan'}</option>
           <option value="global">{en?'Global':'Global'}</option>
           <option value="project">{en?'Project':'Proyek'}</option>
-          <option value="agent">{en?'Agent-specific':'Khusus agent'}</option>
+          <option value="agent">{en?'Crew Member-specific':'Khusus Crew Member'}</option>
         </select>
       {:else}
         <select id="wf-trigger" bind:value={trigger}>
@@ -165,8 +165,8 @@
     {:else if error}<p role="alert">{error}<button class="btn secondary" on:click={load}>{en?'Retry':'Coba lagi'}</button></p>
     {:else if !visible.length}
       <section class="panel"><div class="empty"><span class="tile-icon neutral"><Icon name={agent?'bot':skill?'sparkles':'workflow'} size={22}/></span>
-        <h3 aria-level="2">{agent?(en?'No agents match these filters':'Tidak ada agent yang cocok'):skill?(rows.length?(en?'No skills match these filters':'Tidak ada skill yang cocok'):(en?'No skills yet':'Belum ada skill')):(en?'No results':'Tidak ada hasil')}</h3>
-        <p>{agent?(en?'Clear the filters or create a new profile.':'Hapus filter atau buat profil baru.'):skill?(rows.length?(en?'Clear filters or import a new skill.':'Hapus filter atau impor skill baru.'):(en?'Create a new skill or import SKILL.md from a file or repository.':'Buat skill baru atau impor SKILL.md dari berkas atau repositori.')):(en?'Choose a different search term or clear the filters.':'Coba kata lain atau hapus filter.')}</p>
+        <h3 aria-level="2">{agent?(en?'No Crew Members match these filters':'Tidak ada Crew Member yang cocok'):skill?(rows.length?(en?'No skills match these filters':'Tidak ada skill yang cocok'):(en?'No skills yet':'Belum ada skill')):(en?'No results':'Tidak ada hasil')}</h3>
+        <p>{agent?(en?'Clear the filters or create a new Crew Profile.':'Hapus filter atau buat Crew Profile baru.'):skill?(rows.length?(en?'Clear filters or import a new skill.':'Hapus filter atau impor skill baru.'):(en?'Create a new skill or import SKILL.md from a file or repository.':'Buat skill baru atau impor SKILL.md dari berkas atau repositori.')):(en?'Choose a different search term or clear the filters.':'Coba kata lain atau hapus filter.')}</p>
         {#if skill&&!rows.length}
           <button class="btn secondary" data-action="skImport" disabled><Icon name="upload"/><span>{en?'Import':'Impor'}</span></button>
         {:else}

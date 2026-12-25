@@ -634,7 +634,7 @@ test('SCM: repository, pull requests, task links and delivery isolation',async({
     await (await import('./compare-shell')).compareShell(page,true,'repository');
     await page.evaluate(id=>{location.hash='#/p/'+id+'/pull-requests';},projectId);
     await expect(page.locator('#git-list .empty')).toBeVisible();
-    await expect(page.locator('#git-list .empty p')).toHaveText(/Start a task, then submit the agent’s changes for review\.|Mulai tugas, lalu ajukan perubahan agent untuk ditinjau\./);
+    await expect(page.locator('#git-list .empty p')).toHaveText(/Start a task, then submit the Crew’s changes for review\.|Mulai tugas, lalu ajukan perubahan Crew untuk ditinjau\./);
     await expect(page.locator('#git-list .empty .btn')).toHaveText(/Open Kanban|Buka Kanban/);
     await expect(page.locator('#git-filter-state option')).toHaveCount(10);
     await expect(page.locator('#git-filter-state option[value=requested]')).toHaveText(/Awaiting approval|Menunggu persetujuan/);
@@ -1052,8 +1052,8 @@ test('monitoring: manual registry and privacy-bounded recovery signals',async({p
   await libraryFixture(page,baseURL!,'monitor');
   await page.goto('/#/health');
   await expect(page.locator('#mh-agents .empty')).toBeVisible();
-  await expect(page.locator('.mon-page .page-heading h1')).toHaveText('Agent Health');
-  await expect(page.locator('#mh-agents .empty p')).toContainText(/Configure an optional agent adapter|Konfigurasikan adapter agent opsional/);
+  await expect(page.locator('.mon-page .page-heading h1')).toHaveText('Crew Health');
+  await expect(page.locator('#mh-agents .empty p')).toContainText(/Configure an optional Engine|Konfigurasikan Engine opsional/);
   await expect(page.locator('.mon-chips .mon-chip')).toHaveCount(8);
   await expect(page.locator('.mon-chips .mon-chip:disabled')).toHaveCount(8);
   await expect(page.locator('.mon-chips .mon-chip')).toContainText([/Active/,/Idle/,/Running/,/Waiting/,/Stalled/,/Recovering/,/Offline/,/Failed/]);
@@ -1075,7 +1075,7 @@ test('monitoring: manual registry and privacy-bounded recovery signals',async({p
     /^No verified resolution history available$|^Riwayat penyelesaian tidak tersedia$/,
     /^30-day outcomes unavailable$|^Hasil 30 hari tidak ada$/
   ]);
-  await expect(page.locator('#rc-q')).toHaveAttribute('placeholder',/^Search incidents, agents or tasks$|^Cari insiden, agent, atau tugas$/);
+  await expect(page.locator('#rc-q')).toHaveAttribute('placeholder',/^Search incidents, Crew or tasks$|^Cari insiden, Crew, atau tugas$/);
   await expect(page.locator('#rc-status option:disabled')).toHaveText(/^Incident state: n\/a$|^Status insiden – n\/a$/);
   await expect(page.locator('.mon-flow-card .meta')).toHaveText(/^Reference only: recovery policy, watchdog timing and retry limits are unavailable$|^Hanya referensi: kebijakan pemulihan, jeda watchdog, dan batas percobaan tidak tersedia$/);
   await expect(page.locator('.mon-section .od-row small')).toHaveText(/^Provider health, circuit status and rate windows are unavailable\. Quota and billing data are not exposed; job signals do not indicate provider availability\.$|^Kesehatan provider, status circuit, dan jendela rate limit tidak tersedia\. Kuota dan tagihan hanya ditampilkan bila ada; selain itu ditandai belum tersedia\.$/);
@@ -1328,7 +1328,7 @@ test('system: inbox persistence, manual registry and scoped appearance revision'
   const cards=page.locator('#ig-results .sys-card');
   const registry=await (await page.request.get('/api/v1/agent-adapters')).json();
   expect(registry.configured).toEqual([]);
-  await expect(page.locator('#ig-results .sys-group-head')).toHaveCount(5);
+  await expect(page.locator('#ig-results .sys-group-head')).toHaveCount(6);
   await expect(page.locator('.sys-band .num')).toHaveText(['0','0',String(await cards.count())]);
   expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
   await page.locator('#ig-search').fill('open_code');
@@ -1426,7 +1426,7 @@ with db:
   await page.goto('/#/settings');
   await page.locator('[data-action=stTab][data-value=about]').click();
   await expect(page.locator('.sys-setting-card dl')).toContainText('MIT');
-  for(const label of ['Versi desain Crewbit','Versi backend','Kompatibilitas runtime','Informasi sistem','Ketersediaan pembaruan','Informasi lisensi']){
+  for(const label of ['Versi desain Crewbit','Versi backend','Kompatibilitas Engine','Informasi sistem','Ketersediaan pembaruan','Informasi lisensi']){
     await expect(page.locator('.sys-setting-card dl')).toContainText(label);
   }
   for(const [name,file] of [['Lucide','Lucide-LICENSE.txt'],['Manrope','Manrope-LICENSE.txt'],['JetBrains Mono','JetBrainsMono-LICENSE.txt']] as const){

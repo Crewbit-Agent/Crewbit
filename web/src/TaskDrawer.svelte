@@ -104,13 +104,13 @@
         </div>
       </details>
       <hr /><h3>{en ? 'Assignment' : 'Penugasan'}</h3>
-      <div class="od-grid two g12">{@render unavailable('agent','Agent')}{@render unavailable('model','Model')}</div>
+      <div class="od-grid two g12">{@render unavailable('agent',en?'Crew Member':'Crew Member')}{@render unavailable('model','Brain')}</div>
       {@render unavailable('skill','Skill','text')}
       <div class="od-grid two g12">
         {@render unavailable('budget',en ? 'Budget (USD)' : 'Anggaran (USD)','number')}
         {@render unavailable('effort',en ? 'Estimated hours' : 'Estimasi jam','number')}
       </div>
-      <div class="notice neutral od-row-top"><Icon name="info" size={18} /><div class="od-fill">{en ? 'Local draft only. No GitHub issue or agent run will be created.' : 'Hanya draf lokal. Tidak membuat issue GitHub atau menjalankan agent.'}</div></div>
+      <div class="notice neutral od-row-top"><Icon name="info" size={18} /><div class="od-fill">{en ? 'Local draft only. No GitHub issue or Crew run will be created.' : 'Hanya draf lokal. Tidak membuat issue GitHub atau menjalankan Crew.'}</div></div>
     </div>
   </div>
   <div class="dialog-foot">

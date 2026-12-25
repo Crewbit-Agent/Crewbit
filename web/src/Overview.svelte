@@ -23,7 +23,7 @@
   const health = [
     ['git-branch','repository','Repository','Repositori'],
     ['workflow','ci','CI checks','Pemeriksaan CI'],
-    ['heart-pulse','agents','Agent health','Kondisi agent']
+    ['heart-pulse','agents','Crew health','Kondisi Crew']
   ] as const;
 
   let revision = 0;

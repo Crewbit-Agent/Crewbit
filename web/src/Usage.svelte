@@ -72,11 +72,11 @@
         {#each projects as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
       </select><Icon name="chevron-down" size={14}/>
     </label>
-    {#each ([['agent','bot','All agents','Semua agent'],['provider','network','All providers','Semua provider'],['role','git-fork','All model paths','Semua jalur model']] as const) as [key,icon,english,indo] (key)}
+    {#each ([['agent','bot','All Crew Members','Semua Crew Member'],['provider','network','All providers','Semua provider'],['role','git-fork','All Brains','Semua Brain']] as const) as [key,icon,english,indo] (key)}
       <label class="drop"><Icon name={icon} size={16}/><span class="sr">{en?english:indo}</span>
         <select id={'us-'+key} disabled title={unavailable}>
           <option>{en?english:indo}</option>
-          {#if key==='agent'}<option disabled>{en?'No agent data':'Agent belum tersedia'}</option>{/if}
+          {#if key==='agent'}<option disabled>{en?'No Crew Member data':'Crew Member belum tersedia'}</option>{/if}
           {#if key==='provider' && en}<option disabled>No provider info</option>{/if}
         </select><Icon name="chevron-down" size={14}/>
       </label>

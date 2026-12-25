@@ -70,7 +70,7 @@
         <label class="drop"><Icon name="list-filter" size={16}/><span class="sr">Status</span>
           <select id="git-filter-state" bind:value={state} on:change={()=>page=1}>{#each stateOptions as [key,name] (key)}<option value={key}>{name}</option>{/each}</select><Icon name="chevron-down" size={14}/>
         </label>
-        <label class="drop"><Icon name="bot" size={16}/><span class="sr">{en?'Agent':'Agent'}</span><select disabled id="git-filter-agent"><option value="">{en?'All agents':'Semua agent'}</option>{#each roles as role (role)}<option value={role}>{role}</option>{/each}</select><Icon name="chevron-down" size={14}/></label>
+        <label class="drop"><Icon name="bot" size={16}/><span class="sr">{en?'Crew Member':'Crew Member'}</span><select disabled id="git-filter-agent"><option value="">{en?'All Crew Members':'Semua Crew Member'}</option>{#each roles as role (role)}<option value={role}>{role}</option>{/each}</select><Icon name="chevron-down" size={14}/></label>
         <label class="drop"><Icon name="arrow-down-up" size={16}/><span class="sr">{en?'Sort':'Urutkan'}</span>
           <select id="git-filter-order" bind:value={order} on:change={()=>page=1}><option value="desc">{en?'Newest first':'Terbaru dahulu'}</option><option value="asc">{en?'Oldest first':'Terlama dahulu'}</option></select><Icon name="chevron-down" size={14}/>
         </label>
@@ -101,7 +101,7 @@
             <button class="btn secondary" data-action="gitClear" on:click={()=>{query=state='';order='desc';page=1;}}><Icon name="rotate-ccw"/><span>{en?'Clear':'Atur ulang'}</span></button>
           </div>
         {:else}
-          <div class="empty"><span class="tile-icon neutral"><Icon name="git-pull-request" size={22}/></span><h3 aria-level="2">{en?'No pull requests yet':'Belum ada pull request'}</h3><p>{en?'Start a task, then submit the agent’s changes for review.':'Mulai tugas, lalu ajukan perubahan agent untuk ditinjau.'}</p>
+          <div class="empty"><span class="tile-icon neutral"><Icon name="git-pull-request" size={22}/></span><h3 aria-level="2">{en?'No pull requests yet':'Belum ada pull request'}</h3><p>{en?'Start a task, then submit the Crew’s changes for review.':'Mulai tugas, lalu ajukan perubahan Crew untuk ditinjau.'}</p>
             <button class="btn text-link git-inline" data-action="route" data-value="kanban" on:click={()=>navigate('kanban')}><Icon name="kanban"/><span>{en?'Open Kanban':'Buka Kanban'}</span></button>
           </div>
         {/if}

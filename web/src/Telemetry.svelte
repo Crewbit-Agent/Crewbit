@@ -99,7 +99,7 @@
   </div>
   {#if failed}<p role="alert">{unavailable} <button class="btn secondary" on:click={()=>refresh(project)}>{en?'Retry':'Coba lagi'}</button></p>{/if}
   {#if logs}
-    <p class="mon-page-desc">{en?'Search and inspect structured execution events across agents, workflows and providers.':'Cari dan periksa peristiwa eksekusi terstruktur dari agent, workflow, dan provider.'}</p>
+    <p class="mon-page-desc">{en?'Search and inspect structured execution events across Crew, workflows and providers.':'Cari dan periksa peristiwa eksekusi terstruktur dari Crew, workflow, dan provider.'}</p>
     <div id="lg-summary"><div class="lg-summary">
       <div class="lg-stat panel"><small>{en?'Visible events':'Peristiwa terlihat'}</small><b class="num">{filtered.length}</b></div>
       <div class="lg-stat panel"><small>{en?'Warnings':'Peringatan'}</small><b class="num tone warning">{filtered.filter(r=>severity(r)==='warn').length}</b></div>
@@ -113,7 +113,7 @@
         <label class="drop"><Icon name="list-filter" size={16}/><span class="sr">Level</span><select id="lg-level" bind:value={level} on:change={()=>{page=1;expanded='';}}><option value="">{en?'All levels':'Semua tingkat'}</option>{#each ['info','warn','error'] as l (l)}<option value={l}>{l}</option>{/each}</select><Icon name="chevron-down" size={14}/></label>
         <label class="drop"><Icon name="layers" size={16}/><span class="sr">{en?'All sources':'Semua sumber'}</span><select id="lg-source" disabled title={unavailable}><option>{en?'All sources':'Semua sumber'}</option></select><Icon name="chevron-down" size={14}/></label>
         <label class="drop"><Icon name="folder" size={16}/><span class="sr">{en?'Project':'Proyek'}</span><select id="lg-project" bind:value={project}><option value="" disabled>{en?'Select project':'Pilih proyek'}</option>{#each projects as p (p.id)}<option value={p.id}>{p.name}</option>{/each}</select><Icon name="chevron-down" size={14}/></label>
-        <label class="drop"><Icon name="bot" size={16}/><span class="sr">{en?'All agents':'Semua agent'}</span><select id="lg-agent" disabled title={unavailable}><option>{en?'All agents':'Semua agent'}</option></select><Icon name="chevron-down" size={14}/></label>
+        <label class="drop"><Icon name="bot" size={16}/><span class="sr">{en?'All Crew Members':'Semua Crew Member'}</span><select id="lg-agent" disabled title={unavailable}><option>{en?'All Crew Members':'Semua Crew Member'}</option></select><Icon name="chevron-down" size={14}/></label>
         <label class="drop"><Icon name="network" size={16}/><span class="sr">{en?'All providers':'Semua provider'}</span><select id="lg-provider" disabled title={unavailable}><option>{en?'All providers':'Semua provider'}</option></select><Icon name="chevron-down" size={14}/></label>
         <button type="button" class="btn secondary compact" data-action="lgAdv" aria-expanded={advanced} on:click={()=>advanced=!advanced}>
           <Icon name="sliders-horizontal" size={16}/><span>{advanced?(en?'Hide advanced filters':'Sembunyikan filter lanjutan'):(en?'Advanced filters':'Filter lanjutan')}</span>
@@ -270,11 +270,11 @@
           <div class="meta">{en?'Thresholds and automatic protection':'Ambang batas dan perlindungan otomatis'}: {unavailable}</div>
         </section>
         <section class="panel mon-pad rs-break">
-          <h2>{en?'Host & runtime breakdown':'Rincian host & runtime'}</h2>
+          <h2>{en?'Host & Engine breakdown':'Rincian host & Engine'}</h2>
           <div class="rs-kv-grid">
             <div>
               <div class="rs-kv-row"><span>{en?'Crewbit backend':'Backend Crewbit'}</span><b><span class="num">—</span></b></div>
-              <div class="rs-kv-row"><span>{en?'Hermes runtime':'Runtime Hermes'}</span><b><span class="num">—</span></b></div>
+              <div class="rs-kv-row"><span>{en?'Hermes Engine':'Engine Hermes'}</span><b><span class="num">—</span></b></div>
               <div class="rs-kv-row">
                 <span>{en?'SQLite database':'Database SQLite'}</span>
                 <b><span class="num">{sample.database_bytes.toLocaleString(locale)} B · {en?'excluding WAL':'tanpa WAL'}</span></b>
@@ -296,7 +296,7 @@
                 <span class="tile-icon neutral"><Icon name="server" size={17}/></span>
                 <div class="od-field od-fill g2">
                   <strong>{en?'Worker telemetry':'Telemetri worker'}</strong>
-                  <small>{en?'No runtime or queue worker telemetry is reported by this server.':'Server ini tidak melaporkan telemetri worker runtime atau antrean.'}</small>
+                  <small>{en?'No Engine or queue worker telemetry is reported by this server.':'Server ini tidak melaporkan telemetri worker Engine atau antrean.'}</small>
                 </div>
                 <span class="pill neutral">{unavailable}</span>
               </div>
