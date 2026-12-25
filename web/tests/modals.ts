@@ -89,6 +89,7 @@ export function registerModalTests() {
     await expect(dialog).toHaveCount(1);
     // force a long body so it must scroll inside the dialog, not the page
     await dialog.locator('.dialog-body').evaluate(b => { const f = document.createElement('div'); f.style.height = '1600px'; b.append(f); });
+    await page.waitForTimeout(350); // let the 160ms open animation (translateY) finish before measuring
     const before = await dialog.locator('.dialog-close').boundingBox();
     await dialog.locator('.dialog-body').evaluate(b => { b.scrollTop = 900; });
     const after = await dialog.locator('.dialog-close').boundingBox();
