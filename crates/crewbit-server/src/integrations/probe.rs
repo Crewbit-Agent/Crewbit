@@ -148,6 +148,9 @@ fn exec_in(
 pub(super) fn session_env() -> Vec<(&'static str, OsString)> {
     [
         "HOME",
+        // macOS keychain-backed CLI logins (Claude Code) look the account up by user name.
+        "USER",
+        "LOGNAME",
         "CODEX_HOME",
         "CLAUDE_CONFIG_DIR",
         "XDG_CONFIG_HOME",
