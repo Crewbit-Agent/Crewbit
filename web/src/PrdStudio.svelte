@@ -1,6 +1,7 @@
 <script lang="ts">
   import {onMount,onDestroy,tick} from 'svelte';
   import Icon from './Icon.svelte';
+  import DialogClose from './DialogClose.svelte';
   import PrdMarkdown from './PrdMarkdown.svelte';
   import {AuthApiError,writePrd,type Project,type PrdVersion} from './lib/api/auth';
 
@@ -287,7 +288,7 @@
   {/if}
 {/if}
 <dialog bind:this={dialog} class:wide={operation==='create'} aria-labelledby="prd-action">
-  <div class="dialog-head"><h2 id="prd-action">{actionLabel}</h2><button class="ib" aria-label={en ? 'Close' : 'Tutup'} on:click={() => dialog.close()}><Icon name="x" size={19} /></button></div>
+  <div class="dialog-head"><h2 id="prd-action">{actionLabel}</h2><DialogClose {en} /></div>
   <div class="dialog-body"><div class="od-stack g16">
     <h3>{project.name}{current ? ' · PRD v'+current.version_no : ''}</h3>
     {#if operation==='create'}

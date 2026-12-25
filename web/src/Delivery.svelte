@@ -2,6 +2,7 @@
   import ScmBreadcrumb from './ScmBreadcrumb.svelte';
   import {onMount} from 'svelte';
   import Icon from './Icon.svelte';
+  import DialogClose from './DialogClose.svelte';
   import {deliveryHistory,type DeliveryObservation} from './lib/api/auth';
   export let projectId:string;
   export let projectName:string;
@@ -118,7 +119,7 @@
   {/if}
 </div>
 <dialog class="drawer git-drawer" class:wide={!ci} bind:this={dialog} aria-labelledby="delivery-title">
-  <div class="dialog-head"><h2 id="delivery-title">{selected?.title}</h2></div>
+  <div class="dialog-head"><h2 id="delivery-title">{selected?.title}</h2><DialogClose {en} /></div>
   {#if selected&&!ci}
     {@const status=releaseStatus(selected.state,en)}
     <div class="dialog-body"><div class="od-stack g16">

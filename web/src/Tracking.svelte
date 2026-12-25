@@ -1,6 +1,7 @@
 <script lang="ts">
   import ScmBreadcrumb from './ScmBreadcrumb.svelte';
   import Icon from './Icon.svelte';
+  import DialogClose from './DialogClose.svelte';
   import type {RoadmapTask} from './lib/api/auth';
 
   export let navigate:(key:string)=>void;
@@ -125,7 +126,7 @@
   </div>
 </div>
 <dialog class="drawer git-drawer" bind:this={drawer} aria-labelledby="tracking-title">
-  <div class="dialog-head"><h2 id="tracking-title">{selected?(issues?issue:branch):(en?'Branch rules':'Aturan cabang')}</h2></div>
+  <div class="dialog-head"><h2 id="tracking-title">{selected?(issues?issue:branch):(en?'Branch rules':'Aturan cabang')}</h2><DialogClose {en} /></div>
   <div class="dialog-body"><div class="od-stack g16">
     {#if selected}
       <div class="od-stack g10"><div class="od-cluster"><span class="pill neutral">{unknown}</span></div><h2 class="git-break">{issues?selected.title:selected.external_branch_key}</h2></div>

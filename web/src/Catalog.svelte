@@ -1,6 +1,7 @@
 <script lang="ts">
   import {onMount} from 'svelte';
   import Icon from './Icon.svelte';
+  import DialogClose from './DialogClose.svelte';
   import PrdMarkdown from './PrdMarkdown.svelte';
   import {AuthApiError,hasSessionToken,listTemplates,projectHistory,templateVersions,pinTemplate,saveTemplate,
     type TemplateItem,type TemplateVersion,type ArchiveSummary} from './lib/api/auth';
@@ -135,7 +136,7 @@
   </div>
 </div>
 <dialog class="wide full-mobile k-modal" bind:this={modal} aria-labelledby="catalog-title" on:cancel={e=>{if(busy)e.preventDefault();}}>
-  <div class="dialog-head"><h2 id="catalog-title">{archive?selected?.name:editing?(active?edit:create):active?.title}</h2></div>
+  <div class="dialog-head"><h2 id="catalog-title">{archive?selected?.name:editing?(active?edit:create):active?.title}</h2><DialogClose {en} disabled={busy} /></div>
   {#if editing}
     <form on:submit|preventDefault={()=>write()}>
       <div class="dialog-body"><div class="od-stack g16">

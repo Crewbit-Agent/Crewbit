@@ -1,0 +1,24 @@
+/* Modal refinement (#151) — owner-approved additive stylesheet; opendesign/*.css stays untouched.
+ * Close button lives in DialogClose.svelte; the dialog already scrolls only .dialog-body, so the head
+ * (and the X) stays put. Backdrop = single native ::backdrop layer: static blur (never animated),
+ * only opacity fades in; blur exists solely while a dialog is open (::backdrop is not rendered otherwise).
+ */
+:root{--scrim-modal:#02080552;--modal-blur:4px}
+:root[data-theme=light]{--scrim-modal:#0d1e1747}
+dialog::backdrop{
+  background:var(--scrim-modal);
+  -webkit-backdrop-filter:blur(var(--modal-blur));backdrop-filter:blur(var(--modal-blur));
+  animation:modal-backdrop var(--speed) ease-out;
+}
+@keyframes modal-backdrop{from{opacity:0}}
+@media(max-width:720px){:root{--modal-blur:2px}}
+/* No backdrop-filter support: plain, slightly stronger dim from the original scrim token. */
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){dialog::backdrop{background:var(--scrim)}}
+/* Performance mode (existing hooks): dim only, no blur, no fade. */
+:is([data-fast=true],[data-effects=off]) dialog::backdrop{-webkit-backdrop-filter:none;backdrop-filter:none;background:var(--scrim);animation:none}
+@media(prefers-reduced-motion:reduce){dialog::backdrop{animation:none}}
+.dialog-head h2{overflow-wrap:anywhere}
+.dialog-head .dialog-close{margin-inline-start:auto}
+/* A <form> wrapping body+footer must stay inside the dialog's height so only .dialog-body scrolls
+ * (otherwise the overflow:hidden dialog clips long content and the footer). */
+dialog>form{display:flex;flex-direction:column;flex:1 1 auto;min-height:0}

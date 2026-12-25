@@ -1,6 +1,7 @@
 <script lang="ts">
   import {onMount,onDestroy} from 'svelte';
   import Icon from './Icon.svelte';
+  import DialogClose from './DialogClose.svelte';
   import {listPrototypePages,getPrototypeDraft,createPrototype,updatePrototypeDraft,listPrototypeVersions,snapshotPrototype,hasSessionToken,AuthApiError,type Project,type PrototypeDraft,type PrototypePage,type PrototypeVersion} from './lib/api/auth';
   export let project:Project;
   export let approved:boolean;
@@ -253,7 +254,7 @@
   {:else}<div class="panel box"><p>{en?'Design controls unavailable':'Kontrol desain belum tersedia'}</p></div>{/if}
 {/if}
 <dialog bind:this={dialog} aria-labelledby="page-title">
-  <div class="dialog-head"><h2 id="page-title">{add}</h2></div>
+  <div class="dialog-head"><h2 id="page-title">{add}</h2><DialogClose {en} /></div>
   <form on:submit|preventDefault={create}><div class="dialog-body"><div class="od-stack g12">
     {#if error}<p role="alert">{error}</p>{/if}
     <label class="od-field field">{en?'Name':'Nama'}<input id="field-name" required maxlength="100" bind:value={title}/></label>

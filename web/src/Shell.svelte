@@ -2,6 +2,7 @@
   import { onMount, tick } from 'svelte';
   import { groups, primaryGroups, overflowGroups } from './navigation';
   import Icon from './Icon.svelte';
+  import DialogClose from './DialogClose.svelte';
   import BottomNav from './BottomNav.svelte';
   import type { Project } from './lib/api/auth';
 
@@ -214,7 +215,7 @@
 <dialog id="dialog" aria-labelledby="dialog-title" bind:this={dialog} on:close={() => { if (!dialog.open) modal = ''; }}>
   <div class="dialog-head">
     <h2 id="dialog-title">{commands}</h2>
-    <button type="button" class="ib" aria-label={en ? 'Close' : 'Tutup'} on:click={() => dialog.close()}><Icon name="x" size={19} /></button>
+    <DialogClose {en} />
   </div>
   <div class="dialog-body">
     {#if modal === 'command'}

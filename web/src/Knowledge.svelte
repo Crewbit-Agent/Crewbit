@@ -1,6 +1,7 @@
 <script lang="ts">
   import {onMount,onDestroy,tick} from 'svelte';
   import Icon from './Icon.svelte';
+  import DialogClose from './DialogClose.svelte';
   import PrdMarkdown from './PrdMarkdown.svelte';
   import {AuthApiError,hasSessionToken,libraryNotes,noteVersions,saveNote,type Project,type WikiItem,type WikiVersion} from './lib/api/auth';
   export let projects:Project[];
@@ -159,7 +160,7 @@
   </div>
 </div>
 <dialog class="wide full-mobile k-modal" bind:this={modal} on:close={()=>preview=false} aria-labelledby="note-title" on:cancel={e=>{if(busy)e.preventDefault();}}>
-  <div class="dialog-head"><h2 id="note-title">{mode==='history'?history:restore?recover:base?edit:add}</h2></div>
+  <div class="dialog-head"><h2 id="note-title">{mode==='history'?history:restore?recover:base?edit:add}</h2><DialogClose {en} disabled={busy} /></div>
   {#if mode==='history'}
     <div class="dialog-body"><div class="od-stack g16">
       {#each versions as v (v.id)}<details><summary>v{v.version_no} · {new Date(v.created_at).toLocaleString(locale)}</summary><pre>{v.markdown}</pre>
@@ -207,6 +208,7 @@
   {/if}
 {/snippet}
 <dialog class="drawer git-drawer k-modal" bind:this={mobile} aria-label={name} on:close={()=>reading=false}>
+  <div class="dialog-head"><h2 class="od-truncate">{name}</h2><DialogClose {en} /></div>
   <div class="dialog-body">{#if reading}{@render article()}{/if}</div>
   <div class="dialog-foot"><button class="btn secondary" on:click={()=>mobile.close()}>{en?'Close':'Tutup'}</button></div>
 </dialog>

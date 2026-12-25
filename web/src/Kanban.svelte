@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick, onMount } from 'svelte';
   import Icon from './Icon.svelte';
+  import DialogClose from './DialogClose.svelte';
   import { taskDependencies, taskHistory, type TaskHistory } from './lib/api/auth';
   import type { Project, RoadmapTask } from './lib/api/auth';
 
@@ -296,7 +297,7 @@
     {/if}
     <button type="button" class="ib" aria-label={en ? 'Switch theme' : 'Ganti tema'} on:click={toggleTheme}><Icon name={theme === 'dark' ? 'sun' : 'moon'} size={19} /></button>
     <button type="button" class="lang-direct" aria-label={en ? 'EN · Switch to Bahasa Indonesia' : 'ID · Ganti ke English'} on:click={toggleLocale}><Icon name="globe" size={16} />{locale.toUpperCase()}</button>
-    <button type="button" class="ib" aria-label={en ? 'Close' : 'Tutup'} on:click={() => dialog.close()}><Icon name="x" size={19} /></button>
+    <DialogClose {en} />
   </div>
   <div class="dialog-body">
     <div class="form-error" role="alert" hidden></div>

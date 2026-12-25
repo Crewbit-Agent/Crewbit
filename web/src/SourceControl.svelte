@@ -2,6 +2,7 @@
   import ScmBreadcrumb from './ScmBreadcrumb.svelte';
   import {onMount} from 'svelte';
   import Icon from './Icon.svelte';
+  import DialogClose from './DialogClose.svelte';
   import {getScmConnection,recentRequests,type ScmConnection,type ScmRequest} from './lib/api/auth';
 
   export let projectId:string;
@@ -137,7 +138,7 @@
   {/if}
 </div>
 <dialog bind:this={dialog} aria-labelledby="pr-title">
-  <div class="dialog-head"><h2 id="pr-title">{selected?.issue_key} · {heading}</h2></div>
+  <div class="dialog-head"><h2 id="pr-title">{selected?.issue_key} · {heading}</h2><DialogClose {en} /></div>
   {#if selected}<div class="dialog-body"><div class="od-stack g16"><code>{selected.branch_name} → {selected.base_branch}</code><code>{selected.head_sha}</code><p>{states[selected.state]} · {new Date(selected.created_at).toLocaleString(locale)}</p></div></div>{/if}
   <div class="dialog-foot"><button class="btn secondary" on:click={()=>dialog.close()}>{en?'Close':'Tutup'}</button></div>
 </dialog>
