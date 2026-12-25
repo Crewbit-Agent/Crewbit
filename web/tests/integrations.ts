@@ -79,26 +79,29 @@ export function registerIntegrationTests() {
     await signIn(page, new URL(baseURL!).origin);
     await open(page);
     const inspect = (id: string) => page.locator(`[data-action=igInspect][data-value=${id}]`);
+    const dlg = page.locator('dialog.ig-inspect[open]');
+    const close = async () => { await page.keyboard.press('Escape'); await expect(dlg).toHaveCount(0); };
     await inspect('claude_code').click();
-    await expect(card(page, 'Claude Code')).toContainText(/CLI · coding · review · progress · heartbeat · cancel · checkpoint · resume/);
-    await expect(inspect('claude_code')).toHaveAttribute('aria-expanded', 'true');
-    await expect(card(page, 'Codex')).not.toContainText('CLI ·');
+    await expect(dlg).toContainText(/CLI · coding · review · progress · heartbeat · cancel · checkpoint · resume/);
     await snap(page, 'ig-claude-inspect-1440');
-    await inspect('claude_code').click();
+    await close();
+    await inspect('codex').click();
+    await expect(dlg).toContainText('Codex');
+    await expect(dlg).not.toContainText('Protocol:');
+    await close();
     await inspect('anthropic').click();
-    const anthropic = card(page, 'Anthropic-compatible API');
-    await expect(anthropic).toContainText('Protocol: Anthropic Messages API');
-    await expect(anthropic).toContainText('Discovery lists models');
-    await expect(anthropic).not.toContainText('OpenAI');
+    await expect(dlg).toContainText('Protocol: Anthropic Messages API');
+    await expect(dlg).not.toContainText('OpenAI');
     await snap(page, 'ig-anthropic-inspect-1440');
+    await close();
     await inspect('openai').click();
-    await expect(card(page, 'OpenAI-compatible API')).toContainText('Protocol: OpenAI API');
-    await expect(card(page, 'Anthropic-compatible API')).not.toContainText('Protocol:');
+    await expect(dlg).toContainText('Protocol: OpenAI API');
+    await close();
     await inspect('custom-model').click();
-    const custom = card(page, 'Custom Provider');
-    await expect(custom).toContainText('Protocol: Manual model configuration');
-    await expect(custom).toContainText('Discovery lists models');
-    // inspect never exposes configuration forms or inputs that could take credentials
+    await expect(dlg).toContainText('Protocol: Manual model configuration');
+    await close();
+    // the compact card never carries protocol text or credential inputs
+    await expect(card(page, 'Anthropic-compatible API')).not.toContainText('Protocol:');
     await expect(page.locator('#ig-results input, #ig-results textarea')).toHaveCount(0);
   });
 
@@ -143,8 +146,10 @@ export function registerIntegrationTests() {
     await expect(card(page, 'Claude Code')).toContainText('Jalankan tugas Crew Member dengan Engine baris perintah Claude Code.');
     await expect(card(page, 'Anthropic-compatible API')).toContainText('konfigurasikan endpoint dengan format Anthropic Messages API.');
     await page.locator('[data-action=igInspect][data-value=anthropic]').click();
-    await expect(card(page, 'Anthropic-compatible API')).toContainText('Protokol: Anthropic Messages API');
-    await expect(card(page, 'Anthropic-compatible API')).toContainText('Penemuan hanya menampilkan model');
+    await expect(page.locator('dialog.ig-inspect[open]')).toContainText('Protokol: Anthropic Messages API');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('dialog.ig-inspect[open]')).toHaveCount(0);
+    await prefs(page);
     await page.keyboard.press('Escape');
     await expect(page.locator('.pop-prefs')).toBeHidden();
     await page.waitForTimeout(450); // colour transitions

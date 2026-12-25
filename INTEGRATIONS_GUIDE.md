@@ -9,12 +9,16 @@ a command line. Product terms: Engines, Brains, Tools, Knowledge, Source Control
 
 1. Sign in, open **More → Integrations** (route `#/integrations`). Tabs: **Catalog**, **Configured**, **Available**.
 2. Cards are grouped **Engines**, **Brains**, **Tools**, **Knowledge**, **Source Control**, **Notifications**.
-3. On a card press **Inspect** to expand it. Buttons that exist (shown only when they apply):
-   **Set up** → dialog → **Save** (saving never runs anything) · **Connect** (read-only probe) · **Test** (re-probe) ·
-   **Disable** / **Enable** · **Verify execution** (Engines; one short prompt; confirms first) ·
-   **Verify inference** (Brains; one tiny request; confirms first) · **Send test notification** (channels; one fixed
-   message; confirms first) · **Sync vault** and **Search** (Obsidian Vault) · tool buttons (MCP, allow-listed only) ·
-   GitHub resource buttons plus the **Create** panel · **Edit** · **Remove credential** · **Delete**.
+3. Cards are compact: icon, name, one status badge (*Not configured · Connected · Needs attention · Disabled · Not verified*),
+   a short description and one row per configured instance (`Name · Status`, an **on/off switch**, **Test**, **Remove**).
+   **Set up** adds an instance (multi-instance kinds only); **Inspect** opens the details: endpoint, authentication,
+   credential configured, connection/authentication/execution readiness, models, last verification, errors, retry
+   timing, **Edit configuration** (also replaces the credential, write-only), **Verify execution** (Engines; one short
+   prompt; confirms first), **Verify inference** (Brains; model picker; one tiny request; confirms first),
+   **Send test notification**, **Sync vault**/**Search**, MCP tool buttons, GitHub resource buttons and **Create** panel.
+   Saving never runs anything; the switch turns an instance on (read-only probe) or off (credentials and config kept);
+   **Test** re-probes and never makes a billable request; **Remove** asks for confirmation and deletes only that
+   instance's configuration and credential, never an external resource.
 4. Every card shows *Implementation: available* separately from *Connection: …*. Only *Connected*, *Execution ready*
    or *Inference ready* are results of a real service answering.
 5. Failed checks back off (5 s doubling to 300 s). The card shows "Retry available in N s"; wait instead of repeating.
@@ -47,23 +51,23 @@ Implementation = Gate A (real production code, form, owner-confirmed actions). L
 
 ## 3. Step-by-step UI guide
 
-Common flow for every row except the built-in ones: **More → Integrations → Catalog → card → Inspect → Set up →
-fill the fields → Save → Connect → (action button) → read the status card → Edit / Disable / Delete when finished.**
+Common flow for every row except the built-in ones: **More → Integrations → Catalog → card → Set up →
+fill the fields → Save → switch on → Test → Inspect → (action button) → read the result → Remove when finished.**
 A saved configuration is not a connection; a connection is not execution or delivery.
 
 **Brains (OpenAI-compatible, Anthropic-compatible, Custom Provider).** Set up → enter name, **Base URL** (OpenAI:
 include `/v1`; Anthropic: server root), **API key**; tick *Allow a local or private-network endpoint* only for a
 self-hosted gateway (such as Router Thokcer on your network); add models (required for Custom Provider) and an optional
-**Default model**. Save → **Connect** (lists models; no inference) → **Verify inference** and confirm (one request of
+**Default model**. Save → switch on / **Test** (lists models; no inference) → **Inspect → Verify inference** and confirm (one request of
 at most 16 output tokens; may be billed). Success: *Inference ready · model · tokens · latency*; tokens come from the
 provider response, never estimated. If a failure shows `AUTH_FAILED`/`RATE_LIMITED`/`NO_MODEL_SELECTED`, fix the key,
-wait, or pick a model via **Edit**. Reconnect = **Connect** again; remove = **Remove credential** then **Delete**.
+wait, or pick a model in Inspect. Reconnect = **Test** again; remove = **Remove** (deletes this instance and its credential).
 
-**Engines.** Codex, Claude Code, OpenCode: **Set up → Save → Connect → Verify execution** (confirm). The Engine keeps
+**Engines.** Codex, Claude Code, OpenCode: **Set up → Save → switch on → Verify execution** (confirm). The Engine keeps
 its own login and Brain; Crewbit stores no key. Success: *Execution ready*. Execution runs in an empty temporary
 directory with read-only/plan modes. If you see *The Engine's sign-in was rejected or has expired*, sign in again with
 the Engine's own CLI on the server (`codex login`, `claude auth login`) and press **Verify execution** once more.
-Hermes: URL (root, no `/v1`), API server key → Connect → Verify execution. HTTP Agent Adapter: URL and token → Connect
+Hermes: URL (root, no `/v1`), API server key → switch on → Verify execution. HTTP Agent Adapter: URL and token → Connect
 → Verify execution; the reference adapter is `examples/http-agent-adapter` (`README.md` there).
 
 **Tools — MCP Server.** Set up → name, endpoint URL, bearer token, *Allowed tools* (one name per line; only these can
@@ -73,21 +77,21 @@ Use a non-destructive tool for acceptance.
 **Knowledge.** *Local Markdown*: **Knowledge** page → **New note** → title + Markdown → Save; search with the search
 box; **Edit** saves a new immutable version; history can restore an older version. Notes live in Crewbit's SQLite and
 survive restarts. There is no delete/archive in this release (the buttons are visibly disabled). *Obsidian Vault*:
-Set up → absolute **Vault folder on the server** → **Access** *Read only* (default) → Save → Connect → **Sync vault**
+Set up → absolute **Vault folder on the server** → **Access** *Read only* (default) → Save → switch on → **Sync vault**
 → search box + **Search**. If the folder disappears the card turns *Unavailable* with `VAULT_NOT_FOUND`, an alert is
 created, native Knowledge keeps working, and when the folder returns **Test** shows *Connected* and a recovery alert
 is created. Crewbit never writes to a read-only vault.
 
 **Source Control — GitHub.** Set up → **Connection mode**: *Supervised GitHub CLI session* (uses the `gh` login already
 on the server, nothing stored), *Scoped access token* (fine-grained, one repository), or *My own GitHub App* (App ID,
-Installation ID, PEM key). Enter **Repository** `owner/name`. Save → Connect (actor and push permission are shown).
+Installation ID, PEM key). Enter **Repository** `owner/name`. Save → switch on (actor and push permission are shown).
 Read with the resource buttons. Write with the **Create** panel: choose *Create issue*, *Create branch*, *Commit new
 file* (create-only, never overwrites) or *Create draft pull request*, fill the fields, press **Create**, confirm.
 Nothing is merged by Crewbit. Each mode must be verified on its own; one mode never proves another.
 
 **Notifications.** *In-app*: nothing to configure. Telegram: name, bot token, chat ID. Discord: name, webhook URL.
 Email: host, port (587 STARTTLS / 465 TLS), encryption, username, password, sender, recipient. Webhooks: receiver URL +
-bearer token. For each: Save → Connect → **Send test notification** and confirm (Webhooks: the connect probe is the
+bearer token. For each: Save → switch on → **Send test notification** and confirm (Webhooks: the connect probe is the
 one test event). Tick *Send Crewbit alerts through this channel* only if you want integration alerts delivered there
 (default off). Success: the message arrives and the card shows a successful last delivery; a refusal shows
 `DELIVERY_FAILED` and the card stays connected.

@@ -67,23 +67,44 @@ export function integrationCatalog(registry:AgentRegistry|undefined,en:boolean,s
     const attention=live?enabled.some(x=>x.status==='unavailable'):!!connection?.enabled&&(connection.health==='degraded'||connection.health==='unavailable');
     // Healthy is reserved for network or vault verification; a CLI that merely answers --version is only "Detected".
     const healthy=live?!attention&&enabled.some(x=>x.status==='connected'):!!connection?.enabled&&connection.health==='healthy';
-    const detected=live&&!healthy&&!attention&&enabled.some(x=>x.status==='detected');
-    const ready=live&&!attention&&enabled.some(x=>(x.details as Record<string,unknown>).execution_ready===true);
     const builtIn=id==='markdown'||id==='in-app';
-    const status=builtIn?(en?'Built in':'Bawaan'):live?(ready?(en?'Execution ready':'Siap dieksekusi'):healthy?(en?'Healthy':'Sehat'):attention?(en?'Needs attention':'Perlu perhatian'):detected?(en?'Detected':'Terdeteksi'):
-        enabled.length===0?(instances.every(x=>!x.last_probe_at)?(en?'Configured':'Terkonfigurasi'):(en?'Disabled':'Nonaktif')):(en?'Unverified':'Belum diverifikasi')):
+    const agg=aggregateState(instances,en);
+    const status=builtIn?(en?'Built in':'Bawaan'):live?agg.label:
       def?.supported?(en?'Not configured':'Belum dikonfigurasi'):
       !adapter?(en?'Status unavailable':'Status tidak tersedia'):
       !connection?(en?'Not configured':'Belum dikonfigurasi'):
       !connection.enabled?(en?'Disabled':'Nonaktif'):
-      healthy?(en?'Healthy':'Sehat'):attention?(en?'Needs attention':'Perlu perhatian'):(en?'Unverified':'Belum diverifikasi');
+      healthy?(en?'Connected':'Terhubung'):attention?(en?'Needs attention':'Perlu perhatian'):(en?'Not verified':'Belum diverifikasi');
     const unsupported=def&&!def.supported?(def.unsupported_reason??'UNSUPPORTED'):undefined;
     const setup=!!def?.supported&&(def.multiple||!live);
-    return {id,group,name,glyph,logo:brandLogos[id],description:en?description:local,connection,adapter,attention,healthy,status,instances,def,setup,configured:!!connection||live,unsupported};
+    return {id,group,name,glyph,logo:brandLogos[id],description:en?description:local,connection,adapter,attention,healthy,status,tone:live?agg.tone:(attention?'danger':healthy?'success':'muted') as Tone,instances,def,setup,configured:!!connection||live,unsupported};
   });
 }
 
-const AUTH_CODES=['AUTH_FAILED','AUTH_REQUIRED'];
+const AUTH_CODES=['AUTH_FAILED','AUTH_REQUIRED','EXECUTION_AUTH_FAILED'];
+export type Tone='success'|'danger'|'neutral'|'muted';
+/** Compact, honest state of one configured instance (card rows). Saved configuration alone is never "Connected". */
+export function compactState(i:Pick<Integration,'status'|'error_code'|'enabled'|'details'>,en:boolean,testing=false):{key:string;label:string;tone:Tone}{
+  if(testing)return {key:'connecting',label:en?'Connecting':'Menghubungkan',tone:'neutral'};
+  if(!i.enabled||i.status==='disabled')return {key:'disabled',label:en?'Disabled':'Nonaktif',tone:'muted'};
+  if(i.status==='unavailable'){
+    const rejected=(i.details as Record<string,unknown>|undefined)?.authentication==='rejected';
+    return AUTH_CODES.includes(i.error_code??'')||rejected?{key:'auth-failed',label:en?'Authentication failed':'Autentikasi gagal',tone:'danger'}:{key:'failed',label:en?'Connection failed':'Koneksi gagal',tone:'danger'};
+  }
+  if(i.status==='connected')return {key:'connected',label:en?'Connected':'Terhubung',tone:'success'};
+  if(i.status==='detected')return {key:'detected',label:en?'Detected':'Terdeteksi',tone:'neutral'};
+  return {key:'unverified',label:en?'Not verified':'Belum diverifikasi',tone:'muted'};
+}
+/** Card-level state from the real instances: disabled instances never count as failures. */
+export function aggregateState(list:ReadonlyArray<Pick<Integration,'status'|'enabled'>>,en:boolean):{key:string;label:string;tone:Tone}{
+  if(!list.length)return {key:'none',label:en?'Not configured':'Belum dikonfigurasi',tone:'muted'};
+  const on=list.filter(x=>x.enabled&&x.status!=='disabled');
+  if(!on.length)return {key:'disabled',label:en?'Disabled':'Nonaktif',tone:'muted'};
+  if(on.some(x=>x.status==='unavailable'))return {key:'attention',label:en?'Needs attention':'Perlu perhatian',tone:'danger'};
+  if(on.some(x=>x.status==='connected'))return {key:'connected',label:en?'Connected':'Terhubung',tone:'success'};
+  if(on.every(x=>x.status==='detected'))return {key:'detected',label:en?'Detected':'Terdeteksi',tone:'neutral'};
+  return {key:'unverified',label:en?'Not verified':'Belum diverifikasi',tone:'muted'};
+}
 /** Instance-level lifecycle label. Healthy needs network/vault verification; execution readiness needs a smoke task. */
 export function stateLabel(i:Pick<Integration,'status'|'error_code'|'last_probe_at'|'details'>,en:boolean){
   const ready=(i.details as Record<string,unknown>|undefined)?.execution_ready===true;
@@ -221,4 +242,27 @@ export function attributionLine(i:Integration,en:boolean){
   if(!a)return '';
   const choice=a.opted_in?(en?'Co-author attribution: opted in':'Atribusi co-author: dipilih'):(en?'Co-author attribution: off':'Atribusi co-author: nonaktif');
   return `${choice} · ${a.state==='pending'?(en?'official identity pending maintainer verification':'identitas resmi menunggu verifikasi maintainer'):a.state??''}`;
+}
+
+/** Endpoint shown in Inspect (configuration only, never a credential; vault paths are already reduced to a name). */
+export function endpointOf(i:Pick<Integration,'config'>):string{
+  const c=(i.config??{}) as Record<string,unknown>;
+  const v=c.base_url??c.url??c.vault_name??c.repository??c.chat_id??c.host;
+  return typeof v==='string'?v:'';
+}
+export function authMethod(i:Pick<Integration,'kind'|'config'|'has_secret'>,en:boolean):string{
+  const c=(i.config??{}) as Record<string,unknown>;
+  if(['codex','claude_code','open_code'].includes(i.kind))return en?"The Engine's own sign-in":'Login bawaan Engine';
+  if(i.kind==='obsidian')return en?'None (filesystem)':'Tidak ada (filesystem)';
+  if(i.kind==='github'&&c.mode==='supervised')return en?'GitHub CLI session on the server':'Sesi GitHub CLI di server';
+  if(i.has_secret)return en?'Stored credential':'Kredensial tersimpan';
+  if(c.allow_unauthenticated===true)return en?'None (owner-approved private endpoint)':'Tidak ada (endpoint privat disetujui owner)';
+  return en?'None':'Tidak ada';
+}
+const WORDS:Readonly<Record<string,readonly [string,string]>>={verified:['Verified','Terverifikasi'],rejected:['Rejected','Ditolak'],unverified:['Not verified','Belum diverifikasi'],unknown:['Not verified','Belum diverifikasi'],none:['No credential','Tanpa kredensial'],not_applicable:['Not applicable','Tidak berlaku'],failed:['Failed','Gagal'],true:['Yes','Ya'],false:['No','Tidak']};
+/** Verification tiers as readable rows (Inspect only); no raw booleans. */
+export function tierRows(i:Pick<Integration,'details'>,en:boolean):Array<[string,string]>{
+  const d=(i.details??{}) as Record<string,unknown>;
+  const label:Record<string,readonly [string,string]>={installed:['Installed','Terpasang'],authentication:['Authentication','Autentikasi'],connectivity:['Connectivity','Konektivitas'],capability:['Capability','Kapabilitas'],execution_ready:['Execution ready','Siap eksekusi']};
+  return tierOrder.filter(t=>t in d).map(t=>[label[t]![en?0:1],(WORDS[String(d[t])]??[String(d[t]),String(d[t])])[en?0:1]] as [string,string]);
 }

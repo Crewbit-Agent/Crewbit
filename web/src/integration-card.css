@@ -1,0 +1,16 @@
+/* Compact Integration Cards (T20, #22). Additive, existing tokens only; opendesign/*.css stays untouched. */
+.ig-inst{display:flex;flex-direction:column;gap:8px;padding-block:10px;border-top:1px solid var(--line)}
+.ig-row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.ig-line{min-width:0;overflow-wrap:anywhere}
+.ig-state.success{color:var(--success)}
+.ig-state.danger{color:var(--danger)}
+.ig-state.muted,.ig-state.neutral{color:var(--muted)}
+.ig-switch{flex:none;display:inline-flex;align-items:center;padding:0;border:0;background:none;cursor:pointer}
+.ig-switch:disabled{cursor:default;opacity:.6}
+.ig-switch:focus-visible{outline:2px solid var(--primary);outline-offset:3px;border-radius:var(--pill)}
+.ig-ok{display:inline-flex;color:var(--success)}
+.ig-bad{display:inline-flex;color:var(--danger)}
+.ig-card footer{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.ig-inspect dl{display:grid;grid-template-columns:max-content 1fr;gap:6px 16px;margin:0}
+.ig-inspect dt{color:var(--muted)}
+.ig-inspect dd{margin:0;overflow-wrap:anywhere}

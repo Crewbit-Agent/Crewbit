@@ -1,14 +1,16 @@
 <script lang="ts">
   import {onMount} from 'svelte';
-  import {groups,integrationCatalog,providerProtocol,probeError,unsupportedReason,backoffText,tierSummary,instanceLine,securityState,deliveryLine,attributionLine,inferenceLine,implementationLine,probeError as errText} from './integrationCatalog';
+  import {compactState,endpointOf,authMethod,tierRows,groups,integrationCatalog,providerProtocol,probeError,backoffText,securityState,deliveryLine,attributionLine,inferenceLine,implementationLine,probeError as errText} from './integrationCatalog';
   import IntegrationDialogs from './IntegrationDialogs.svelte';
+  import IntegrationCard from './IntegrationCard.svelte';
+  import DialogClose from './DialogClose.svelte';
   import {policyFields} from './settingsPolicy';
   import AccessPanels from './AccessPanels.svelte';
   export let signOut:()=>Promise<void>;
   export let passwordChanged:()=>void;
   import Icon from './Icon.svelte';
-  import {AuthApiError,hasSessionToken,changeNotice,getAppearance,getInbox,saveAppearance,listIntegrations,integrationAction,deleteIntegration,deleteIntegrationSecret,verifyIntegrationExecution,sendIntegrationTest,verifyIntegrationInference,callIntegrationTool,syncIntegrationVault,searchIntegrationVault,readGithubResource,writeGithubResource,listAlerts,markAlertsRead,type Alert,subscribeIntegrationEvents,
-    type AgentRegistry,type Integration,type IntegrationKind,type IntegrationAction,type Appearance,type Notice,type NoticeChange,type Project} from './lib/api/auth';
+  import {AuthApiError,hasSessionToken,changeNotice,getAppearance,getInbox,saveAppearance,listIntegrations,integrationAction,deleteIntegration,verifyIntegrationExecution,sendIntegrationTest,verifyIntegrationInference,callIntegrationTool,syncIntegrationVault,searchIntegrationVault,readGithubResource,writeGithubResource,listAlerts,markAlertsRead,type Alert,subscribeIntegrationEvents,
+    type AgentRegistry,type Integration,type IntegrationKind,type Appearance,type Notice,type NoticeChange,type Project} from './lib/api/auth';
   export let navigate:(key:string)=>void;
   export let route:string;
   export let reauth:()=>void;
@@ -124,14 +126,41 @@
     const list=await listIntegrations().catch(()=>({kinds:[],items:[]}));
     states=list.items;kinds=list.kinds;
   }
-  function act(id:string,action:IntegrationAction){
+  let dlg:IntegrationDialogs;
+  let inspectDlg:HTMLDialogElement, inspectId='';
+  let testing:Record<string,boolean>={}, toggling:Record<string,boolean>={}, testResults:Record<string,{ok:boolean;rev:number}>={};
+  $: inspectItem=items.find(m=>m.id===selected);
+  $: inspectInst=inspectItem?(inspectItem.instances.find(x=>x.id===inspectId)??inspectItem.instances[0]):undefined;
+  function openInspect(id:string){
+    selected=id;
+    inspectId=items.find(m=>m.id===id)?.instances[0]?.id??'';
+    queueMicrotask(()=>{if(inspectDlg&&!inspectDlg.open)inspectDlg.showModal();});
+  }
+  // Test = the existing verification operation (connect/discovery/probe); it never runs billable inference.
+  function testInstance(i:Integration){
     if(!hasSessionToken()){reauth();return;}
+    if(testing[i.id]||busy)return;
+    testing={...testing,[i.id]:true};
     void run(async()=>{
-      const next=await integrationAction(id,action).catch(async e=>{await reload();throw e;});
-      states=states.map(x=>x.id===id?next:x);
+      try{
+        const next=await integrationAction(i.id,'test').catch(async e=>{await reload();throw e;});
+        swap(next);
+        testResults={...testResults,[i.id]:{ok:(next.status==='connected'||next.status==='detected')&&!next.error_code,rev:next.config_revision}};
+      }finally{testing={...testing,[i.id]:false};}
     });
   }
-  let dlg:IntegrationDialogs;
+  // The switch is the persisted `enabled` field: on = enable and verify (connect), off = disable. A failed call restores the real state.
+  function toggleInstance(i:Integration){
+    if(!hasSessionToken()){reauth();return;}
+    if(toggling[i.id]||busy)return;
+    toggling={...toggling,[i.id]:true};
+    void run(async()=>{
+      try{
+        const next=await integrationAction(i.id,i.enabled?'disable':'connect').catch(async e=>{await reload();throw e;});
+        swap(next);
+      }finally{toggling={...toggling,[i.id]:false};}
+    });
+  }
   $: setupKinds=kinds.filter(k=>k.supported&&(k.multiple||!states.some(x=>x.kind===k.kind)));
   function swap(next:Integration){states=states.some(x=>x.id===next.id)?states.map(x=>x.id===next.id?next:x):[...states,next];}
   function verifyExecution(i:Integration){
@@ -230,11 +259,9 @@
   }
   function removeInstance(i:Integration){
     if(!hasSessionToken()){reauth();return;}
-    void run(async()=>{await deleteIntegration(i.id);states=states.filter(x=>x.id!==i.id);});
-  }
-  function dropSecret(i:Integration){
-    if(!hasSessionToken()){reauth();return;}
-    void run(async()=>{swap(await deleteIntegrationSecret(i.id));});
+    const label=i.name||i.kind;
+    if(!confirm(en?`Remove "${label}"? This removes only this configuration and its stored credential from Crewbit. Nothing external is deleted. Crewbit does not yet track which Crew Members, projects or workflows use an integration, so check that nothing depends on it.`:`Hapus "${label}"? Ini hanya menghapus konfigurasi ini dan kredensial tersimpannya dari Crewbit. Tidak ada yang eksternal dihapus. Crewbit belum melacak Crew Member, proyek, atau workflow yang memakai integrasi, jadi pastikan tidak ada yang bergantung padanya.`))return;
+    void run(async()=>{await deleteIntegration(i.id);states=states.filter(x=>x.id!==i.id);testResults={...testResults};if(inspectInst?.id===i.id&&inspectDlg?.open)inspectDlg.close();});
   }
   function change(n:Notice,action:NoticeChange['action']){
     if(!hasSessionToken()){reauth();return;}
@@ -348,87 +375,8 @@
           <div class="sys-group-head"><h2 id={'ig-group-'+group.id}>{group.name}</h2><span class="count">{group.cards.length}</span></div>
           <div class="sys-grid">
             {#each group.cards as item (item.id)}
-              <article class="panel sys-card">
-                <div class="od-cluster between">
-                  <span class={'tile-icon sys-card-glyph '+(item.healthy?'mint':item.attention?'warning':'neutral')}>{#if item.logo}<span class={'brand-logo '+item.logo.kind+' brand-'+item.logo.file} aria-hidden="true"></span>{:else}<Icon name={item.glyph} size={22}/>{/if}</span>
-                  <span class={'pill '+(item.healthy?'success':item.attention?'warning':'neutral')}>
-                    <Icon name={item.healthy?'circle-check':item.attention?'triangle-alert':'circle-dashed'} size={14}/>{item.status}
-                  </span>
-                </div>
-                <h3>{item.name}</h3><p>{item.description}</p>
-                {#if selected===item.id}
-                  <p>{#if item.adapter}{item.adapter.transport.toUpperCase()} · {item.adapter.capabilities.join(' · ')||'—'}
-                    {:else if item.group==='models'}{en?'Protocol':'Protokol'}: {providerProtocol[item.id]?.[en?0:1]}. {en?'A Brain is matched by API protocol, not vendor. Discovery lists models; "Verify inference" proves one works.':'Brain dicocokkan berdasarkan protokol API, bukan vendor. Penemuan hanya menampilkan model; "Verifikasi inferensi" membuktikan satu model berjalan.'}
-                    {:else if item.instances.length===0}{en?'No connection is stored for this integration.':'Tidak ada koneksi tersimpan untuk integrasi ini.'}{/if}</p>
-                  <p class="muted" data-integration-implementation>{implementationLine(item.instances[0],en)}</p>
-                  {#each item.instances as inst (inst.id)}
-                    <div class="od-stack g8" data-integration-instance={inst.id} data-integration-state={inst.status}>
-                      <p><b>{inst.name}</b> · {instanceLine(inst,en)}</p>
-                      {#if inst.error_code}<p role="status" data-integration-error={inst.error_code}>{probeError(inst.error_code,en)} {backoffText(inst.retry_after_ms,en)}</p>{/if}
-                      {#if inst.status==='detected'}<p>{en?'Installed only. Authentication, capability and execution readiness are not verified.':'Hanya terpasang. Autentikasi, kapabilitas, dan kesiapan eksekusi belum diverifikasi.'}</p>{/if}
-                      {#if securityState(inst,en)}<p class="muted" data-integration-security={securityState(inst,en).key}>{securityState(inst,en).text}</p>{/if}
-                      {#if deliveryLine(inst,en)}<p class="muted" data-integration-delivery>{deliveryLine(inst,en)}</p>{/if}
-                      {#if inferenceLine(inst,en)}<p class="muted" data-integration-inference>{inferenceLine(inst,en)}</p>{/if}
-                      {#if outText[inst.id]}<p class="muted" role="status" data-integration-result>{outText[inst.id]}</p>{/if}
-                      {#if attributionLine(inst,en)}<p class="muted" data-integration-attribution>{attributionLine(inst,en)}</p>{/if}
-                      {#if tierSummary(inst.details)}<p class="muted" data-integration-tiers>{tierSummary(inst.details)}</p>{/if}
-                      {#if inst.capabilities.length}<p class="muted" data-integration-capabilities>{inst.capabilities.slice(0,20).join(' · ')}</p>{/if}
-                      {#if inst.kind==='obsidian'&&inst.enabled&&inst.status==='connected'}
-                        <div class="od-cluster g8"><input class="input" data-field="igVaultQuery" aria-label={en?'Search synced notes':'Cari catatan tersinkron'} placeholder={en?'Search synced notes':'Cari catatan tersinkron'} bind:value={vq[inst.id]} on:keydown={e=>{if(e.key==='Enter')searchVault(inst);}}/><button class="btn secondary compact" data-action="igVaultSearch" data-value={inst.id} disabled={busy} on:click={()=>searchVault(inst)}><span>{en?'Search':'Cari'}</span></button></div>
-                      {/if}
-                      {#if inst.kind==='mcp'&&inst.enabled&&inst.status==='connected'&&Array.isArray(inst.config?.allowed_tools)&&(inst.config.allowed_tools as string[]).length}
-                        <div class="od-cluster g8"><input class="input" data-field="igToolArgs" aria-label={en?'Tool arguments (JSON object)':'Argumen tool (objek JSON)'} placeholder={'{"key":"value"}'} bind:value={args[inst.id]}/>
-                          {#each inst.config.allowed_tools as string[] as tool (tool)}<button class="btn secondary compact" data-action="igTool" data-value={inst.id+':'+tool} disabled={busy} on:click={()=>callTool(inst,tool)}><span>{tool}</span></button>{/each}</div>
-                      {/if}
-                      <div class="od-cluster g8">
-                        {#if !inst.enabled}
-                          <button class="btn primary compact" data-action="igConnect" data-value={inst.id} disabled={busy} on:click={()=>act(inst.id,'connect')}><span>{en?'Connect':'Hubungkan'}</span></button>
-                        {:else}
-                          <button class="btn secondary compact" data-action="igTest" data-value={inst.id} disabled={busy} on:click={()=>act(inst.id,'test')}><span>{en?'Test':'Uji'}</span></button>
-                          {#if inst.status==='unavailable'}<button class="btn secondary compact" data-action="igReconnect" data-value={inst.id} disabled={busy} on:click={()=>act(inst.id,'reconnect')}><span>{en?'Reconnect':'Hubungkan ulang'}</span></button>{/if}
-                          <button class="btn secondary compact" data-action="igDisable" data-value={inst.id} disabled={busy} on:click={()=>act(inst.id,'disable')}><span>{en?'Disable':'Nonaktifkan'}</span></button>
-                        {/if}
-                        {#if item.def?.execution_check&&inst.enabled&&(inst.status==='connected'||inst.status==='detected')}<button class="btn secondary compact" data-action="igVerify" data-value={inst.id} disabled={busy} on:click={()=>verifyExecution(inst)}><span>{en?'Verify execution':'Verifikasi eksekusi'}</span></button>{/if}
-                        {#if item.def?.inference_check&&inst.enabled&&inst.status==='connected'&&modelsOf(inst).length}
-                          <select class="input" data-field="igModel" aria-label={en?'Model for Verify inference':'Model untuk Verifikasi inferensi'} bind:value={inferModel[inst.id]}>
-                            <option value="">{en?'Default model':'Model default'}</option>
-                            {#each modelsOf(inst) as m (m)}<option value={m}>{m}</option>{/each}
-                          </select>
-                        {/if}
-                        {#if item.def?.inference_check&&inst.enabled&&inst.status==='connected'}<button class="btn secondary compact" data-action="igInfer" data-value={inst.id} disabled={busy} on:click={()=>verifyInference(inst)}><span>{en?'Verify inference':'Verifikasi inferensi'}</span></button>{/if}
-                        {#if inst.kind==='obsidian'&&inst.enabled&&inst.status==='connected'}<button class="btn secondary compact" data-action="igVaultSync" data-value={inst.id} disabled={busy} on:click={()=>syncVault(inst)}><span>{en?'Sync vault':'Sinkronkan vault'}</span></button>{/if}
-                        {#if inst.kind==='github'&&inst.enabled&&inst.status==='connected'}
-                          {#each ['repositories','issues','pulls','branches','workflows','runs','projects'] as r (r)}<button class="btn secondary compact" data-action="igGithub" data-value={inst.id+':'+r} disabled={busy} on:click={()=>browseGithub(inst,r)}><span>{r}</span></button>{/each}
-                          <div class="od-stack g8" role="group" aria-label={en?'Create on GitHub':'Buat di GitHub'} data-gh-write>
-                            <div class="od-cluster g8">
-                              <select class="input" data-field="igGhAction" aria-label={en?'GitHub action':'Aksi GitHub'} bind:value={ghAction[inst.id]}>
-                                <option value="issues">{en?'Create issue':'Buat issue'}</option><option value="branches">{en?'Create branch':'Buat branch'}</option><option value="files">{en?'Commit new file':'Commit file baru'}</option><option value="pulls">{en?'Create draft pull request':'Buat draft pull request'}</option>
-                              </select>
-                              <button class="btn secondary compact" data-action="igGhWrite" data-value={inst.id} disabled={busy} on:click={()=>writeGithub(inst)}><span>{en?'Create':'Buat'}</span></button>
-                            </div>
-                            {#each ghForms[ghAction[inst.id]??'issues']??[] as [k,label,req] (k)}
-                              <input class="input" data-field={'igGh-'+k} aria-label={label} placeholder={label+(req?' *':'')} maxlength={k==='content'?20000:256} value={ghVals[inst.id]?.[k]??''} on:input={e=>setGh(inst.id,k,e.currentTarget.value)}/>
-                            {/each}
-                          </div>
-                        {/if}
-                        {#if item.def?.delivery_check&&inst.enabled&&inst.status==='connected'}<button class="btn secondary compact" data-action="igSendTest" data-value={inst.id} disabled={busy} on:click={()=>sendTest(inst)}><span>{en?'Send test notification':'Kirim notifikasi uji'}</span></button>{/if}
-                        <button class="btn secondary compact" data-action="igEdit" data-value={inst.id} disabled={busy} on:click={()=>dlg.open(inst.kind,inst)}><span>{en?'Edit':'Sunting'}</span></button>
-                        {#if inst.has_secret}<button class="btn secondary compact" data-action="igDropSecret" data-value={inst.id} disabled={busy} on:click={()=>dropSecret(inst)}><span>{en?'Remove credential':'Hapus kredensial'}</span></button>{/if}
-                        <button class="btn quiet compact" data-action="igDelete" data-value={inst.id} disabled={busy} on:click={()=>removeInstance(inst)}><span>{en?'Delete':'Hapus'}</span></button>
-                      </div>
-                    </div>
-                  {/each}
-                  {#if item.setup}
-                    <div class="od-cluster g8"><button class="btn primary compact" data-action="igSetup" data-value={item.id} disabled={busy} on:click={()=>dlg.open(item.id)}><Icon name="plus"/><span>{en?'Set up':'Siapkan'}</span></button></div>
-                  {:else if item.unsupported}
-                    <p data-integration-unsupported={item.unsupported}>{unsupportedReason(item.unsupported,en)}</p>
-                  {/if}
-                {/if}
-                <footer><small>{item.instances.find(x=>x.observed_version)?.observed_version??item.connection?.version??(item.healthy?(en?'Version unknown':'Versi tidak diketahui'):(en?'Not yet verified':'Belum diverifikasi'))}</small>
-                  <button class="btn secondary compact" data-action="igInspect" data-value={item.id} aria-expanded={selected===item.id}
-                    on:click={()=>selected=selected===item.id?'':item.id}><Icon name="arrow-right"/><span>{en?'Inspect':'Periksa'}</span></button>
-                </footer>
-              </article>
+              <IntegrationCard {item} {en} {busy} {testing} {toggling} results={testResults}
+                onSetup={id=>dlg.open(id)} onInspect={openInspect} onTest={testInstance} onToggle={toggleInstance} onRemove={removeInstance}/>
             {/each}
           </div>
         </section>
@@ -607,5 +555,88 @@
   {/if}
 </div>
 {#if integrations}
+<dialog class="wide full-mobile ig-inspect" bind:this={inspectDlg} aria-labelledby="ig-inspect-title" on:close={()=>{selected='';}}>
+  {#if inspectItem}
+    <div class="dialog-head od-row g12">
+      <span class="tile-icon sys-card-glyph neutral">{#if inspectItem.logo}<span class={'brand-logo '+inspectItem.logo.kind+' brand-'+inspectItem.logo.file} aria-hidden="true"></span>{:else}<Icon name={inspectItem.glyph} size={22}/>{/if}</span>
+      <h2 id="ig-inspect-title">{inspectItem.name}</h2>
+      <DialogClose {en}/>
+    </div>
+    <div class="dialog-body"><div class="od-stack g12" data-integration-inspect={inspectItem.id}>
+      <p class="muted">{inspectItem.description}</p>
+      {#if inspectItem.group==='models'}<p class="muted">{en?'Protocol':'Protokol'}: {providerProtocol[inspectItem.id]?.[en?0:1]}. {en?'Test checks the connection and lists models; "Verify inference" sends one real request and may be billed.':'Uji memeriksa koneksi dan menampilkan model; "Verifikasi inferensi" mengirim satu permintaan nyata dan dapat ditagihkan.'}</p>{/if}
+      {#if inspectItem.adapter}<p class="muted">{inspectItem.adapter.transport.toUpperCase()} · {inspectItem.adapter.capabilities.join(' · ')||'—'}</p>{/if}
+      {#if inspectItem.instances.length>1}
+        <div class="od-field field"><label for="ig-inspect-instance">{en?'Instance':'Instans'}</label>
+          <select id="ig-inspect-instance" data-field="igInspectInstance" bind:value={inspectId}>{#each inspectItem.instances as x (x.id)}<option value={x.id}>{x.name||inspectItem.name}</option>{/each}</select></div>
+      {/if}
+      {#if inspectInst}
+        {@const inst=inspectInst}
+        {@const item=inspectItem}
+        {@const st=compactState(inst,en)}
+        <div data-integration-instance={inst.id} data-integration-state={inst.status} class="od-stack g12">
+          <dl>
+            <dt>{en?'Name':'Nama'}</dt><dd>{inst.name||item.name}</dd>
+            {#if endpointOf(inst)}<dt>{en?'Endpoint':'Endpoint'}</dt><dd>{endpointOf(inst)}</dd>{/if}
+            <dt>{en?'Authentication':'Autentikasi'}</dt><dd>{authMethod(inst,en)}</dd>
+            <dt>{en?'Credential':'Kredensial'}</dt><dd>{inst.has_secret?(en?'Configured (write-only; never shown)':'Terkonfigurasi (hanya tulis; tidak pernah ditampilkan)'):(en?'None stored':'Tidak ada tersimpan')}</dd>
+            <dt>{en?'Enabled':'Aktif'}</dt><dd>{inst.enabled?(en?'Yes':'Ya'):(en?'No':'Tidak')}</dd>
+            <dt>{en?'Connection':'Koneksi'}</dt><dd data-integration-status={st.key}>{st.label}</dd>
+            {#each tierRows(inst,en) as [k,v] (k)}<dt>{k}</dt><dd>{v}</dd>{/each}
+            {#if inst.observed_version}<dt>{en?'Version':'Versi'}</dt><dd>{inst.observed_version}</dd>{/if}
+            {#if inst.last_probe_at}<dt>{en?'Last verified':'Terakhir diverifikasi'}</dt><dd>{new Date(inst.last_probe_at).toLocaleString(locale)}</dd>{/if}
+            {#if modelsOf(inst).length}<dt>{en?'Models':'Model'}</dt><dd data-integration-models>{modelsOf(inst).slice(0,20).join(' · ')}</dd>{/if}
+            {#if inst.capabilities.length}<dt>{en?'Capabilities':'Kapabilitas'}</dt><dd data-integration-capabilities>{inst.capabilities.slice(0,20).join(' · ')}</dd>{/if}
+          </dl>
+          {#if inst.error_code}<p role="status" class="notice danger" data-integration-error={inst.error_code}>{probeError(inst.error_code,en)} {backoffText(inst.retry_after_ms,en)}</p>{/if}
+          {#if inst.status==='detected'}<p class="muted">{en?'Installed only. Authentication, capability and execution readiness are not verified.':'Hanya terpasang. Autentikasi, kapabilitas, dan kesiapan eksekusi belum diverifikasi.'}</p>{/if}
+          {#if securityState(inst,en).text}<p class="muted" data-integration-security={securityState(inst,en).key}>{securityState(inst,en).text}</p>{/if}
+          {#if deliveryLine(inst,en)}<p class="muted" data-integration-delivery>{deliveryLine(inst,en)}</p>{/if}
+          {#if inferenceLine(inst,en)}<p class="muted" data-integration-inference>{inferenceLine(inst,en)}</p>{/if}
+          {#if attributionLine(inst,en)}<p class="muted" data-integration-attribution>{attributionLine(inst,en)}</p>{/if}
+          {#if outText[inst.id]}<p class="muted" role="status" data-integration-result>{outText[inst.id]}</p>{/if}
+          {#if inst.kind==='obsidian'&&inst.enabled&&inst.status==='connected'}
+                        <div class="od-cluster g8"><input class="input" data-field="igVaultQuery" aria-label={en?'Search synced notes':'Cari catatan tersinkron'} placeholder={en?'Search synced notes':'Cari catatan tersinkron'} bind:value={vq[inst.id]} on:keydown={e=>{if(e.key==='Enter')searchVault(inst);}}/><button class="btn secondary compact" data-action="igVaultSearch" data-value={inst.id} disabled={busy} on:click={()=>searchVault(inst)}><span>{en?'Search':'Cari'}</span></button></div>
+                      {/if}
+          {#if inst.kind==='mcp'&&inst.enabled&&inst.status==='connected'&&Array.isArray(inst.config?.allowed_tools)&&(inst.config.allowed_tools as string[]).length}
+                        <div class="od-cluster g8"><input class="input" data-field="igToolArgs" aria-label={en?'Tool arguments (JSON object)':'Argumen tool (objek JSON)'} placeholder={'{"key":"value"}'} bind:value={args[inst.id]}/>
+                          {#each inst.config.allowed_tools as string[] as tool (tool)}<button class="btn secondary compact" data-action="igTool" data-value={inst.id+':'+tool} disabled={busy} on:click={()=>callTool(inst,tool)}><span>{tool}</span></button>{/each}</div>
+                      {/if}
+
+          <div class="od-cluster g8">
+            {#if item.def?.execution_check&&inst.enabled&&(inst.status==='connected'||inst.status==='detected')}<button class="btn secondary compact" data-action="igVerify" data-value={inst.id} disabled={busy} on:click={()=>verifyExecution(inst)}><span>{en?'Verify execution':'Verifikasi eksekusi'}</span></button>{/if}
+            {#if item.def?.inference_check&&inst.enabled&&inst.status==='connected'&&modelsOf(inst).length}
+                          <select class="input" data-field="igModel" aria-label={en?'Model for Verify inference':'Model untuk Verifikasi inferensi'} bind:value={inferModel[inst.id]}>
+                            <option value="">{en?'Default model':'Model default'}</option>
+                            {#each modelsOf(inst) as m (m)}<option value={m}>{m}</option>{/each}
+                          </select>
+                        {/if}
+            {#if item.def?.inference_check&&inst.enabled&&inst.status==='connected'}<button class="btn secondary compact" data-action="igInfer" data-value={inst.id} disabled={busy} on:click={()=>verifyInference(inst)}><span>{en?'Verify inference':'Verifikasi inferensi'}</span></button>{/if}
+            {#if inst.kind==='obsidian'&&inst.enabled&&inst.status==='connected'}<button class="btn secondary compact" data-action="igVaultSync" data-value={inst.id} disabled={busy} on:click={()=>syncVault(inst)}><span>{en?'Sync vault':'Sinkronkan vault'}</span></button>{/if}
+            {#if inst.kind==='github'&&inst.enabled&&inst.status==='connected'}
+                          {#each ['repositories','issues','pulls','branches','workflows','runs','projects'] as r (r)}<button class="btn secondary compact" data-action="igGithub" data-value={inst.id+':'+r} disabled={busy} on:click={()=>browseGithub(inst,r)}><span>{r}</span></button>{/each}
+                          <div class="od-stack g8" role="group" aria-label={en?'Create on GitHub':'Buat di GitHub'} data-gh-write>
+                            <div class="od-cluster g8">
+                              <select class="input" data-field="igGhAction" aria-label={en?'GitHub action':'Aksi GitHub'} bind:value={ghAction[inst.id]}>
+                                <option value="issues">{en?'Create issue':'Buat issue'}</option><option value="branches">{en?'Create branch':'Buat branch'}</option><option value="files">{en?'Commit new file':'Commit file baru'}</option><option value="pulls">{en?'Create draft pull request':'Buat draft pull request'}</option>
+                              </select>
+                              <button class="btn secondary compact" data-action="igGhWrite" data-value={inst.id} disabled={busy} on:click={()=>writeGithub(inst)}><span>{en?'Create':'Buat'}</span></button>
+                            </div>
+                            {#each ghForms[ghAction[inst.id]??'issues']??[] as [k,label,req] (k)}
+                              <input class="input" data-field={'igGh-'+k} aria-label={label} placeholder={label+(req?' *':'')} maxlength={k==='content'?20000:256} value={ghVals[inst.id]?.[k]??''} on:input={e=>setGh(inst.id,k,e.currentTarget.value)}/>
+                            {/each}
+                          </div>
+                        {/if}
+            {#if item.def?.delivery_check&&inst.enabled&&inst.status==='connected'}<button class="btn secondary compact" data-action="igSendTest" data-value={inst.id} disabled={busy} on:click={()=>sendTest(inst)}><span>{en?'Send test notification':'Kirim notifikasi uji'}</span></button>{/if}
+            <button class="btn secondary compact" data-action="igEdit" data-value={inst.id} disabled={busy} on:click={()=>dlg.open(inst.kind,inst)}><span>{en?'Edit configuration':'Sunting konfigurasi'}</span></button>
+          </div>
+        </div>
+      {:else}
+        <p class="muted" data-integration-implementation>{implementationLine(undefined,en)}</p>
+      {/if}
+    </div></div>
+    <div class="dialog-foot"><button type="button" class="btn secondary" on:click={()=>inspectDlg.close()}>{en?'Close':'Tutup'}</button></div>
+  {/if}
+</dialog>
   <IntegrationDialogs bind:this={dlg} {en} cards={items} saved={swap} {reload} signedIn={hasSessionToken} {reauth}/>
 {/if}
