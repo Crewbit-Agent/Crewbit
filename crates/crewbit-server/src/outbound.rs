@@ -22,7 +22,12 @@ use tokio_rustls::rustls::{self, ClientConfig, RootCertStore};
 pub const MAX_RESPONSE: usize = 256 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(5);
 
-/// Per-request bounds. Probes use [`Limits::PROBE`]; owner-confirmed inference needs longer replies.
+/// Per-request bounds.
+///
+/// DNS, TCP connect and the TLS handshake are each bounded by a fixed 5 s and report their own
+/// error; `timeout` is the budget for the *response* (request sent until the reply is complete), so a healthy but
+/// slow upstream is not confused with an unreachable one. Probes use [`Limits::PROBE`]; model discovery uses
+/// [`Limits::DISCOVERY`]; owner-confirmed inference needs longer replies.
 #[derive(Clone, Copy, Debug)]
 pub struct Limits {
     pub timeout: Duration,
@@ -31,6 +36,12 @@ pub struct Limits {
 impl Limits {
     pub const PROBE: Self = Self {
         timeout: TIMEOUT,
+        max_body: MAX_RESPONSE,
+    };
+    /// Model discovery: gateways and routers aggregate several upstream catalogues and may need many seconds
+    /// before the first byte (measured 4.3 s for an authenticated `/models`). Still a read-only GET.
+    pub const DISCOVERY: Self = Self {
+        timeout: Duration::from_secs(30),
         max_body: MAX_RESPONSE,
     };
     /// Model inference: up to 90 s and 1 MiB of response (streams are buffered within this bound).
@@ -51,7 +62,14 @@ pub enum OutError {
     LocalNotAllowed,
     CleartextPublic,
     Unreachable,
+    /// DNS lookup or TCP connect exceeded its bound.
     Timeout,
+    /// The TLS handshake exceeded its bound.
+    TlsTimeout,
+    /// Connected, but no complete response head arrived within the response budget.
+    HeaderTimeout,
+    /// The response head arrived, but the body did not complete within the response budget.
+    BodyTimeout,
     TooLarge,
     BadResponse,
     Redirect,
@@ -69,7 +87,10 @@ impl OutError {
             Self::LocalNotAllowed => "LOCAL_ENDPOINT_NOT_ALLOWED",
             Self::CleartextPublic => "CLEARTEXT_PUBLIC_ENDPOINT",
             Self::Unreachable => "ENDPOINT_UNREACHABLE",
-            Self::Timeout => "ENDPOINT_TIMEOUT",
+            Self::Timeout => "ENDPOINT_CONNECT_TIMEOUT",
+            Self::TlsTimeout => "ENDPOINT_TLS_TIMEOUT",
+            Self::HeaderTimeout => "ENDPOINT_RESPONSE_TIMEOUT",
+            Self::BodyTimeout => "ENDPOINT_BODY_TIMEOUT",
             Self::TooLarge => "RESPONSE_TOO_LARGE",
             Self::BadResponse => "BAD_RESPONSE",
             Self::Redirect => "REDIRECT_NOT_FOLLOWED",
@@ -281,17 +302,21 @@ impl Client {
         stream: TcpStream,
     ) -> Result<tokio_rustls::client::TlsStream<TcpStream>, OutError> {
         let name = ServerName::try_from(host.to_owned()).map_err(|_| OutError::InvalidUrl)?;
-        self.connector()?.connect(name, stream).await.map_err(|e| {
-            let cert = e
-                .get_ref()
-                .and_then(|i| i.downcast_ref::<rustls::Error>())
-                .is_some_and(|r| matches!(r, rustls::Error::InvalidCertificate(_)));
-            if cert {
-                OutError::TlsCertificate
-            } else {
-                OutError::TlsHandshake
-            }
-        })
+        let handshake = self.connector()?.connect(name, stream);
+        tokio::time::timeout(TIMEOUT, handshake)
+            .await
+            .map_err(|_| OutError::TlsTimeout)?
+            .map_err(|e| {
+                let cert = e
+                    .get_ref()
+                    .and_then(|i| i.downcast_ref::<rustls::Error>())
+                    .is_some_and(|r| matches!(r, rustls::Error::InvalidCertificate(_)));
+                if cert {
+                    OutError::TlsCertificate
+                } else {
+                    OutError::TlsHandshake
+                }
+            })
     }
 
     /// One bounded request.
@@ -325,19 +350,14 @@ impl Client {
         if url.https {
             self.connector()?; // an unusable CA bundle fails closed before anything is sent
         }
-        let work = async {
-            let tcp = self.connect(&url.host, url.port, url.https, policy).await?;
-            if url.https {
-                let mut tls = self.upgrade(&url.host, tcp).await?;
-                talk(&mut tls, &url, method, headers, body, limits.max_body).await
-            } else {
-                let mut tcp = tcp;
-                talk(&mut tcp, &url, method, headers, body, limits.max_body).await
-            }
-        };
-        tokio::time::timeout(limits.timeout, work)
-            .await
-            .map_err(|_| OutError::Timeout)?
+        let tcp = self.connect(&url.host, url.port, url.https, policy).await?;
+        if url.https {
+            let mut tls = self.upgrade(&url.host, tcp).await?;
+            talk(&mut tls, &url, method, headers, body, limits).await
+        } else {
+            let mut tcp = tcp;
+            talk(&mut tcp, &url, method, headers, body, limits).await
+        }
     }
 }
 
@@ -347,8 +367,9 @@ async fn talk<S: AsyncRead + AsyncWrite + Unpin>(
     method: &str,
     headers: &[(&str, &str)],
     body: Option<&[u8]>,
-    max_body: usize,
+    limits: Limits,
 ) -> Result<Response, OutError> {
+    let max_body = limits.max_body;
     let host = if url.host.contains(':') {
         format!("[{}]", url.host)
     } else {
@@ -384,18 +405,76 @@ async fn talk<S: AsyncRead + AsyncWrite + Unpin>(
             .await
             .map_err(|_| OutError::Unreachable)?;
     }
+    // Read until the reply is complete (Content-Length reached or the final chunk seen) instead of waiting for the
+    // peer to close: some proxies keep the connection open despite `Connection: close`. The response budget starts
+    // once the request is sent; a stall before the head and a stall inside the body are reported separately.
+    let deadline = tokio::time::Instant::now() + limits.timeout;
     let mut raw = Vec::new();
-    let mut limited = stream.take(max_body as u64 + 1);
-    // Many servers close a TLS connection without close_notify; data already received is still a response.
-    match limited.read_to_end(&mut raw).await {
-        Ok(_) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof && !raw.is_empty() => {}
-        Err(_) => return Err(OutError::Unreachable),
+    let mut chunk = [0u8; 8192];
+    loop {
+        let read = tokio::time::timeout_at(deadline, stream.read(&mut chunk))
+            .await
+            .map_err(|_| {
+                if head_end(&raw).is_some() {
+                    OutError::BodyTimeout
+                } else {
+                    OutError::HeaderTimeout
+                }
+            })?;
+        match read {
+            Ok(0) => break,
+            Ok(n) => raw.extend_from_slice(&chunk[..n]),
+            // Many servers close a TLS connection without close_notify; data already received is still a response.
+            Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof && !raw.is_empty() => break,
+            Err(_) => return Err(OutError::Unreachable),
+        }
+        if raw.len() > max_body + 16 * 1024 {
+            return Err(OutError::TooLarge);
+        }
+        if response_complete(&raw) {
+            break;
+        }
     }
-    if raw.len() > max_body {
+    if raw.len() > max_body + head_end(&raw).map_or(0, |h| h + 4) {
         return Err(OutError::TooLarge);
     }
     parse_response(&raw)
+}
+
+fn head_end(raw: &[u8]) -> Option<usize> {
+    raw.windows(4).position(|w| w == b"\r\n\r\n")
+}
+/// Is the reply finished without waiting for the connection to close? True for a satisfied `Content-Length`, a
+/// terminated chunked body, or a status that has no body.
+fn response_complete(raw: &[u8]) -> bool {
+    let Some(split) = head_end(raw) else {
+        return false;
+    };
+    let Ok(head) = std::str::from_utf8(&raw[..split]) else {
+        return false;
+    };
+    let mut lines = head.lines();
+    let status: u16 = lines
+        .next()
+        .and_then(|l| l.split_whitespace().nth(1))
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0);
+    if status == 204 || status == 304 || (100..200).contains(&status) {
+        return true;
+    }
+    let body = &raw[split + 4..];
+    for l in lines {
+        if let Some((k, v)) = l.split_once(':') {
+            let (k, v) = (k.trim().to_ascii_lowercase(), v.trim());
+            if k == "content-length" {
+                return v.parse::<usize>().is_ok_and(|n| body.len() >= n);
+            }
+            if k == "transfer-encoding" && v.to_ascii_lowercase().contains("chunked") {
+                return body.ends_with(b"0\r\n\r\n");
+            }
+        }
+    }
+    false
 }
 
 fn parse_response(raw: &[u8]) -> Result<Response, OutError> {
@@ -642,6 +721,84 @@ pub mod tests {
                 .unwrap_err(),
             OutError::InvalidUrl
         );
+    }
+
+    /// Serves `parts` in order: wait `delay`, write the bytes, and keep the socket open `hold` after the last part.
+    async fn serve_timed(parts: Vec<(Duration, &'static [u8])>, hold: Duration) -> u16 {
+        let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = l.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let (mut s, _) = l.accept().await.unwrap();
+            let mut buf = [0u8; 2048];
+            let _ = s.read(&mut buf).await;
+            for (delay, bytes) in parts {
+                tokio::time::sleep(delay).await;
+                let _ = s.write_all(bytes).await;
+            }
+            tokio::time::sleep(hold).await;
+        });
+        port
+    }
+    const SECS: fn(u64) -> Duration = Duration::from_secs;
+    const MS: fn(u64) -> Duration = Duration::from_millis;
+
+    #[tokio::test]
+    async fn slow_but_healthy_replies_succeed_and_stalls_are_reported_by_phase() {
+        let c = plain();
+        let get = |p: u16, limits: Limits| {
+            let url = format!("http://127.0.0.1:{p}/");
+            let c = &c;
+            async move {
+                c.request_limited("GET", &url, &[], None, LOCAL, limits)
+                    .await
+            }
+        };
+        let tight = Limits {
+            timeout: SECS(1),
+            max_body: MAX_RESPONSE,
+        };
+        let roomy = Limits {
+            timeout: SECS(5),
+            max_body: MAX_RESPONSE,
+        };
+        // 1.5 s before the first byte: a 1 s response budget fails as a *header* timeout, a roomy one succeeds
+        let slow: Vec<(Duration, &'static [u8])> =
+            vec![(MS(1500), b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")];
+        let p = serve_timed(slow.clone(), SECS(0)).await;
+        assert_eq!(get(p, tight).await.unwrap_err(), OutError::HeaderTimeout);
+        let p = serve_timed(slow, SECS(0)).await;
+        assert_eq!(get(p, roomy).await.unwrap().body, b"ok");
+        // head received, body stalls: a *body* timeout
+        let p = serve_timed(
+            vec![(MS(0), b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nab")],
+            SECS(3),
+        )
+        .await;
+        assert_eq!(get(p, tight).await.unwrap_err(), OutError::BodyTimeout);
+        // complete replies return at once even though the server keeps the connection open
+        let started = tokio::time::Instant::now();
+        let p = serve_timed(
+            vec![(MS(0), b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")],
+            SECS(4),
+        )
+        .await;
+        assert_eq!(get(p, roomy).await.unwrap().body, b"ok");
+        let p = serve_timed(
+            vec![(
+                MS(0),
+                b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\n\r\n",
+            )],
+            SECS(4),
+        )
+        .await;
+        assert_eq!(get(p, roomy).await.unwrap().body, b"abc");
+        assert!(
+            started.elapsed() < SECS(2),
+            "must not wait for the peer to close"
+        );
+        // a reply without framing still ends when the peer closes
+        let p = serve_timed(vec![(MS(0), b"HTTP/1.1 200 OK\r\n\r\nraw")], SECS(0)).await;
+        assert_eq!(get(p, roomy).await.unwrap().body, b"raw");
     }
 
     /// A throw-away private CA plus a server certificate issued by it, for the 127.0.0.1 IP SAN (or `name`).

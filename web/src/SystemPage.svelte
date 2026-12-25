@@ -160,10 +160,12 @@
     if(!hasSessionToken()){reauth();return;}
     void run(async()=>{await markAlertsRead({all:true});await loadAlerts();});
   }
+  let inferModel:Record<string,string>={};
+  const modelsOf=(i:Integration):string[]=>{const m=(i.details as Record<string,unknown>|undefined)?.models;return Array.isArray(m)?m.filter((x):x is string=>typeof x==='string'):[];};
   function verifyInference(i:Integration){
     if(!hasSessionToken()){reauth();return;}
     if(!confirm(en?'This sends one tiny inference request to the provider and may be billed to your account. Continue?':'Ini mengirim satu permintaan inferensi kecil ke provider dan dapat ditagihkan ke akun Anda. Lanjutkan?'))return;
-    void run(async()=>{swap(await verifyIntegrationInference(i.id).catch(async e=>{await reload();throw e;}));});
+    void run(async()=>{swap(await verifyIntegrationInference(i.id,inferModel[i.id]?{model:inferModel[i.id]}:{}).catch(async e=>{await reload();throw e;}));});
   }
   function callTool(i:Integration,tool:string){
     if(!hasSessionToken()){reauth();return;}
@@ -387,6 +389,12 @@
                           <button class="btn secondary compact" data-action="igDisable" data-value={inst.id} disabled={busy} on:click={()=>act(inst.id,'disable')}><span>{en?'Disable':'Nonaktifkan'}</span></button>
                         {/if}
                         {#if item.def?.execution_check&&inst.enabled&&(inst.status==='connected'||inst.status==='detected')}<button class="btn secondary compact" data-action="igVerify" data-value={inst.id} disabled={busy} on:click={()=>verifyExecution(inst)}><span>{en?'Verify execution':'Verifikasi eksekusi'}</span></button>{/if}
+                        {#if item.def?.inference_check&&inst.enabled&&inst.status==='connected'&&modelsOf(inst).length}
+                          <select class="input" data-field="igModel" aria-label={en?'Model for Verify inference':'Model untuk Verifikasi inferensi'} bind:value={inferModel[inst.id]}>
+                            <option value="">{en?'Default model':'Model default'}</option>
+                            {#each modelsOf(inst) as m (m)}<option value={m}>{m}</option>{/each}
+                          </select>
+                        {/if}
                         {#if item.def?.inference_check&&inst.enabled&&inst.status==='connected'}<button class="btn secondary compact" data-action="igInfer" data-value={inst.id} disabled={busy} on:click={()=>verifyInference(inst)}><span>{en?'Verify inference':'Verifikasi inferensi'}</span></button>{/if}
                         {#if inst.kind==='obsidian'&&inst.enabled&&inst.status==='connected'}<button class="btn secondary compact" data-action="igVaultSync" data-value={inst.id} disabled={busy} on:click={()=>syncVault(inst)}><span>{en?'Sync vault':'Sinkronkan vault'}</span></button>{/if}
                         {#if inst.kind==='github'&&inst.enabled&&inst.status==='connected'}

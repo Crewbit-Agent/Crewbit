@@ -175,7 +175,15 @@ pub async fn deliver_with_retry(i: &Input, subject: &str, text: &str) -> Result<
         last = deliver_text(i, subject, text).await;
         match last {
             Ok(()) => return Ok(()),
-            Err("ENDPOINT_TIMEOUT" | "ENDPOINT_UNREACHABLE" | "DELIVERY_FAILED") if n < 2 => {}
+            Err(
+                "ENDPOINT_CONNECT_TIMEOUT"
+                | "ENDPOINT_TLS_TIMEOUT"
+                | "ENDPOINT_RESPONSE_TIMEOUT"
+                | "ENDPOINT_BODY_TIMEOUT"
+                | "ENDPOINT_TIMEOUT"
+                | "ENDPOINT_UNREACHABLE"
+                | "DELIVERY_FAILED",
+            ) if n < 2 => {}
             Err(_) => return last,
         }
     }

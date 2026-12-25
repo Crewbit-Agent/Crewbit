@@ -83,7 +83,7 @@ pub fn accepts_secret(def: &Def, config: &Value) -> bool {
     def.secret && (def.class != Class::Github || requires_secret(def, config))
 }
 /// Kinds whose configuration can ask for the owner-authorised unauthenticated mode (private endpoints only).
-const fn may_be_unauthenticated(class: Class) -> bool {
+pub const fn may_be_unauthenticated(class: Class) -> bool {
     matches!(
         class,
         Class::Provider | Class::Mcp | Class::Hermes | Class::HttpAdapter
@@ -93,6 +93,11 @@ const fn may_be_unauthenticated(class: Class) -> bool {
 /// # Errors
 /// Returns the rejection code for a credential that cannot belong to this kind.
 pub fn check_secret(def: &Def, config: &Value, secret: &str) -> Result<(), &'static str> {
+    // An endpoint cannot be both "intentionally unauthenticated" and carry a credential: the status shown to the
+    // owner (and the request sent) must agree.
+    if may_be_unauthenticated(def.class) && config["allow_unauthenticated"] == true {
+        return Err("UNAUTHENTICATED_WITH_CREDENTIAL");
+    }
     match def.class {
         Class::Discord => {
             let rest = secret.strip_prefix("https://").or_else(|| {

@@ -84,3 +84,11 @@ test('unauthenticated access is only offered for private endpoints and never as 
   expect(ok('openai',{...base,allow_unauthenticated:true,allow_local:true}).allow_unauthenticated).toBeUndefined();
   expect(payload('openai',{...initialValues('openai'),...base,allow_unauthenticated:true,allow_local:false}).config.allow_unauthenticated).toBe(false);
 });
+
+test('an endpoint cannot be both unauthenticated and carry a credential (T20 Router regression)',()=>{
+  const v={...initialValues('openai'),name:'r',base_url:'https://router.example/v1',allow_local:true,allow_unauthenticated:true,secret:'sk-x'};
+  expect(validate('openai',v,true,false).allow_unauthenticated).toBeTruthy();
+  expect(validate('openai',{...v,secret:''},true,true).allow_unauthenticated).toBeTruthy();
+  expect(validate('openai',{...v,secret:''},true,false).allow_unauthenticated).toBeUndefined();
+  expect(validate('openai',{...v,allow_unauthenticated:false},true,false).allow_unauthenticated).toBeUndefined();
+});

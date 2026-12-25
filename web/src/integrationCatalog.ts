@@ -140,6 +140,11 @@ const errors:Readonly<Record<string,readonly [string,string]>>={
   LOCAL_ENDPOINT_NOT_ALLOWED:['Local and private addresses need "Allow local endpoint".','Alamat lokal dan privat membutuhkan "Izinkan endpoint lokal".'],
   CLEARTEXT_PUBLIC_ENDPOINT:['Public endpoints cannot use plain HTTP.','Endpoint publik tidak boleh memakai HTTP biasa.'],
   ENDPOINT_UNREACHABLE:['The endpoint could not be reached.','Endpoint tidak dapat dijangkau.'],
+  UNAUTHENTICATED_WITH_CREDENTIAL:['A credential is stored, so this endpoint cannot be marked unauthenticated. Untick that option, or remove the credential first.','Kredensial sudah tersimpan, jadi endpoint ini tidak dapat ditandai tanpa autentikasi. Hilangkan centang itu, atau hapus kredensial terlebih dahulu.'],
+  ENDPOINT_CONNECT_TIMEOUT:['Could not connect to the endpoint in time. Check the address, port and network.','Tidak dapat terhubung ke endpoint tepat waktu. Periksa alamat, port, dan jaringan.'],
+  ENDPOINT_TLS_TIMEOUT:['The secure (TLS) handshake did not finish in time.','Jabat tangan aman (TLS) tidak selesai tepat waktu.'],
+  ENDPOINT_RESPONSE_TIMEOUT:['The endpoint connected but did not start answering in time.','Endpoint terhubung tetapi tidak mulai menjawab tepat waktu.'],
+  ENDPOINT_BODY_TIMEOUT:['The endpoint started answering but did not finish in time.','Endpoint mulai menjawab tetapi tidak selesai tepat waktu.'],
   ENDPOINT_TIMEOUT:['The endpoint did not answer in time.','Endpoint tidak menjawab tepat waktu.'],
   RESPONSE_TOO_LARGE:['The response was larger than the allowed limit.','Respons melebihi batas yang diizinkan.'],
   BAD_RESPONSE:['The endpoint returned an unexpected response.','Endpoint mengembalikan respons yang tidak terduga.'],
@@ -187,7 +192,7 @@ export function instanceLine(i:Integration,en:boolean){
 export function securityState(i:Integration,en:boolean):{key:string;text:string}{
   const cfg=(i.config??{}) as Record<string,unknown>;
   const auth=(i.details as Record<string,unknown>|undefined)?.authentication;
-  if(cfg.allow_unauthenticated===true)return {key:'unauthenticated',text:en?'Unauthenticated (owner-approved, private endpoint only)':'Tanpa autentikasi (disetujui owner, hanya endpoint privat)'};
+  if(cfg.allow_unauthenticated===true&&!i.has_secret)return {key:'unauthenticated',text:en?'Unauthenticated (owner-approved, private endpoint only)':'Tanpa autentikasi (disetujui owner, hanya endpoint privat)'};
   if(auth==='verified')return {key:'authenticated',text:en?'Authentication verified':'Autentikasi terverifikasi'};
   if(auth==='rejected')return {key:'rejected',text:en?'Credential rejected':'Kredensial ditolak'};
   return {key:'',text:''};
