@@ -1,6 +1,6 @@
 # Crewbit — Live Verification Procedures (T20, #22)
 
-Status of this document: **procedures only**. No step below has been run against a real service by an agent. Live
+Status of this document: **procedures**. Gate A (production implementation, 17/17) is done in code; Gate B (real owner-configured acceptance, 17/17) needs the owner. Only non-billable observations on the development host were made by an agent (see "Host observations" below). Live
 verification needs the owner's explicit authorization per integration, and every credential is entered by the owner
 through the Crewbit **Integrations** screen (stored encrypted on the server). Credentials are never pasted into
 GitHub issues, pull requests, logs, chat or test files.
@@ -11,12 +11,12 @@ Use exactly these terms in reports and in the issue/PR; never promote a level wi
 
 | Term | Meaning | Evidence |
 |---|---|---|
-| **mock verified** | behaviour proven against a scripted fake of the documented interface | automated test in the repository (`crates/crewbit-server/tests/integrations.rs`, `src/integrations/notify.rs`, `web/tests/integration-runtime.ts`) |
+| **logic verified** | Crewbit's own behaviour (validation, auth/CSRF, encrypted store, parsers, real files/SQLite) proven without contacting any service; **never** evidence that an external integration works | automated tests (`crates/crewbit-server/tests/integrations.rs`, `src/integrations/*`, `web/tests/integration-runtime.ts`). The repository contains no mock servers, fake CLIs or dummy providers |
 | **locally verified** | proven against a real local component without external accounts (for example the TLS stack against a throw-away CA) | automated test |
 | **authentication verified** | the live service accepted the owner's credential (`details.authentication = verified`) | Crewbit status card after *Connect* |
 | **execution verified** | an owner-confirmed smoke task or test message succeeded (`execution_ready`, `last_delivery.ok`) | Crewbit status card after *Verify execution* / *Send test notification* |
 | **live verified** | authentication verified **and** execution verified on the real service by the owner | owner sign-off on the issue |
-| **live verification pending** | implemented and mock/locally verified, no real service contacted | default state of every integration in this release |
+| **live verification pending** | implemented, no owner service contacted yet | default state of every integration that needs an owner-supplied endpoint or credential |
 | **unsupported** | no documented interface exists, so nothing is claimed | stated in `ARCHITECTURE.md` capability matrix |
 
 Cost key: **none** = no tokens or money; **quota** = consumes subscription/API quota of the owner's account (one
@@ -78,3 +78,32 @@ short prompt, a few hundred tokens); **msg** = one visible message in the owner'
 * GitHub official identity (maintainer manifest) and co-author trailer acceptance (T09/T23) need two authorized
   disposable repositories and are outside T20.
 * Task dispatch, cancellation, checkpoints and reassignment are not implemented by T20 and are not claimed.
+
+## Gate A / Gate B
+
+* **Gate A — production implementation**: real protocol code, dedicated forms, owner-confirmed actions and honest failure states for all 17 integrations; zero mock servers, fake CLIs, simulated providers or placeholder results in the repository.
+* **Gate B — real acceptance**: the owner configures each integration through the Crewbit UI and authorizes the billable or externally visible action; evidence is the status card, never a pasted credential.
+
+## Actions added after the initial procedures (all owner-confirmed, none run by an agent)
+
+| Integration | Action (UI button → endpoint) | Cost | Expected result |
+|---|---|---|---|
+| LLM providers | *Verify inference* → `POST /integrations/{id}/verify-inference` (optional `model`, `stream`) | quota/billing: one request of ≤16 output tokens | status card shows `Inference ready · model · tokens · latency`; failures show `AUTH_FAILED`, `RATE_LIMITED`, `NO_MODEL_SELECTED`, `PROVIDER_ERROR`… |
+| HTTP Agent Adapter | *Verify execution* → `POST {url}/crewbit/v1/runs` then `GET …/runs/{id}` | quota (one short run) | `Execution ready` when the run completes with the expected marker |
+| MCP | tool buttons (allow-listed tools only) → `POST /integrations/{id}/tools/call` | depends on the tool | bounded text result; `TOOL_NOT_ALLOWED` / `TOOL_NOT_ADVERTISED` otherwise |
+| Obsidian | *Sync vault*, search box → `POST …/vault/sync`, `GET …/vault/notes?q=` | none (read-only) | counts of new/changed/unchanged/removed notes; FTS results. Writes (`POST …/vault/write`) need a `read_write` vault and an `expected_hash` |
+| GitHub | resource buttons → `GET …/github/{repositories,issues,pulls,branches,workflows,runs,projects}`; writes `POST …/github/{issues,branches,pulls}` | none (reads) / modifies the repository (writes, `confirm` required) | compact listings; writes only in the configured repository |
+| Telegram / Discord / Email / Webhooks | checkbox *Send Crewbit alerts through this channel* (`notify_alerts`) | 1 message per alert | alert delivered with ≤3 attempts; a failure becomes an in-app alert only |
+
+Authorizations still required from the owner before any of these is run: billable inference and agent runs, repository
+modification (GitHub writes), sending external notifications, writing to an existing vault.
+
+## Host observations (non-billable, development host, no mocks)
+
+`python3 scripts/live_probe.py <crewbit-server binary>` starts a throw-away Crewbit server with the host's real `PATH` and
+connects the installed runtimes. Recorded on the development host: Codex `0.162.1` connected / authentication verified
+(ChatGPT login); Claude Code `2.1.346` connected / authentication verified; OpenCode `v2.5.1` detected (authentication
+unverified: no documented status command); GitHub supervised session connected as the owner's own account and a
+read-only `repositories` listing returned HTTP 200 through the real API. Nothing was executed, billed, sent or modified.
+Hermes, MCP, adapter, providers, Telegram, Discord, SMTP and a webhook receiver have no endpoint on this host; they are
+*not configured*, not "failed".
