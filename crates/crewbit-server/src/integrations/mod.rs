@@ -11,6 +11,7 @@ mod infer;
 mod mcp;
 mod notify;
 mod probe;
+mod vault;
 
 use crate::app::RequestId;
 use crate::auth::routes::{csrf_header, problem_response, session_cookie};
@@ -244,6 +245,13 @@ pub fn routes(state: IntegrationRouteState) -> Router {
             post(verify_inference),
         )
         .route("/api/v1/integrations/{id}/tools/call", post(call_tool))
+        .route("/api/v1/integrations/{id}/vault/sync", post(vault_sync))
+        .route("/api/v1/integrations/{id}/vault/notes", get(vault_search))
+        .route(
+            "/api/v1/integrations/{id}/vault/notes/{note_id}",
+            get(vault_note),
+        )
+        .route("/api/v1/integrations/{id}/vault/write", post(vault_write))
         .route("/api/v1/integrations/{id}/send-test", post(send_test))
         .route(
             "/api/v1/integrations/{id}/rotate-secret",
@@ -1190,6 +1198,329 @@ async fn call_tool(
             &rid.0,
         ),
     }
+}
+
+/// Loads a connected Obsidian instance and its canonical vault root, or the response to return.
+async fn vault_ctx(
+    state: &IntegrationRouteState,
+    rid: &str,
+    id: &str,
+) -> Result<(Value, std::path::PathBuf), Response> {
+    let Ok(mut c) = state.auth.pool().acquire().await else {
+        return Err(fail(ErrorCode::InternalError, rid));
+    };
+    let row = IntegrationRepository
+        .get(&mut c, id)
+        .await
+        .map_err(|e| map_error(&e, rid))?;
+    if row.kind != "obsidian" {
+        return Err(rejected("kind", "VAULT_UNAVAILABLE", rid));
+    }
+    if row.enabled == 0 || row.status != "connected" {
+        // Disabled or unverified vault: external sync is paused; native knowledge keeps working.
+        return Err(rejected("kind", "VAULT_UNAVAILABLE", rid));
+    }
+    let config: Value = serde_json::from_str(&row.config_json).unwrap_or(Value::Null);
+    match vault::root(&config) {
+        Ok(root) => Ok((config, root)),
+        Err(code) => Err(rejected_with(ErrorCode::Conflict, "vault", code, rid)),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SyncInput {
+    confirm: bool,
+}
+/// Incremental, read-only sync: new/changed files become immutable versions, vanished files are marked
+/// `removed` (never deleted), unchanged files are skipped by content hash. The vault is not modified.
+async fn vault_sync(
+    State(state): State<IntegrationRouteState>,
+    Extension(rid): Extension<RequestId>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(input): Json<SyncInput>,
+) -> Response {
+    if let Err(r) = guard(&state, &headers, &rid.0, true).await {
+        return r;
+    }
+    if !input.confirm {
+        return rejected("confirm", "REQUIRED", &rid.0);
+    }
+    let (_, root) = match vault_ctx(&state, &rid.0, &id).await {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let Ok(scan) = tokio::task::spawn_blocking(move || vault::scan(&root)).await else {
+        return fail(ErrorCode::InternalError, &rid.0);
+    };
+    let Ok(mut c) = state.auth.pool().acquire().await else {
+        return fail(ErrorCode::InternalError, &rid.0);
+    };
+    match vault_apply(&mut c, &scan, now_ms()).await {
+        Ok(report) => (StatusCode::OK, Json(report)).into_response(),
+        Err(_) => fail(ErrorCode::InternalError, &rid.0),
+    }
+}
+
+async fn vault_apply(
+    c: &mut sqlx::sqlite::SqliteConnection,
+    scan: &vault::Scan,
+    now: i64,
+) -> Result<Value, sqlx::Error> {
+    use crewbit_store::repo::knowledge::{KnowledgeRepository, SourceKind};
+    let repo = KnowledgeRepository;
+    let existing: Vec<(String, String, Option<String>, String)> = sqlx::query_as(
+        "SELECT id, relative_path, last_synced_hash, status FROM knowledge_notes
+         WHERE source_kind = 'obsidian' AND scope = 'obsidian' AND relative_path IS NOT NULL",
+    )
+    .fetch_all(&mut *c)
+    .await?;
+    let known: std::collections::HashMap<&str, &(String, String, Option<String>, String)> =
+        existing.iter().map(|e| (e.1.as_str(), e)).collect();
+    let (mut added, mut updated, mut unchanged) = (0, 0, 0);
+    let mut tx = sqlx::Connection::begin(&mut *c).await?;
+    for f in &scan.files {
+        match known.get(f.rel.as_str()) {
+            Some((_, _, Some(h), status)) if *h == f.hash && status == "active" => unchanged += 1,
+            other => {
+                let note_id = if let Some((nid, ..)) = other {
+                    updated += 1;
+                    nid.clone()
+                } else {
+                    added += 1;
+                    let nid = uuid::Uuid::new_v4().to_string();
+                    repo.create_note(
+                        &mut tx,
+                        &nid,
+                        None,
+                        "obsidian",
+                        SourceKind::Obsidian,
+                        &f.title,
+                        "active",
+                        now,
+                    )
+                    .await
+                    .map_err(|_| sqlx::Error::RowNotFound)?;
+                    nid
+                };
+                repo.create_version(
+                    &mut tx,
+                    &note_id,
+                    &f.markdown,
+                    &f.hash,
+                    Some(&vault::provenance(f)),
+                    now,
+                )
+                .await
+                .map_err(|_| sqlx::Error::RowNotFound)?;
+                sqlx::query(
+                    "UPDATE knowledge_notes SET relative_path = ?2, last_synced_hash = ?3, title = ?4,
+                     status = 'active', conflict_state = NULL, updated_at = ?5 WHERE id = ?1",
+                )
+                .bind(&note_id)
+                .bind(&f.rel)
+                .bind(&f.hash)
+                .bind(&f.title)
+                .bind(now)
+                .execute(&mut *tx)
+                .await?;
+            }
+        }
+    }
+    let present: std::collections::HashSet<&str> =
+        scan.files.iter().map(|f| f.rel.as_str()).collect();
+    let mut removed = 0;
+    // A truncated scan cannot prove absence, so nothing is marked removed then.
+    if !scan.truncated {
+        for (nid, rel, _, status) in &existing {
+            if status == "active" && !present.contains(rel.as_str()) {
+                sqlx::query(
+                    "UPDATE knowledge_notes SET status = 'removed', updated_at = ?2 WHERE id = ?1",
+                )
+                .bind(nid)
+                .bind(now)
+                .execute(&mut *tx)
+                .await?;
+                removed += 1;
+            }
+        }
+    }
+    tx.commit().await?;
+    Ok(
+        json!({"scanned": scan.files.len(), "added": added, "updated": updated, "unchanged": unchanged,
+        "removed": removed, "skipped_large": scan.skipped_large, "skipped_unreadable": scan.skipped_unreadable,
+        "truncated": scan.truncated, "at": now}),
+    )
+}
+
+#[derive(Deserialize)]
+struct VaultQuery {
+    q: Option<String>,
+    limit: Option<i64>,
+}
+/// Full-text search (FTS5) over synced vault notes; without `q`, the most recently changed notes.
+async fn vault_search(
+    State(state): State<IntegrationRouteState>,
+    Extension(rid): Extension<RequestId>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    axum::extract::Query(q): axum::extract::Query<VaultQuery>,
+) -> Response {
+    if let Err(r) = guard(&state, &headers, &rid.0, false).await {
+        return r;
+    }
+    let Ok(mut c) = state.auth.pool().acquire().await else {
+        return fail(ErrorCode::InternalError, &rid.0);
+    };
+    if let Err(e) = IntegrationRepository.get(&mut c, &id).await {
+        return map_error(&e, &rid.0);
+    }
+    let limit = q.limit.unwrap_or(20).clamp(1, 50);
+    let rows: Result<Vec<(String, String, String, i64)>, _> =
+        match q.q.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            Some(term) if term.len() <= 200 => {
+                // Quote every term so user input can never be interpreted as FTS5 syntax.
+                let m = term
+                    .split_whitespace()
+                    .map(|w| format!("\"{}\"", w.replace('"', "")))
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                sqlx::query_as(
+                    "SELECT n.id, n.title, n.relative_path, n.updated_at FROM knowledge_notes n
+                 JOIN knowledge_versions v ON v.id = n.current_version_id
+                 JOIN knowledge_fts f ON f.note_id = n.id AND f.version_no = v.version_no
+                 WHERE n.scope = 'obsidian' AND n.status = 'active' AND knowledge_fts MATCH ?1
+                 ORDER BY rank LIMIT ?2",
+                )
+                .bind(m)
+                .bind(limit)
+                .fetch_all(&mut *c)
+                .await
+            }
+            Some(_) => return rejected("q", "INVALID_VALUE", &rid.0),
+            None => {
+                sqlx::query_as(
+                    "SELECT id, title, relative_path, updated_at FROM knowledge_notes
+                 WHERE scope = 'obsidian' AND status = 'active' ORDER BY updated_at DESC LIMIT ?1",
+                )
+                .bind(limit)
+                .fetch_all(&mut *c)
+                .await
+            }
+        };
+    match rows {
+        Ok(r) => {
+            let notes: Vec<Value> = r
+                .into_iter()
+                .map(|(id, title, path, at)| json!({"id": id, "title": title, "path": path, "updated_at": at}))
+                .collect();
+            (StatusCode::OK, Json(json!({"notes": notes}))).into_response()
+        }
+        Err(_) => rejected("q", "INVALID_VALUE", &rid.0),
+    }
+}
+
+/// One synced note: current Markdown plus its content hash (the `expected_hash` a later write must present).
+async fn vault_note(
+    State(state): State<IntegrationRouteState>,
+    Extension(rid): Extension<RequestId>,
+    headers: HeaderMap,
+    Path((id, note_id)): Path<(String, String)>,
+) -> Response {
+    if let Err(r) = guard(&state, &headers, &rid.0, false).await {
+        return r;
+    }
+    let Ok(mut c) = state.auth.pool().acquire().await else {
+        return fail(ErrorCode::InternalError, &rid.0);
+    };
+    if let Err(e) = IntegrationRepository.get(&mut c, &id).await {
+        return map_error(&e, &rid.0);
+    }
+    let row: Option<(String, String, String, String, String)> = sqlx::query_as(
+        "SELECT n.id, n.title, n.relative_path, v.markdown, v.digest FROM knowledge_notes n
+         JOIN knowledge_versions v ON v.id = n.current_version_id
+         WHERE n.id = ?1 AND n.scope = 'obsidian' AND n.status = 'active'",
+    )
+    .bind(&note_id)
+    .fetch_optional(&mut *c)
+    .await
+    .unwrap_or(None);
+    row.map_or_else(
+        || fail(ErrorCode::NotFound, &rid.0),
+        |(nid, title, path, markdown, hash)| {
+            (StatusCode::OK, Json(json!({"id": nid, "title": title, "path": path, "markdown": markdown, "hash": hash}))).into_response()
+        },
+    )
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct VaultWriteInput {
+    confirm: bool,
+    path: String,
+    markdown: String,
+    expected_hash: Option<String>,
+}
+/// Owner-authorised write into a vault the owner opened as `read_write`. Create needs no `expected_hash`
+/// (and refuses to overwrite); update needs the hash the owner last saw (409 on mismatch). The written file is
+/// re-indexed so Crewbit's knowledge store matches the disk.
+async fn vault_write(
+    State(state): State<IntegrationRouteState>,
+    Extension(rid): Extension<RequestId>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(input): Json<VaultWriteInput>,
+) -> Response {
+    if let Err(r) = guard(&state, &headers, &rid.0, true).await {
+        return r;
+    }
+    if !input.confirm {
+        return rejected("confirm", "REQUIRED", &rid.0);
+    }
+    let (config, root) = match vault_ctx(&state, &rid.0, &id).await {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    if config["access"] != "read_write" {
+        return rejected("access", "VAULT_READ_ONLY", &rid.0);
+    }
+    let (path, markdown, expected) = (
+        input.path.clone(),
+        input.markdown.clone(),
+        input.expected_hash.clone(),
+    );
+    let root2 = root.clone();
+    let written = tokio::task::spawn_blocking(move || {
+        vault::write(&root2, &path, &markdown, expected.as_deref())
+    })
+    .await;
+    let hash = match written {
+        Ok(Ok(h)) => h,
+        Ok(Err("CONFLICT")) => {
+            return rejected_with(ErrorCode::Conflict, "expected_hash", "CONFLICT", &rid.0);
+        }
+        Ok(Err(code)) => return rejected("path", code, &rid.0),
+        Err(_) => return fail(ErrorCode::InternalError, &rid.0),
+    };
+    // Re-index just this file (the scan is bounded; a single-file scan is simplest and exact).
+    let rel = input.path.clone();
+    let scan = tokio::task::spawn_blocking(move || {
+        let mut s = vault::scan(&root);
+        s.files.retain(|f| f.rel == rel);
+        s.truncated = true; // a partial view must never mark other notes removed
+        s
+    })
+    .await
+    .unwrap_or_default();
+    if let Ok(mut c) = state.auth.pool().acquire().await {
+        let _ = vault_apply(&mut c, &scan, now_ms()).await;
+    }
+    (
+        StatusCode::OK,
+        Json(json!({"path": input.path, "hash": hash})),
+    )
+        .into_response()
 }
 
 /// After any successful mutating request the handler's transaction is committed; wake SSE subscribers.
