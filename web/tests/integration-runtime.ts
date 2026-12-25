@@ -1,5 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { project, signIn, snap } from './ui-regressions';
 
 // T20 integration lifecycle in the real UI against the real server. The e2e server's private PATH holds one fake
@@ -186,6 +189,45 @@ export function registerIntegrationRuntimeTests() {
     await page.reload();
     await expect(pill(page, 'Codex')).toHaveText(/Disabled/);
     await expect(pill(page, 'OpenCode')).toHaveText(/Needs attention/);
+    cleanStore();
+  });
+
+  test('integrations: a real Obsidian vault is connected, synced and searched from the UI; unavailable vaults raise an alert (T20)', async ({ page, baseURL }) => {
+    test.setTimeout(120_000);
+    const origin = new URL(baseURL!).origin;
+    await signIn(page, origin);
+    await project(page, origin, 'ig-vault');
+    // A real directory with real Markdown files on the machine that runs the server (this one).
+    const vault = mkdtempSync(join(tmpdir(), 'crewbit-e2e-vault-'));
+    mkdirSync(join(vault, '.obsidian'));
+    writeFileSync(join(vault, 'plan.md'), '# Launch plan\nZebrafish rollout checklist');
+    writeFileSync(join(vault, 'other.md'), '# Other\nnothing relevant');
+    await freshLogin(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/#/integrations');
+    const c = await inspect(page, 'Obsidian Vault');
+    await c.locator('[data-action=igSetup]').click();
+    await page.locator('#ig-form-path').fill(vault);
+    await page.locator('[data-action=igSave]').click();
+    await expect(page.locator('dialog[open]')).toHaveCount(0);
+    await c.locator('[data-action=igConnect]').click();
+    await expect(pill(page, 'Obsidian Vault')).toHaveText(/Healthy/);
+    await expect(c.locator('[data-integration-implementation]')).toContainText('Implementation: available');
+    await c.locator('[data-action=igVaultSync]').click();
+    await expect(c.locator('[data-integration-result]')).toContainText('Synced 2 notes: 2 new');
+    await c.locator('[data-field=igVaultQuery]').fill('zebrafish');
+    await c.locator('[data-action=igVaultSearch]').click();
+    await expect(c.locator('[data-integration-result]')).toContainText('Launch plan (plan.md)');
+    await expect(c.locator('[data-integration-result]')).not.toContainText('Other');
+    await snap(page, 'integrations-vault');
+    // The vault disappears: the real probe fails, and an alert is raised (no credential, no external send).
+    rmSync(vault, { recursive: true, force: true });
+    await c.locator('[data-action=igTest]').click();
+    await expect(pill(page, 'Obsidian Vault')).toHaveText(/Needs attention|Connection failed/);
+    await page.reload();
+    await expect(page.locator('[data-alerts] [data-alert="integration.unavailable"]')).toContainText('unavailable');
+    await page.locator('[data-action=igAlertsRead]').click();
+    await expect(page.locator('[data-alerts]')).toHaveCount(0);
     cleanStore();
   });
 
