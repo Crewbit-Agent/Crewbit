@@ -8,8 +8,8 @@ const primary = [
   ['overview', 'workspace'], ['kanban', 'development'], ['repository', 'source'], ['templates', 'knowledge'],
 ] as const;
 const overflow = [
-  ['agents', 'automation', ['Agents', 'Skills', 'Workflows']],
-  ['health', 'monitoring', ['Agent Health', 'Recovery Center', 'Execution Logs', 'Token & Cost', 'Resource Monitor']],
+  ['agents', 'automation', ['Crew', 'Skills', 'Workflows']],
+  ['health', 'monitoring', ['Crew Health', 'Recovery Center', 'Execution Logs', 'Token & Cost', 'Resource Monitor']],
   ['integrations', 'system', ['Integrations', 'Notifications', 'Settings']],
   ['notifications', 'system', ['Integrations', 'Notifications', 'Settings']],
   ['settings', 'system', ['Integrations', 'Notifications', 'Settings']],
@@ -78,7 +78,7 @@ export function registerFixedNavTests() {
     await expect(page.locator('.pop-more')).toBeVisible();
     await page.waitForTimeout(300);
     await snap(page, 'nav-workspace-more-open');
-    for (const [label, hash, first] of [['Automation', 'agents', 'Agents'], ['Monitoring', 'health', 'Agent Health'], ['System', 'integrations', 'Integrations']] as const) {
+    for (const [label, hash, first] of [['Automation', 'agents', 'Crew'], ['Monitoring', 'health', 'Crew Health'], ['System', 'integrations', 'Integrations']] as const) {
       if (!(await page.locator('.pop-more').isVisible())) await page.locator('.primary-nav .more').click();
       await page.locator('.pop-more .menu-item', { hasText: label }).click();
       await expect(page.locator('.pop-more')).toHaveCount(0); // dropdown closed

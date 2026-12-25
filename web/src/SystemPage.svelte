@@ -53,11 +53,11 @@
   $: en=locale==='en';
   $: title=inbox?(en?'Notifications':'Notifikasi'):integrations?(en?'Integrations':'Integrasi'):(en?'Settings':'Pengaturan');
   $: description=inbox?(en?'Latest 200 failed or paused job events across projects.':'200 peristiwa pekerjaan gagal atau dijeda terbaru di semua proyek.'):
-    integrations?(en?'Connect runtime adapters, providers and services. Credentials are stored encrypted on this server; unsupported items say why.':'Hubungkan adapter runtime, provider, dan layanan. Kredensial disimpan terenkripsi di server ini; item yang belum didukung menjelaskan alasannya.'):
+    integrations?(en?'Connect Engines, Brains, Tools, Knowledge and services. Credentials are stored encrypted on this server; unsupported items say why.':'Hubungkan Engine, Brain, Tools, Knowledge, dan layanan. Kredensial disimpan terenkripsi di server ini; item yang belum didukung menjelaskan alasannya.'):
     (en?'Set workspace defaults and review access, storage and system information.':'Atur default ruang kerja dan tinjau akses, penyimpanan, serta informasi sistem.');
   $: tabs=inbox?[['inbox',en?'Inbox':'Kotak masuk','inbox'],['unread',en?'Unread':'Belum dibaca','circle-dot'],['archived',en?'Archived':'Arsip','archive']]:
     integrations?[['all',en?'Catalog':'Katalog','layout-grid'],['active',en?'Configured':'Terkonfigurasi','link'],['available',en?'Available':'Tersedia','plus']]:
-    [['general',en?'General':'Umum','settings'],['appearance',en?'Appearance':'Tampilan','sun'],['execution',en?'Agent & Execution':'Agen & Eksekusi','bot'],
+    [['general',en?'General':'Umum','settings'],['appearance',en?'Appearance':'Tampilan','sun'],['execution',en?'Crew & Execution':'Crew & Eksekusi','bot'],
     ['development',en?'Development':'Pengembangan','git-branch'],['knowledge',en?'Knowledge & Memory':'Pengetahuan & Memori','book-open'],
     ['security',en?'Security & Access':'Keamanan & Akses','shield-check'],['storage',en?'Data & Storage':'Data & Penyimpanan','database'],['about',en?'About & System':'Tentang & Sistem','info']];
   $: policies=policyFields[tab];
@@ -136,7 +136,7 @@
   function swap(next:Integration){states=states.some(x=>x.id===next.id)?states.map(x=>x.id===next.id?next:x):[...states,next];}
   function verifyExecution(i:Integration){
     if(!hasSessionToken()){reauth();return;}
-    if(!confirm(en?'This sends one short test prompt to the runtime. It may use your subscription or API quota. Continue?':'Ini mengirim satu prompt uji singkat ke runtime dan dapat memakai kuota langganan atau API Anda. Lanjutkan?'))return;
+    if(!confirm(en?'This sends one short test prompt to the Engine. It may use your subscription or API quota. Continue?':'Ini mengirim satu prompt uji singkat ke Engine dan dapat memakai kuota langganan atau API Anda. Lanjutkan?'))return;
     void run(async()=>{
       const next=await verifyIntegrationExecution(i.id).catch(async e=>{await reload();throw e;});
       swap(next);
@@ -333,7 +333,7 @@
                 <h3>{item.name}</h3><p>{item.description}</p>
                 {#if selected===item.id}
                   <p>{#if item.adapter}{item.adapter.transport.toUpperCase()} · {item.adapter.capabilities.join(' · ')||'—'}
-                    {:else if item.group==='models'}{en?'Protocol':'Protokol'}: {providerProtocol[item.id]?.[en?0:1]}. {en?'Endpoints are matched by protocol, not vendor. Discovery lists models; it does not prove inference works.':'Endpoint dicocokkan berdasarkan protokol, bukan vendor. Penemuan hanya menampilkan model; ini tidak membuktikan inferensi berjalan.'}
+                    {:else if item.group==='models'}{en?'Protocol':'Protokol'}: {providerProtocol[item.id]?.[en?0:1]}. {en?'A Brain is matched by API protocol, not vendor. Discovery lists models; "Verify inference" proves one works.':'Brain dicocokkan berdasarkan protokol API, bukan vendor. Penemuan hanya menampilkan model; "Verifikasi inferensi" membuktikan satu model berjalan.'}
                     {:else if item.instances.length===0}{en?'No connection is stored for this integration.':'Tidak ada koneksi tersimpan untuk integrasi ini.'}{/if}</p>
                   <p class="muted" data-integration-implementation>{implementationLine(item.instances[0],en)}</p>
                   {#each item.instances as inst (inst.id)}
@@ -504,9 +504,9 @@
             </div>
           </div>
         {:else if tab==='about'}
-          <p class="muted">{en?'Review this design build and the runtime compatibility it demonstrates.':'Tinjau versi desain ini dan kompatibilitas runtime yang didemonstrasikan.'}</p>
+          <p class="muted">{en?'Review this design build and the Engine compatibility it demonstrates.':'Tinjau versi desain ini dan kompatibilitas Engine yang didemonstrasikan.'}</p>
           <dl>
-            {#each [[en?'Crewbit design version':'Versi desain Crewbit','1.3'],[en?'Backend version':'Versi backend',null],[en?'Runtime compatibility':'Kompatibilitas runtime',supported],[en?'System information':'Informasi sistem',null],[en?'Update availability':'Ketersediaan pembaruan',en?'Not yet verified':'Belum diverifikasi']] as [label,value] (label)}
+            {#each [[en?'Crewbit design version':'Versi desain Crewbit','1.3'],[en?'Backend version':'Versi backend',null],[en?'Engine compatibility':'Kompatibilitas Engine',supported],[en?'System information':'Informasi sistem',null],[en?'Update availability':'Ketersediaan pembaruan',en?'Not yet verified':'Belum diverifikasi']] as [label,value] (label)}
               <div class="pair"><dt>{label}</dt><dd>{value||(en?'Unavailable':'Belum tersedia')}</dd></div>
             {/each}
             <div class="pair"><dt>{en?'License information':'Informasi lisensi'}</dt><dd><span class="od-stack g4"><span>MIT</span><span><a class="text-link" href="/assets/Lucide-LICENSE.txt" download="Lucide-LICENSE.txt">Lucide</a> · <a class="text-link" href="/assets/Manrope-LICENSE.txt" download="Manrope-LICENSE.txt">Manrope</a> · <a class="text-link" href="/assets/JetBrainsMono-LICENSE.txt" download="JetBrainsMono-LICENSE.txt">JetBrains Mono</a></span></span></dd></div>

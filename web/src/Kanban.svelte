@@ -221,7 +221,7 @@
         </div>
       {:else if list}
         <section class="panel list-board">
-          <div class="line-task muted small"><span>{en ? 'Task' : 'Tugas'}</span><span>Status</span><span>Agent</span><span>{en ? 'Priority' : 'Prioritas'}</span><span>{en ? 'Checklist' : 'Daftar periksa'}</span></div>
+          <div class="line-task muted small"><span>{en ? 'Task' : 'Tugas'}</span><span>Status</span><span>Crew Member</span><span>{en ? 'Priority' : 'Prioritas'}</span><span>{en ? 'Checklist' : 'Daftar periksa'}</span></div>
           {#each visible.slice((listPage-1)*20,listPage*20) as task (task.id)}
             <button class="line-task" type="button" data-action="task" on:click={() => open(task)}>
               <span class="od-row">{@render identifier(task)}<span class="od-truncate">{task.title}</span></span>
@@ -326,7 +326,7 @@
           </ol>
           <h3 class="flow-title">{en ? 'Task' : 'Tugas'} #{task.external_issue_key || task.id.slice(-8)}</h3>
           <ol class="timeline">
-            {#each [['hash',task.external_issue_key || 'Issue'],['git-branch',task.external_branch_key || 'Branch'],['boxes','Worktree'],['bot','Agent'],['play',en ? 'Operation' : 'Operasi'],['git-commit-horizontal','Checkpoint'],['git-pull-request','PR → development'],['shield-check',en ? 'Verification' : 'Verifikasi'],['eye',en ? 'Reviewer' : 'Peninjau'],['git-merge','Merge'],['circle-check',en ? 'Close managed issue' : 'Tutup issue terkelola']] as [glyph,title] (glyph)}
+            {#each [['hash',task.external_issue_key || 'Issue'],['git-branch',task.external_branch_key || 'Branch'],['boxes','Worktree'],['bot','Crew Member'],['play',en ? 'Operation' : 'Operasi'],['git-commit-horizontal','Checkpoint'],['git-pull-request','PR → development'],['shield-check',en ? 'Verification' : 'Verifikasi'],['eye',en ? 'Reviewer' : 'Peninjau'],['git-merge','Merge'],['circle-check',en ? 'Close managed issue' : 'Tutup issue terkelola']] as [glyph,title] (glyph)}
               <li class="od-row-top g12"><span class="tile-icon neutral"><Icon name={glyph ?? 'activity'} size={16} /></span><div class="od-field od-fill g4"><span>{title}</span><small>—</small></div></li>
             {/each}
           </ol>
@@ -379,7 +379,7 @@
           <section>
             <h3>{en ? 'Worker & execution' : 'Pekerja dan eksekusi'}</h3>
             <dl>
-              {@render pair('Agent')}{@render pair('Model')}{@render pair(en ? 'Assigned skills' : 'Skill yang ditugaskan')}
+              {@render pair('Crew Member')}{@render pair('Brain')}{@render pair(en ? 'Assigned skills' : 'Skill yang ditugaskan')}
               <div class="pair"><dt>{en ? 'Priority' : 'Prioritas'}</dt><dd>{@render priority(task,true)}</dd></div>
               {@render pair(en ? 'Current operation' : 'Operasi saat ini',task.status)}
               {@render pair(en ? 'Elapsed time' : 'Waktu berjalan')}
@@ -404,7 +404,7 @@
       </div>
     {:else}
       <div class="od-grid two g16">
-        {@render unavailable('agent','Agent')}
+        {@render unavailable('agent','Crew Member')}
         <div class="od-field field">
           <label for="field-level">{en ? 'Priority' : 'Prioritas'}</label>
           <select name="level" id="field-level" bind:value={draft.level}>
@@ -421,7 +421,7 @@
             {#each issues as issue (issue)}<option value={issue}>{issue}</option>{/each}
           </select>
         </div>
-        {@render unavailable('health',en ? 'Agent health' : 'Kesehatan agent')}
+        {@render unavailable('health',en ? 'Crew health' : 'Kesehatan Crew')}
         <div class="od-field field">
           <label for="field-sort">{en ? 'Sort' : 'Urutkan'}</label>
           <select name="sort" id="field-sort" bind:value={draft.sort}>

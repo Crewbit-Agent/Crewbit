@@ -27,8 +27,9 @@ test('configured runtime state cannot leak into provider metadata',()=>{
 
 const ids=(group:string)=>integrationCatalog(undefined,true).filter(m=>m.group===group).map(m=>m.id);
 
-test('runtime and provider catalog order, counts and uniqueness (#145)',()=>{
-  expect(ids('runtime')).toEqual(['hermes','open_code','codex','claude_code','adapter','mcp']);
+test('Engine, Brain and Tools catalog order, counts and uniqueness (#145)',()=>{
+  expect(ids('runtime')).toEqual(['hermes','open_code','codex','claude_code','adapter']);
+  expect(ids('tools')).toEqual(['mcp']);
   expect(ids('models')).toEqual(['anthropic','openai','custom-model']);
   const all=integrationCatalog(undefined,true);
   expect(new Set(all.map(m=>m.id)).size).toBe(all.length);

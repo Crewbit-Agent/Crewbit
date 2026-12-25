@@ -2,23 +2,24 @@ import type {AgentRegistry,Integration,IntegrationKind} from './lib/api/auth';
 
 // Display metadata only. Connection state comes exclusively from the registry.
 export const groups=[
-  ["runtime", "AI & Agent Runtime", "AI & Runtime Agent"],
-  ["models", "LLM Providers", "Provider LLM"],
+  ["runtime", "Engines — Agent Harness", "Engine — Harness Agen"],
+  ["models", "Brains — AI Provider & Model", "Brain — Provider & Model AI"],
+  ["tools", "Tools — MCP & Tool Capabilities", "Tools — MCP & Kapabilitas Tool"],
+  ["memory", "Knowledge — Knowledge & Memory", "Knowledge — Pengetahuan & Memori"],
   ["source", "Source Control", "Kontrol Versi"],
-  ["memory", "Knowledge & Memory", "Pengetahuan & Memori"],
   ["channels", "Notifications", "Notifikasi"]
 ] as const;
 
 export const catalog=[
-  ["hermes", "runtime", "Hermes Agent", "bot", "Optional runtime for dispatch, checkpoints and recovery.", "Runtime opsional untuk pengiriman tugas, checkpoint, dan pemulihan."],
-  ["open_code", "runtime", "OpenCode", "server", "Use the OpenCode command-line adapter for agent tasks.", "Gunakan adapter baris perintah OpenCode untuk tugas agen."],
-  ["codex", "runtime", "Codex", "code-xml", "Use the Codex command-line adapter for agent tasks.", "Gunakan adapter baris perintah Codex untuk tugas agen."],
-  ["claude_code", "runtime", "Claude Code", "terminal", "Use the Claude Code command-line adapter for agent tasks.", "Gunakan adapter baris perintah Claude Code untuk tugas agen."],
-  ["adapter", "runtime", "HTTP Agent Adapter", "server", "Optional adapter for agent runtimes with a compatible interface.", "Adapter opsional untuk runtime agent dengan antarmuka yang kompatibel."],
-  ["mcp", "runtime", "MCP Server", "plug", "Inspect exposed tools and limit their scope before enabling access.", "Periksa tool dan batasi cakupannya sebelum mengaktifkan akses."],
-  ["anthropic", "models", "Anthropic-compatible API", "code-xml", "Configure an endpoint that implements the Anthropic Messages API format.", "Konfigurasikan endpoint dengan format Anthropic Messages API."],
-  ["openai", "models", "OpenAI-compatible API", "code-xml", "Configure an endpoint that implements the OpenAI API format.", "Konfigurasikan endpoint dengan format API OpenAI."],
-  ["custom-model", "models", "Custom LLM Provider", "cpu", "Use a manually configured model if discovery is not supported.", "Gunakan model yang dikonfigurasi manual jika penemuan tidak didukung."],
+  ["hermes", "runtime", "Hermes Agent", "bot", "Optional Engine for dispatch, checkpoints and recovery.", "Engine opsional untuk pengiriman tugas, checkpoint, dan pemulihan."],
+  ["open_code", "runtime", "OpenCode", "server", "Run Crew Member tasks with the OpenCode command-line Engine.", "Jalankan tugas Crew Member dengan Engine baris perintah OpenCode."],
+  ["codex", "runtime", "Codex", "code-xml", "Run Crew Member tasks with the Codex command-line Engine.", "Jalankan tugas Crew Member dengan Engine baris perintah Codex."],
+  ["claude_code", "runtime", "Claude Code", "terminal", "Run Crew Member tasks with the Claude Code command-line Engine.", "Jalankan tugas Crew Member dengan Engine baris perintah Claude Code."],
+  ["adapter", "runtime", "HTTP Agent Adapter", "server", "Optional Engine adapter for any agent harness with a compatible interface.", "Adapter Engine opsional untuk harness agen apa pun dengan antarmuka yang kompatibel."],
+  ["mcp", "tools", "MCP Server", "plug", "Give Crew Members extra Tools: inspect exposed tools and limit their scope before enabling access.", "Beri Crew Member Tools tambahan: periksa tool dan batasi cakupannya sebelum mengaktifkan akses."],
+  ["anthropic", "models", "Anthropic-compatible API", "code-xml", "Brain: configure an endpoint that implements the Anthropic Messages API format.", "Brain: konfigurasikan endpoint dengan format Anthropic Messages API."],
+  ["openai", "models", "OpenAI-compatible API", "code-xml", "Brain: configure an endpoint that implements the OpenAI API format.", "Brain: konfigurasikan endpoint dengan format API OpenAI."],
+  ["custom-model", "models", "Custom Provider", "cpu", "Brain: use a manually configured provider and model if discovery is not supported.", "Brain: gunakan provider dan model yang dikonfigurasi manual jika penemuan tidak didukung."],
   ["github", "source", "GitHub App", "git-branch", "Repository access, webhooks and GitHub Actions for project work.", "Akses repositori, webhook, dan GitHub Actions untuk pekerjaan proyek."],
   ["obsidian", "memory", "Obsidian Vault", "book-open", "Index Markdown and reconcile conflicts without overwriting notes.", "Indeks Markdown dan selesaikan konflik tanpa menimpa catatan."],
   ["markdown", "memory", "Local Markdown", "file-text", "Keep a local, scoped store for project and global knowledge.", "Simpan pengetahuan global dan proyek dalam ruang lokal masing-masing."],
@@ -55,10 +56,10 @@ export const brandLogos:Readonly<Record<string,{file:string;kind:'color'|'mono'|
 export function integrationCatalog(registry:AgentRegistry|undefined,en:boolean,states:readonly Integration[]=[],kinds:readonly IntegrationKind[]=[]){
   const entries:ReadonlyArray<readonly [string,string,string,string,string,string]>=catalog;
   const custom=[...(registry?.configured??[]),...(registry?.supported??[])].some(a=>a.kind==='custom');
-  const items=custom?[...entries,['custom','runtime','Custom agent','bot','Custom runtime adapter.','Adapter runtime kustom.'] as const]:entries;
+  const items=custom?[...entries,['custom','runtime','Custom Engine','bot','Custom Engine adapter.','Adapter Engine kustom.'] as const]:entries;
   return items.map(([id,group,name,glyph,description,local])=>{
-    const connection=group==='runtime'?registry?.configured.find(a=>a.kind===id):undefined;
-    const adapter=connection??(group==='runtime'?registry?.supported.find(a=>a.kind===id):undefined);
+    const connection=group==='runtime'||id==='mcp'?registry?.configured.find(a=>a.kind===id):undefined;
+    const adapter=connection??(group==='runtime'||id==='mcp'?registry?.supported.find(a=>a.kind===id):undefined);
     const def=kinds.find(k=>k.kind===id);
     const instances=states.filter(x=>x.kind===id);
     const live=instances.length>0;
@@ -118,7 +119,7 @@ const errors:Readonly<Record<string,readonly [string,string]>>={
   TLS_HANDSHAKE_FAILED:['The secure connection could not be established.','Koneksi aman tidak dapat dibuat.'],
   TLS_CA_INVALID:['The private CA bundle (CREWBIT_EXTRA_CA_FILE) is missing or invalid, so HTTPS checks are refused.','Bundel CA privat (CREWBIT_EXTRA_CA_FILE) hilang atau tidak valid, sehingga pemeriksaan HTTPS ditolak.'],
   UNAUTHENTICATED_PUBLIC_ENDPOINT:['An unauthenticated endpoint must be on a private network; a public address was refused.','Endpoint tanpa autentikasi harus berada di jaringan privat; alamat publik ditolak.'],
-  NOT_PERMITTED:['Not allowed for this configuration (unauthenticated access needs a private endpoint and is limited to model, MCP, adapter and Hermes endpoints).','Tidak diizinkan untuk konfigurasi ini (akses tanpa autentikasi butuh endpoint privat dan hanya untuk endpoint model, MCP, adapter, dan Hermes).'],
+  NOT_PERMITTED:['Not allowed for this configuration (unauthenticated access needs a private endpoint and is limited to Brain, Tools and Engine endpoints).','Tidak diizinkan untuk konfigurasi ini (akses tanpa autentikasi butuh endpoint privat dan hanya untuk endpoint Brain, Tools, dan Engine).'],
   CHAT_UNREACHABLE:['The bot token works but the chat is not reachable. Check the chat ID and that the bot was added.','Token bot berfungsi tetapi chat tidak dapat dijangkau. Periksa ID chat dan pastikan bot sudah ditambahkan.'],
   WEBHOOK_NOT_FOUND:['The webhook does not exist (deleted or wrong URL).','Webhook tidak ada (dihapus atau URL salah).'],
   INVALID_WEBHOOK_URL:['Enter the full Discord webhook URL (https://discord.com/api/webhooks/<id>/<token>).','Masukkan URL webhook Discord lengkap (https://discord.com/api/webhooks/<id>/<token>).'],
@@ -151,8 +152,8 @@ const errors:Readonly<Record<string,readonly [string,string]>>={
   HTTP_ERROR:['The endpoint answered with a server error.','Endpoint menjawab dengan kesalahan server.'],
   EXECUTION_FAILED:['The smoke task did not return the expected answer.','Tugas uji tidak mengembalikan jawaban yang diharapkan.'],
   EXECUTION_TIMEOUT:['The smoke task did not finish in time.','Tugas uji tidak selesai tepat waktu.'],
-  EXECUTION_UNSUPPORTED:['Execution cannot be verified for this runtime in this release.','Eksekusi tidak dapat diverifikasi untuk runtime ini di rilis ini.'],
-  EXECUTION_CHECK_UNAVAILABLE:['Connect and sign in first; this runtime must be enabled and verified.','Hubungkan dan masuk dahulu; runtime ini harus aktif dan terverifikasi.'],
+  EXECUTION_UNSUPPORTED:['Execution cannot be verified for this Engine in this release.','Eksekusi tidak dapat diverifikasi untuk Engine ini di rilis ini.'],
+  EXECUTION_CHECK_UNAVAILABLE:['Connect and sign in first; this Engine must be enabled and verified.','Hubungkan dan masuk dahulu; Engine ini harus aktif dan terverifikasi.'],
   BASE_URL_WITHOUT_V1:['Use the server root without /v1.','Gunakan root server tanpa /v1.'],
   REQUIRED:['This field is required.','Kolom ini wajib diisi.'],
   STALE_REVISION:['This item changed elsewhere. Reload and try again.','Item ini berubah di tempat lain. Muat ulang lalu coba lagi.']

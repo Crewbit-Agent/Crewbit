@@ -20,7 +20,7 @@
   $: title=issues?(en?'Issues':'Issue'):(en?'Branches':'Branch');
   $: search=issues?(en?'Search issues or #number':'Cari issue atau #nomor'):(en?'Search branches':'Cari branch');
   $: unknown=en?'Not verified':'Belum diverifikasi';
-  $: agent=en?'Agent':'Agen';
+  $: agent=en?'Crew Member':'Crew Member';
   $: priority=en?'Priority':'Prioritas';
   const issue='Issue';
   const branch='Branch';
@@ -68,7 +68,7 @@
   <div class="toolbar git-bar od-cluster">
     <label class="search"><Icon name="search" size={17}/><span class="sr">{search}</span><input type="search" id="git-query" placeholder={search} autocomplete="off" bind:value={query} on:input={()=>page=1}/></label>
     <label class="drop"><Icon name="list-filter" size={16}/><span class="sr">Status</span><select id="git-filter-state" disabled>{#each stateOptions as [key,name] (key)}<option value={key}>{name}</option>{/each}</select><Icon name="chevron-down" size={14}/></label>
-    <label class="drop"><Icon name="bot" size={16}/><span class="sr">{agent}</span><select id="git-filter-agent" disabled><option>{en?'All agents':'Semua agent'}</option>{#each roles as name (name)}<option>{name}</option>{/each}</select><Icon name="chevron-down" size={14}/></label>
+    <label class="drop"><Icon name="bot" size={16}/><span class="sr">{agent}</span><select id="git-filter-agent" disabled><option>{en?'All Crew Members':'Semua Crew Member'}</option>{#each roles as name (name)}<option>{name}</option>{/each}</select><Icon name="chevron-down" size={14}/></label>
     {#if issues}
       <label class="drop"><Icon name="flag" size={16}/><span class="sr">{priority}</span>
         <select id="git-filter-kind" bind:value={kind} on:change={()=>page=1}><option value="">{priority}</option>

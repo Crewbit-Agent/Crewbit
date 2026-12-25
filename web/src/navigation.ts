@@ -25,12 +25,12 @@ export const groups = [
     {"route": "history", "label": ["Project History", "Riwayat Proyek"], "icon": "history"},
   ] },
   { "key": "automation", "home": "agents", "icon": "workflow", "label": ["Automation", "Otomasi"], items: [
-    {"route": "agents", "label": ["Agents", "Agent"], "icon": "bot"},
+    {"route": "agents", "label": ["Crew", "Crew"], "icon": "bot"},
     {"route": "skills", "label": ["Skills", "Skill"], "icon": "sparkles"},
     {"route": "workflows", "label": ["Workflows", "Alur Kerja"], "icon": "workflow"},
   ] },
   { "key": "monitoring", "home": "health", "icon": "activity", "label": ["Monitoring", "Pemantauan"], items: [
-    {"route": "health", "label": ["Agent Health", "Kesehatan Agent"], "icon": "heart-pulse"},
+    {"route": "health", "label": ["Crew Health", "Kesehatan Crew"], "icon": "heart-pulse"},
     {"route": "recovery", "label": ["Recovery Center", "Pusat Pemulihan"], "icon": "shield-alert"},
     {"route": "logs", "label": ["Execution Logs", "Log Eksekusi"], "icon": "logs"},
     {"route": "usage", "label": ["Token & Cost", "Token & Biaya"], "icon": "wallet"},

@@ -273,3 +273,6 @@ On first startup, the local runner enables the existing secure owner setup flow;
 `make dev` is the default owner workflow: it builds fresh `web/dist` assets when frontend sources or build configuration change, then runs only Rust Axum at `http://127.0.0.1:8080`, which serves the complete SPA and API. Port 5173 is not inspected or required. `make stop` stops only services managed by this checkout.
 
 Use `make dev-hot` only when Svelte HMR is explicitly needed; it starts the backend and Vite on the configured frontend port. `make dev-backend` and `make dev-frontend` remain standalone commands. Agent worktrees should set `CREWBIT_RUNTIME_DIR`, `CREWBIT_BACKEND_PORT`, and `CREWBIT_FRONTEND_PORT` to isolate runtime state and ports.
+
+## Terminology
+User-facing vocabulary (Crew, Crew Member, Engine, Brain, Skills, Tools, Knowledge) is defined in [TERMINOLOGY.md](TERMINOLOGY.md); technical identifiers in code, API and database are unchanged.
