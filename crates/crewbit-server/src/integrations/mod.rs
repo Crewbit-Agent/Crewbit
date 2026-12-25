@@ -9,6 +9,7 @@ mod catalog;
 mod github;
 mod infer;
 mod mcp;
+mod notifications;
 mod notify;
 mod probe;
 mod vault;
@@ -245,6 +246,8 @@ pub fn routes(state: IntegrationRouteState) -> Router {
             post(verify_inference),
         )
         .route("/api/v1/integrations/{id}/tools/call", post(call_tool))
+        .route("/api/v1/alerts", get(notifications_list))
+        .route("/api/v1/alerts/read", post(notifications_read))
         .route("/api/v1/integrations/{id}/vault/sync", post(vault_sync))
         .route("/api/v1/integrations/{id}/vault/notes", get(vault_search))
         .route(
@@ -760,6 +763,7 @@ async fn run_with(
     {
         return rejected("kind", "EXECUTION_CHECK_UNAVAILABLE", rid);
     }
+    let status_before = row.status.clone();
     row = match (action, row.enabled) {
         (Action::Test | Action::Verify | Action::Deliver | Action::Infer, 0) => {
             return fail(ErrorCode::Conflict, rid);
@@ -869,9 +873,23 @@ async fn run_with(
         )
         .await
     {
-        Ok(row) => {
-            record(&mut c, action.name(), &row, rid).await;
-            respond(&mut c, &row, StatusCode::OK).await
+        Ok(row_after) => {
+            record(&mut c, action.name(), &row_after, rid).await;
+            if matches!(action, Action::Test | Action::Connect | Action::Reconnect)
+                && let Some(alert) = notifications::transition(
+                    &row_after.name,
+                    &row_after.id,
+                    &status_before,
+                    &row_after.status,
+                    row_after.error_code.as_deref(),
+                )
+                && notifications::raise(&mut c, &alert, now_ms())
+                    .await
+                    .is_some()
+            {
+                notifications::route(state, &mut c, &alert).await;
+            }
+            respond(&mut c, &row_after, StatusCode::OK).await
         }
         Err(e) => map_error(&e, rid), // disabled or reconfigured while probing: the result is discarded
     }
@@ -1198,6 +1216,116 @@ async fn call_tool(
             &rid.0,
         ),
     }
+}
+
+type NoteRow = (
+    String,
+    String,
+    String,
+    Option<String>,
+    String,
+    i64,
+    Option<i64>,
+);
+#[derive(Deserialize)]
+struct NotificationsQuery {
+    unread: Option<bool>,
+    limit: Option<i64>,
+}
+/// Owner-scoped in-app notification centre: newest first, with the unread count.
+async fn notifications_list(
+    State(state): State<IntegrationRouteState>,
+    Extension(rid): Extension<RequestId>,
+    headers: HeaderMap,
+    axum::extract::Query(q): axum::extract::Query<NotificationsQuery>,
+) -> Response {
+    if let Err(r) = guard(&state, &headers, &rid.0, false).await {
+        return r;
+    }
+    let Ok(mut c) = state.auth.pool().acquire().await else {
+        return fail(ErrorCode::InternalError, &rid.0);
+    };
+    let rows: Result<Vec<NoteRow>, _> = sqlx::query_as(
+        "SELECT id, kind, severity, entity_id, summary, created_at, read_at FROM notifications
+         WHERE (?1 = 0 OR read_at IS NULL) ORDER BY created_at DESC, id DESC LIMIT ?2",
+    )
+    .bind(i64::from(q.unread.unwrap_or(false)))
+    .bind(q.limit.unwrap_or(50).clamp(1, 100))
+    .fetch_all(&mut *c)
+    .await;
+    let unread: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM notifications WHERE read_at IS NULL")
+            .fetch_one(&mut *c)
+            .await
+            .unwrap_or(0);
+    match rows {
+        Ok(r) => (
+            StatusCode::OK,
+            Json(json!({"notifications": r.into_iter().map(|r| notifications::view(&r)).collect::<Vec<_>>(), "unread": unread})),
+        )
+            .into_response(),
+        Err(_) => fail(ErrorCode::InternalError, &rid.0),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReadInput {
+    ids: Option<Vec<String>>,
+    #[serde(default)]
+    all: bool,
+    /// `false` marks them unread again.
+    #[serde(default = "yes")]
+    read: bool,
+}
+const fn yes() -> bool {
+    true
+}
+async fn notifications_read(
+    State(state): State<IntegrationRouteState>,
+    Extension(rid): Extension<RequestId>,
+    headers: HeaderMap,
+    Json(input): Json<ReadInput>,
+) -> Response {
+    if let Err(r) = guard(&state, &headers, &rid.0, true).await {
+        return r;
+    }
+    let ids = input.ids.unwrap_or_default();
+    if (input.all != ids.is_empty()) || ids.len() > 100 || ids.iter().any(|i| i.len() > 64) {
+        return rejected("ids", "INVALID_VALUE", &rid.0);
+    }
+    let Ok(mut c) = state.auth.pool().acquire().await else {
+        return fail(ErrorCode::InternalError, &rid.0);
+    };
+    let at = input.read.then(now_ms);
+    let changed = if input.all {
+        sqlx::query("UPDATE notifications SET read_at = ?1")
+            .bind(at)
+            .execute(&mut *c)
+            .await
+            .map_or(0, |r| r.rows_affected())
+    } else {
+        let mut n = 0;
+        for id in &ids {
+            n += sqlx::query("UPDATE notifications SET read_at = ?2 WHERE id = ?1")
+                .bind(id)
+                .bind(at)
+                .execute(&mut *c)
+                .await
+                .map_or(0, |r| r.rows_affected());
+        }
+        n
+    };
+    let unread: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM notifications WHERE read_at IS NULL")
+            .fetch_one(&mut *c)
+            .await
+            .unwrap_or(0);
+    (
+        StatusCode::OK,
+        Json(json!({"changed": changed, "unread": unread})),
+    )
+        .into_response()
 }
 
 /// Loads a connected Obsidian instance and its canonical vault root, or the response to return.

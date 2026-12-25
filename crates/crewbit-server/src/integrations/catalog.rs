@@ -351,8 +351,33 @@ fn github_config(m: &Map<String, Value>) -> Result<Value, Reject> {
 }
 
 /// Validate and normalise a configuration object for `kind`.
-#[allow(clippy::too_many_lines)]
+///
+/// # Errors
+/// Returns `(field, code)` for the first invalid or unknown field.
 pub fn validate(def: &Def, config: &Value) -> Result<Value, Reject> {
+    let m = config.as_object().ok_or(("config", "INVALID_VALUE"))?;
+    // Owner opt-in to route Crewbit alerts through a notification channel (default off, channels only).
+    if m.contains_key("notify_alerts") {
+        if !matches!(
+            def.class,
+            Class::Telegram | Class::Discord | Class::Email | Class::Webhook
+        ) {
+            return Err(("notify_alerts", "UNKNOWN_FIELD"));
+        }
+        let on = flag(m, "notify_alerts")?;
+        let mut rest = m.clone();
+        rest.remove("notify_alerts");
+        let mut out = validate_inner(def, &Value::Object(rest))?;
+        if on {
+            out["notify_alerts"] = json!(true);
+        }
+        return Ok(out);
+    }
+    validate_inner(def, config)
+}
+
+#[allow(clippy::too_many_lines)]
+fn validate_inner(def: &Def, config: &Value) -> Result<Value, Reject> {
     let m = config.as_object().ok_or(("config", "INVALID_VALUE"))?;
     match (def.class, def.kind) {
         (Class::Cli(_), _) => only_keys(m, &[]).map(|()| json!({})),

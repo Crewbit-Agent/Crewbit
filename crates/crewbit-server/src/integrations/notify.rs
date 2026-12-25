@@ -122,22 +122,64 @@ pub async fn discord(i: &Input) -> Outcome {
 
 /// Sends the fixed test notification for Telegram / Discord / e-mail. Returns an error code on failure.
 pub async fn deliver(i: &Input) -> Result<(), &'static str> {
+    deliver_text(i, "Crewbit test notification", TEST_TEXT).await
+}
+
+/// One line of plain text: control characters removed so nothing can add SMTP headers or commands.
+pub fn plain(s: &str, max: usize) -> String {
+    s.chars().filter(|c| !c.is_control()).take(max).collect()
+}
+
+/// Sends `text` through a notification channel. Used for owner-approved event routing and the test message.
+pub async fn deliver_text(i: &Input, subject: &str, text: &str) -> Result<(), &'static str> {
+    let (subject, text) = (plain(subject, 120), plain(text, 1000));
     match i.kind.as_str() {
         "telegram" => {
             let token = i.secret.as_deref().ok_or("CREDENTIAL_REQUIRED")?;
-            let body = json!({"chat_id": i.config["chat_id"], "text": TEST_TEXT}).to_string();
+            let body = json!({"chat_id": i.config["chat_id"], "text": text}).to_string();
             let h = [("Content-Type", "application/json".to_owned())];
             post_ok(i, &format!("{}/bot{token}/sendMessage", base(i)), &h, &body).await
         }
         "discord" => {
             let url = i.secret.as_deref().ok_or("CREDENTIAL_REQUIRED")?;
-            let body = json!({"content": TEST_TEXT, "allowed_mentions": {"parse": []}}).to_string();
+            let body = json!({"content": text, "allowed_mentions": {"parse": []}}).to_string();
             let h = [("Content-Type", "application/json".to_owned())];
             post_ok(i, url, &h, &body).await
         }
-        "email" => smtp(i, true).await,
+        "email" => smtp(i, Some((&subject, &text))).await,
+        "webhooks" => event(i, &subject, &text).await,
         _ => Err("UNSUPPORTED"),
     }
+}
+
+/// Outbound event delivery to a webhook receiver: one JSON POST, bearer auth when a credential is stored.
+async fn event(i: &Input, subject: &str, text: &str) -> Result<(), &'static str> {
+    let url = i.config["url"].as_str().unwrap_or("");
+    let mut h = vec![
+        ("Content-Type", "application/json".to_owned()),
+        ("X-Crewbit-Event", "notification".to_owned()),
+    ];
+    h.extend(super::probe::bearer(i.secret.as_deref()));
+    let body =
+        json!({"type": "crewbit.notification", "subject": subject, "text": text}).to_string();
+    post_ok(i, url, &h, &body).await
+}
+
+/// Delivery with a bounded retry (3 attempts, 1 s then 4 s) for transient failures only.
+pub async fn deliver_with_retry(i: &Input, subject: &str, text: &str) -> Result<(), &'static str> {
+    let mut last = Err("DELIVERY_FAILED");
+    for (n, wait) in [0u64, 1, 4].into_iter().enumerate() {
+        if wait > 0 {
+            tokio::time::sleep(Duration::from_secs(wait)).await;
+        }
+        last = deliver_text(i, subject, text).await;
+        match last {
+            Ok(()) => return Ok(()),
+            Err("ENDPOINT_TIMEOUT" | "ENDPOINT_UNREACHABLE" | "DELIVERY_FAILED") if n < 2 => {}
+            Err(_) => return last,
+        }
+    }
+    last
 }
 
 async fn post_ok(
@@ -160,7 +202,7 @@ async fn post_ok(
 
 pub async fn email(i: &Input) -> Outcome {
     let mut d = tiers(json!(true), "unverified", "unknown", "unverified");
-    match smtp(i, false).await {
+    match smtp(i, None).await {
         Ok(()) => {
             d["connectivity"] = json!("verified");
             d["authentication"] = json!("verified");
@@ -234,7 +276,7 @@ const fn expect(code: u16, want: u16, err: &'static str) -> Result<(), &'static 
     if code == want { Ok(()) } else { Err(err) }
 }
 
-async fn smtp(i: &Input, send: bool) -> Result<(), &'static str> {
+async fn smtp(i: &Input, send: Option<(&str, &str)>) -> Result<(), &'static str> {
     tokio::time::timeout(SMTP_TIMEOUT, smtp_inner(i, send))
         .await
         .map_err(|_| "ENDPOINT_TIMEOUT")?
@@ -253,7 +295,7 @@ async fn greet<S: AsyncRead + AsyncWrite + Unpin>(
     Ok(caps)
 }
 
-async fn smtp_inner(i: &Input, send: bool) -> Result<(), &'static str> {
+async fn smtp_inner(i: &Input, send: Option<(&str, &str)>) -> Result<(), &'static str> {
     let c = &i.config;
     let host = c["host"].as_str().unwrap_or("");
     let port = c["port"]
@@ -306,7 +348,7 @@ async fn smtp_inner(i: &Input, send: bool) -> Result<(), &'static str> {
 async fn finish<S: AsyncRead + AsyncWrite + Unpin>(
     i: &Input,
     s: &mut Sess<S>,
-    send: bool,
+    send: Option<(&str, &str)>,
 ) -> Result<(), &'static str> {
     let c = &i.config;
     let password = i.secret.as_deref().ok_or("CREDENTIAL_REQUIRED")?;
@@ -324,7 +366,7 @@ async fn finish<S: AsyncRead + AsyncWrite + Unpin>(
             "SMTP_PROTOCOL_ERROR"
         });
     }
-    if send {
+    if let Some((subject, text)) = send {
         let (from, to) = (
             c["from"].as_str().unwrap_or(""),
             c["to"].as_str().unwrap_or(""),
@@ -335,9 +377,7 @@ async fn finish<S: AsyncRead + AsyncWrite + Unpin>(
         expect(code, 250, "DELIVERY_FAILED")?;
         let (code, _) = cmd(s, "DATA").await?;
         expect(code, 354, "DELIVERY_FAILED")?;
-        let msg = format!(
-            "From: <{from}>\r\nTo: <{to}>\r\nSubject: Crewbit test notification\r\n\r\n{TEST_TEXT}\r\n."
-        );
+        let msg = format!("From: <{from}>\r\nTo: <{to}>\r\nSubject: {subject}\r\n\r\n{text}\r\n.");
         let (code, _) = cmd(s, &msg).await?;
         expect(code, 250, "DELIVERY_FAILED")?;
     }

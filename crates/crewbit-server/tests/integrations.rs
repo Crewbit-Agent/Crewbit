@@ -1057,3 +1057,140 @@ async fn obsidian_vault_syncs_searches_and_writes_with_conflict_detection() {
     assert_eq!(st, StatusCode::CONFLICT, "{e}");
     assert_eq!(fail_code(&e), Some("VAULT_NOT_FOUND"));
 }
+
+/// In-app notification centre on the real DB, driven by a real state change: a vault directory that exists,
+/// disappears and returns. No credentials involved; alert routing is opt-in per channel and validated.
+#[tokio::test]
+#[allow(clippy::many_single_char_names, clippy::too_many_lines)]
+async fn in_app_notifications_follow_real_state_changes_with_read_state() {
+    let h = harness().await;
+    assert_eq!(
+        h.call("GET", "/api/v1/alerts", None, false, false).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    let empty = h.get("/api/v1/alerts").await;
+    assert_eq!(
+        (
+            empty["notifications"].as_array().unwrap().len(),
+            empty["unread"].as_i64()
+        ),
+        (0, Some(0))
+    );
+
+    let vault = h.dir.join("v");
+    std::fs::create_dir_all(&vault).unwrap();
+    let id = make(
+        &h,
+        json!({"kind": "obsidian", "config": {"path": vault, "access": "read_only"}}),
+    )
+    .await;
+    assert_eq!(connect(&h, &id).await["status"], "connected");
+    // First connection of a new instance is not an alert.
+    assert_eq!(h.get("/api/v1/alerts").await["unread"], 0);
+    std::fs::remove_dir_all(&vault).unwrap();
+    let t = h
+        .ok("POST", &format!("/api/v1/integrations/{id}/test"), None)
+        .await
+        .1;
+    assert_eq!(t["status"], "unavailable");
+    let n = h.get("/api/v1/alerts").await;
+    assert_eq!(n["unread"], 1);
+    assert_eq!(n["notifications"][0]["kind"], "integration.unavailable");
+    assert_eq!(n["notifications"][0]["severity"], "error");
+    assert_eq!(n["notifications"][0]["entity_id"], id);
+    assert!(
+        !n.to_string().contains(vault.to_str().unwrap()),
+        "no filesystem path in notifications"
+    );
+
+    std::fs::create_dir_all(&vault).unwrap();
+    // The failed probe backs off; wait out the (test-sized) gate, then reconnect for real.
+    tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+    assert_eq!(connect(&h, &id).await["status"], "connected");
+    let n = h.get("/api/v1/alerts").await;
+    assert_eq!(n["unread"], 2);
+    assert_eq!(n["notifications"][0]["kind"], "integration.recovered");
+
+    // Read state: by id, back to unread, all; invalid bodies are rejected.
+    let nid = n["notifications"][0]["id"].as_str().unwrap().to_owned();
+    let (s, r) = h
+        .ok("POST", "/api/v1/alerts/read", Some(json!({"ids": [nid]})))
+        .await;
+    assert_eq!((s, r["unread"].as_i64()), (StatusCode::OK, Some(1)));
+    assert_eq!(
+        h.get("/api/v1/alerts?unread=true").await["notifications"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    let (_, r) = h
+        .ok(
+            "POST",
+            "/api/v1/alerts/read",
+            Some(json!({"ids": [nid], "read": false})),
+        )
+        .await;
+    assert_eq!(r["unread"], 2);
+    let (_, r) = h
+        .ok("POST", "/api/v1/alerts/read", Some(json!({"all": true})))
+        .await;
+    assert_eq!(r["unread"], 0);
+    for bad in [
+        json!({}),
+        json!({"all": true, "ids": ["a"]}),
+        json!({"ids": []}),
+        json!({"x": 1}),
+    ] {
+        let status = h.ok("POST", "/api/v1/alerts/read", Some(bad)).await.0;
+        assert!(
+            [StatusCode::BAD_REQUEST, StatusCode::UNPROCESSABLE_ENTITY].contains(&status),
+            "{status}"
+        );
+    }
+    assert_eq!(
+        h.call(
+            "POST",
+            "/api/v1/alerts/read",
+            Some(json!({"all": true})),
+            false,
+            true
+        )
+        .await
+        .0,
+        StatusCode::FORBIDDEN
+    );
+
+    // Alert routing is an explicit per-channel opt-in, and only channels accept it.
+    let tg = |extra: Value| {
+        let mut c = json!({"chat_id": "123", "allow_local": true});
+        c.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        json!({"kind": "telegram", "config": c, "secret": "1234567:channel-token-for-validation-only"})
+    };
+    assert_eq!(
+        h.ok(
+            "POST",
+            "/api/v1/integrations",
+            Some(tg(json!({"notify_alerts": true})))
+        )
+        .await
+        .0,
+        StatusCode::CREATED
+    );
+    assert_eq!(
+        h.ok(
+            "POST",
+            "/api/v1/integrations",
+            Some(tg(json!({"notify_alerts": "yes"})))
+        )
+        .await
+        .0,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        h.ok("POST", "/api/v1/integrations", Some(json!({"kind": "obsidian", "config": {"path": vault, "access": "read_only", "notify_alerts": true}}))).await.0,
+        StatusCode::BAD_REQUEST
+    );
+}
