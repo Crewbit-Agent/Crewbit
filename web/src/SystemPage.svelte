@@ -7,7 +7,7 @@
   export let signOut:()=>Promise<void>;
   export let passwordChanged:()=>void;
   import Icon from './Icon.svelte';
-  import {AuthApiError,hasSessionToken,changeNotice,getAppearance,getInbox,saveAppearance,listIntegrations,integrationAction,deleteIntegration,deleteIntegrationSecret,verifyIntegrationExecution,sendIntegrationTest,verifyIntegrationInference,callIntegrationTool,syncIntegrationVault,searchIntegrationVault,readGithubResource,listAlerts,markAlertsRead,type Alert,subscribeIntegrationEvents,
+  import {AuthApiError,hasSessionToken,changeNotice,getAppearance,getInbox,saveAppearance,listIntegrations,integrationAction,deleteIntegration,deleteIntegrationSecret,verifyIntegrationExecution,sendIntegrationTest,verifyIntegrationInference,callIntegrationTool,syncIntegrationVault,searchIntegrationVault,readGithubResource,writeGithubResource,listAlerts,markAlertsRead,type Alert,subscribeIntegrationEvents,
     type AgentRegistry,type Integration,type IntegrationKind,type IntegrationAction,type Appearance,type Notice,type NoticeChange,type Project} from './lib/api/auth';
   export let navigate:(key:string)=>void;
   export let route:string;
@@ -203,6 +203,29 @@
       }catch(e){say(i.id,failure(e));}
     });
   }
+  // Owner-confirmed GitHub writes (always one explicit action; pull requests are created as drafts).
+  const ghForms:Record<string,Array<[string,string,boolean]>>={
+    issues:[['title','Title',true],['body','Body',false]],
+    branches:[['name','New branch',true],['from','From branch (default branch if empty)',false]],
+    files:[['path','File path',true],['branch','Branch',true],['content','Content',true],['message','Commit message',true]],
+    pulls:[['title','Title',true],['head','Head branch',true],['base','Base branch',true],['body','Body',false]]
+  };
+  let ghAction:Record<string,string>={}, ghVals:Record<string,Record<string,string>>={};
+  function setGh(id:string,k:string,v:string){ghVals={...ghVals,[id]:{...(ghVals[id]??{}),[k]:v}};}
+  function writeGithub(i:Integration){
+    if(!hasSessionToken()){reauth();return;}
+    const action=ghAction[i.id]??'issues';
+    const vals=ghVals[i.id]??{};
+    const fields:Record<string,string>={};
+    for(const [k,,req] of ghForms[action]??[]){const v=(vals[k]??'').trim();if(v)fields[k]=v;else if(req){say(i.id,en?'Complete the required fields first.':'Lengkapi kolom wajib terlebih dahulu.');return;}}
+    if(!confirm(en?`This creates one ${action==='pulls'?'draft pull request':action==='files'?'file commit':action.slice(0,-1)} in the configured repository on GitHub. Continue?`:`Ini membuat satu ${action==='pulls'?'draft pull request':action==='files'?'commit file':action==='issues'?'issue':'branch'} di repositori yang dikonfigurasi di GitHub. Lanjutkan?`))return;
+    void run(async()=>{
+      try{
+        const r=await writeGithubResource(i.id,action,action==='pulls'?{...fields,draft:true}:fields);
+        say(i.id,`${action}: `+Object.entries(r).map(([k,v])=>`${k}=${String(v)}`).join(' · '));
+      }catch(e){say(i.id,failure(e));}
+    });
+  }
   function removeInstance(i:Integration){
     if(!hasSessionToken()){reauth();return;}
     void run(async()=>{await deleteIntegration(i.id);states=states.filter(x=>x.id!==i.id);});
@@ -368,6 +391,17 @@
                         {#if inst.kind==='obsidian'&&inst.enabled&&inst.status==='connected'}<button class="btn secondary compact" data-action="igVaultSync" data-value={inst.id} disabled={busy} on:click={()=>syncVault(inst)}><span>{en?'Sync vault':'Sinkronkan vault'}</span></button>{/if}
                         {#if inst.kind==='github'&&inst.enabled&&inst.status==='connected'}
                           {#each ['repositories','issues','pulls','branches','workflows','runs','projects'] as r (r)}<button class="btn secondary compact" data-action="igGithub" data-value={inst.id+':'+r} disabled={busy} on:click={()=>browseGithub(inst,r)}><span>{r}</span></button>{/each}
+                          <div class="od-stack g8" role="group" aria-label={en?'Create on GitHub':'Buat di GitHub'} data-gh-write>
+                            <div class="od-cluster g8">
+                              <select class="input" data-field="igGhAction" aria-label={en?'GitHub action':'Aksi GitHub'} bind:value={ghAction[inst.id]}>
+                                <option value="issues">{en?'Create issue':'Buat issue'}</option><option value="branches">{en?'Create branch':'Buat branch'}</option><option value="files">{en?'Commit new file':'Commit file baru'}</option><option value="pulls">{en?'Create draft pull request':'Buat draft pull request'}</option>
+                              </select>
+                              <button class="btn secondary compact" data-action="igGhWrite" data-value={inst.id} disabled={busy} on:click={()=>writeGithub(inst)}><span>{en?'Create':'Buat'}</span></button>
+                            </div>
+                            {#each ghForms[ghAction[inst.id]??'issues']??[] as [k,label,req] (k)}
+                              <input class="input" data-field={'igGh-'+k} aria-label={label} placeholder={label+(req?' *':'')} maxlength={k==='content'?20000:256} value={ghVals[inst.id]?.[k]??''} on:input={e=>setGh(inst.id,k,e.currentTarget.value)}/>
+                            {/each}
+                          </div>
                         {/if}
                         {#if item.def?.delivery_check&&inst.enabled&&inst.status==='connected'}<button class="btn secondary compact" data-action="igSendTest" data-value={inst.id} disabled={busy} on:click={()=>sendTest(inst)}><span>{en?'Send test notification':'Kirim notifikasi uji'}</span></button>{/if}
                         <button class="btn secondary compact" data-action="igEdit" data-value={inst.id} disabled={busy} on:click={()=>dlg.open(inst.kind,inst)}><span>{en?'Edit':'Sunting'}</span></button>

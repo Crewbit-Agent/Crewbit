@@ -27,7 +27,7 @@ pub const READ: [&str; 7] = [
     "runs",
     "projects",
 ];
-pub const WRITE: [&str; 3] = ["issues", "branches", "pulls"];
+pub const WRITE: [&str; 4] = ["issues", "branches", "files", "pulls"];
 
 fn valid_repo(r: &str) -> bool {
     r.len() <= 140
@@ -39,6 +39,37 @@ fn valid_repo(r: &str) -> bool {
             };
             ok(o) && ok(n) && n != ".." && o != ".."
         })
+}
+/// A repository-relative file path of safe characters: no `..`, no hidden or `.git` segments, no leading `/`.
+fn valid_path(p: &str) -> bool {
+    !p.is_empty()
+        && p.len() <= 200
+        && p.split('/').all(|seg| {
+            !seg.is_empty()
+                && !seg.starts_with('.')
+                && seg
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+        })
+}
+/// Standard base64 (RFC 4648, padded); the Contents API requires it. Encoding only, not cryptography.
+fn base64(data: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
+    for chunk in data.chunks(3) {
+        let n = chunk
+            .iter()
+            .enumerate()
+            .fold(0u32, |a, (k, b)| a | (u32::from(*b) << (16 - 8 * k)));
+        for k in 0..4 {
+            if k <= chunk.len() {
+                out.push(char::from(T[((n >> (18 - 6 * k)) & 63) as usize]));
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
 }
 /// A Git ref name made only of safe characters (no `..`, no leading/trailing `/`).
 pub fn valid_ref(b: &str) -> bool {
@@ -344,6 +375,16 @@ pub async fn write(i: &Input, action: &str, input: &Value) -> Result<Value, &'st
                 let v = call(i, &sess, "POST", &format!("/repos/{repo}/git/refs"), Some(&json!({"ref": format!("refs/heads/{name}"), "sha": sha}))).await?;
                 Ok(json!({"ref": s(&v["ref"], 220), "sha": s(&v["object"]["sha"], 40)}))
             }
+            "files" => {
+                let path = text("path", 200, true)?.filter(|p| valid_path(p)).ok_or("INVALID_INPUT")?;
+                let branch = text("branch", 200, true)?.filter(|b| valid_ref(b)).ok_or("INVALID_INPUT")?;
+                let content = text("content", 20_000, true)?.ok_or("INVALID_INPUT")?;
+                let message = text("message", 256, true)?.ok_or("INVALID_INPUT")?;
+                // Create-only: an existing file makes GitHub answer 422, so nothing is ever overwritten.
+                let v = call(i, &sess, "PUT", &format!("/repos/{repo}/contents/{path}"),
+                    Some(&json!({"message": message, "content": base64(content.as_bytes()), "branch": branch}))).await?;
+                Ok(json!({"path": s(&v["content"]["path"], 220), "commit": s(&v["commit"]["sha"], 40), "url": s(&v["commit"]["html_url"], 300)}))
+            }
             _ => {
                 let title = text("title", 256, true)?.ok_or("INVALID_INPUT")?;
                 let head = text("head", 200, true)?.filter(|h| valid_ref(h)).ok_or("INVALID_INPUT")?;
@@ -367,6 +408,37 @@ pub async fn write(i: &Input, action: &str, input: &Value) -> Result<Value, &'st
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn base64_matches_rfc4648_vectors_and_paths_are_confined() {
+        for (raw, enc) in [
+            ("", ""),
+            ("f", "Zg=="),
+            ("fo", "Zm8="),
+            ("foo", "Zm9v"),
+            ("foob", "Zm9vYg=="),
+            ("fooba", "Zm9vYmE="),
+            ("foobar", "Zm9vYmFy"),
+        ] {
+            assert_eq!(base64(raw.as_bytes()), enc);
+        }
+        assert!(valid_path("verification/crewbit-1.md") && valid_path("a.txt"));
+        for bad in [
+            "",
+            "/a",
+            "a/",
+            "a//b",
+            "../a",
+            "a/../b",
+            ".git/config",
+            ".github/x",
+            "a b",
+            "a?b",
+            "a\\b",
+        ] {
+            assert!(!valid_path(bad), "{bad}");
+        }
+    }
 
     // Pure validation: nothing reaches GitHub for malformed input.
     #[test]

@@ -4163,7 +4163,7 @@
       },
       "post": {
         "operationId": "writeGithubResource",
-        "summary": "Owner-confirmed create of an issue, branch or pull request in the configured repository",
+        "summary": "Owner-confirmed create of an issue, branch, file commit (create-only) or pull request in the configured repository",
         "security": [
           {
             "sessionCookie": []
@@ -4188,6 +4188,7 @@
               "enum": [
                 "issues",
                 "branches",
+                "files",
                 "pulls"
               ]
             }

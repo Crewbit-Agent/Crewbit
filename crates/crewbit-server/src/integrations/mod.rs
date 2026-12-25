@@ -1000,6 +1000,10 @@ fn smoke_outcome(
     if ok {
         caps.push("execution_verified".into());
     }
+    // A rejected sign-in overrides the (presence-only) CLI login check until the next probe says otherwise.
+    if result == Err("EXECUTION_AUTH_FAILED") {
+        details["authentication"] = json!("rejected");
+    }
     probe::Outcome {
         status: if row.status == "connected" {
             "connected"
@@ -1308,8 +1312,8 @@ async fn github_read(
     )
 }
 
+// No `deny_unknown_fields`: serde cannot combine it with `flatten`; every field is validated by name in `github_ops::write`.
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 struct GithubWrite {
     confirm: bool,
     #[serde(flatten)]

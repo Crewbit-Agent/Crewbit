@@ -2868,7 +2868,7 @@ export interface paths {
         /** Read a whitelisted GitHub resource as the instance actor (supervised gh, scoped token or own App) */
         get: operations["readGithubResource"];
         put?: never;
-        /** Owner-confirmed create of an issue, branch or pull request in the configured repository */
+        /** Owner-confirmed create of an issue, branch, file commit (create-only) or pull request in the configured repository */
         post: operations["writeGithubResource"];
         delete?: never;
         options?: never;
@@ -4801,7 +4801,7 @@ export interface operations {
             header?: never;
             path: {
                 id: string;
-                resource: "issues" | "branches" | "pulls";
+                resource: "issues" | "branches" | "files" | "pulls";
             };
             cookie?: never;
         };

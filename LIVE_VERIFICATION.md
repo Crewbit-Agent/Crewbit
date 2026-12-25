@@ -1,6 +1,6 @@
 # Crewbit — Live Verification Procedures (T20, #22)
 
-Status of this document: **procedures**. Gate A (production implementation, 17/17) is done in code; Gate B (real owner-configured acceptance, 17/17) needs the owner. Only non-billable observations on the development host were made by an agent (see "Host observations" below). Live
+Status of this document: **procedures plus recorded Gate B evidence** (section "Gate B results" at the end). Gate A (production implementation, 17/17) is done in code. Gate B (real acceptance) is partly done with owner-authorised runs; the rest waits for owner-supplied endpoints or credentials. Configuration checklist and UI guide: [INTEGRATIONS_GUIDE.md](INTEGRATIONS_GUIDE.md). Live
 verification needs the owner's explicit authorization per integration, and every credential is entered by the owner
 through the Crewbit **Integrations** screen (stored encrypted on the server). Credentials are never pasted into
 GitHub issues, pull requests, logs, chat or test files.
@@ -74,7 +74,7 @@ short prompt, a few hundred tokens); **msg** = one visible message in the owner'
 
 ## What stays pending until the owner authorizes live runs
 
-* Every row above is *live verification pending*; none is claimed live verified.
+* The per-integration table above is the procedure. Which integrations are verified is recorded only in "Gate B results" below; every integration not listed there as verified remains *live verification pending*.
 * GitHub official identity (maintainer manifest) and co-author trailer acceptance (T09/T23) need two authorized
   disposable repositories and are outside T20.
 * Task dispatch, cancellation, checkpoints and reassignment are not implemented by T20 and are not claimed.
@@ -92,7 +92,7 @@ short prompt, a few hundred tokens); **msg** = one visible message in the owner'
 | HTTP Agent Adapter | *Verify execution* → `POST {url}/crewbit/v1/runs` then `GET …/runs/{id}` | quota (one short run) | `Execution ready` when the run completes with the expected marker |
 | MCP | tool buttons (allow-listed tools only) → `POST /integrations/{id}/tools/call` | depends on the tool | bounded text result; `TOOL_NOT_ALLOWED` / `TOOL_NOT_ADVERTISED` otherwise |
 | Obsidian | *Sync vault*, search box → `POST …/vault/sync`, `GET …/vault/notes?q=` | none (read-only) | counts of new/changed/unchanged/removed notes; FTS results. Writes (`POST …/vault/write`) need a `read_write` vault and an `expected_hash` |
-| GitHub | resource buttons → `GET …/github/{repositories,issues,pulls,branches,workflows,runs,projects}`; writes `POST …/github/{issues,branches,pulls}` | none (reads) / modifies the repository (writes, `confirm` required) | compact listings; writes only in the configured repository |
+| GitHub | resource buttons → `GET …/github/{repositories,issues,pulls,branches,workflows,runs,projects}`; **Create** panel → writes `POST …/github/{issues,branches,files,pulls}` (`files` = create-only commit of one new file) | none (reads) / modifies the repository (writes, `confirm` required) | compact listings; writes only in the configured repository |
 | Telegram / Discord / Email / Webhooks | checkbox *Send Crewbit alerts through this channel* (`notify_alerts`) | 1 message per alert | alert delivered with ≤3 attempts; a failure becomes an in-app alert only |
 
 Authorizations still required from the owner before any of these is run: billable inference and agent runs, repository
@@ -107,3 +107,88 @@ unverified: no documented status command); GitHub supervised session connected a
 read-only `repositories` listing returned HTTP 200 through the real API. Nothing was executed, billed, sent or modified.
 Hermes, MCP, adapter, providers, Telegram, Discord, SMTP and a webhook receiver have no endpoint on this host; they are
 *not configured*, not "failed".
+
+## Gate B results (recorded 2026-12-26, development host, real software only)
+
+Method: a throw-away Crewbit server (isolated data directory, random loopback port) driven through the Crewbit UI in a
+browser, with the owner's existing Engine logins and the owner-authorised dedicated repository
+`abidmuhammad24/crewbit-integration-verification` (private). No mock servers, fake CLIs, dummy credentials or simulated
+responses. Direct `gh` calls were used only for independent read-back of GitHub evidence. The throw-away server,
+adapter token and data directory were deleted afterwards. No credential appears below.
+
+### Readiness matrix
+
+Gate A = production implementation; Gate B = real live verification. Evidence ids refer to the sections below.
+
+| Category | Integration | Gate A | Gate B | Actual evidence | Remaining blocker | Owner action |
+|---|---|---|---|---|---|---|
+| Engines | Hermes Agent | COMPLETE | BLOCKED — CREDENTIALS REQUIRED | none (no Hermes endpoint exists on the host) | endpoint + `API_SERVER_KEY` | enter URL/key in UI, authorise one run |
+| Engines | OpenCode | COMPLETE | VERIFIED (execution) | E1: *Execution ready*, `execution_verified`, v2.5.1. Authentication stays *unverified* (no status command exists) | — | — |
+| Engines | Codex | COMPLETE | BLOCKED — EXTERNAL SERVICE (host login expired) | E2: real run reached Codex; it reported an unrefreshable token (401). Crewbit now shows `EXECUTION_AUTH_FAILED` and marks authentication *rejected* instead of a generic failure | Codex login on the host is expired | run `codex login` on the host, then one **Verify execution** |
+| Engines | Claude Code | COMPLETE | VERIFIED (execution) | E1: *Execution ready*, `execution_verified`, 2.1.346 | — | — |
+| Engines | HTTP Agent Adapter | COMPLETE | PARTIALLY VERIFIED | E3: reference adapter on loopback with a random 43-char token connected through the UI; capabilities `dispatch · cancel · status` read live. Its run delegates to real Codex and failed on the same expired login; the adapter relayed `runtime_auth_failed` and Crewbit showed `EXECUTION_AUTH_FAILED` (no fabricated output) | Codex login (above) | after `codex login`, one **Verify execution** on the adapter |
+| Brains | OpenAI-compatible API | COMPLETE | BLOCKED — CREDENTIALS REQUIRED | none | endpoint + key; billable inference needs authorisation | enter in UI; authorise one **Verify inference** |
+| Brains | Anthropic-compatible API | COMPLETE | BLOCKED — CREDENTIALS REQUIRED | none | same | same |
+| Brains | Custom Provider | COMPLETE | BLOCKED — CREDENTIALS REQUIRED | none | same | same |
+| Tools | MCP Server | COMPLETE | BLOCKED — CREDENTIALS REQUIRED | none (no MCP endpoint supplied) | endpoint + token + one allow-listed non-destructive tool | enter in UI; authorise one tool call |
+| Knowledge | Local Markdown | COMPLETE | VERIFIED (create, search, update, restart persistence) | K1. Delete/archive does not exist in this release (buttons are disabled by design), so it is not claimed | scope decision if deletion is wanted | decide whether note deletion/archive is in scope |
+| Knowledge | Obsidian | COMPLETE | PARTIALLY VERIFIED | O1: real folder vault, read-only: connect, discovery (2 notes, `.obsidian` skipped), sync, search, outage handling, recovery. Not the owner's own vault | owner vault path | provide a server-visible vault path to repeat on it |
+| Source Control | GitHub | COMPLETE | PARTIALLY VERIFIED | G1: supervised `gh` mode, full flow through the UI (below). Scoped-token and own-App modes not verified (a different mode is not evidence) | token and App credentials | enter in UI; authorise the same flow per mode |
+| Notifications | In-app | COMPLETE | VERIFIED | N1: alerts from real events, persistence, unread, mark-all-read, SSE, restart persistence | per-alert mark-read and preferences UI are not in the UI (preferences button is disabled; later issue) | — |
+| Notifications | Telegram | COMPLETE | BLOCKED — CREDENTIALS REQUIRED | none | bot token + chat; one message needs authorisation | enter in UI; authorise one message |
+| Notifications | Discord | COMPLETE | BLOCKED — CREDENTIALS REQUIRED | none | webhook URL | same |
+| Notifications | Email | COMPLETE | BLOCKED — CREDENTIALS REQUIRED | none | SMTP settings + recipient | same |
+| Notifications | Webhooks | COMPLETE | BLOCKED — CREDENTIALS REQUIRED | none | receiver URL + token | same |
+
+Totals: Gate A 17/17 COMPLETE. Gate B: VERIFIED 4 (OpenCode, Claude Code, Local Markdown, In-app), PARTIALLY VERIFIED
+3 (HTTP Agent Adapter, Obsidian, GitHub), BLOCKED 10 (Codex: host login; Hermes, three Brains, MCP, four channels:
+credentials). **T20 stays open; Gate B is not 17/17.**
+
+### Evidence
+
+* **E1 OpenCode, Claude Code** — UI: Set up → Save → Connect → **Verify execution** (confirmed), once each, empty temporary
+  directory, fixed prompt `Reply with exactly this text and nothing else: CREWBIT_SMOKE_OK`; the card showed
+  *Execution ready*, `execution ready: true`, capability `execution_verified`.
+* **E2 Codex** — Connect: *Healthy, codex-cli 0.162.1, Authentication verified* (presence-only check). **Verify
+  execution**: failed. One diagnostic run of the same command outside Crewbit printed `Failed to refresh token … log out
+  and sign in again` and `401`. Defect found and fixed in this change: the failure was reported as "did not return the
+  expected answer" and authentication stayed "verified". Now: stderr is classified (never stored or shown),
+  `EXECUTION_AUTH_FAILED` with an actionable message, and authentication is shown as *rejected*.
+* **E3 HTTP Agent Adapter** — setup used the *Allow local* option and the adapter's bearer token typed into the dialog.
+* **K1 Local Markdown** — no Obsidian, agent or Brain configured. UI: Knowledge → **New note** (unique id
+  `gbk…`), search found it (API and UI list: 1 hit), **Edit** replaced the content, the old marker returned 0 hits and
+  the new marker 1 (index consistent), 2 immutable versions; server restarted: 1 hit for the new marker, 0 for the old,
+  2 versions.
+* **O1 Obsidian** — temporary vault with `alpha.md` (front matter, unique term), `projects/beta.md`, `.obsidian/`.
+  Connect → *Connected*; **Sync vault** → `Synced 2 notes: 2 new, 0 changed, 0 unchanged, 0 removed`; search for the
+  unique term returned `alpha.md`. Folder moved away → **Test** → *Unavailable · VAULT_NOT_FOUND*; folder restored →
+  **Test** → *Connected*. Read-only: nothing was written.
+* **N1 In-app** — the two alerts above were produced by Crewbit itself from those real transitions
+  (`integration.unavailable` error, `integration.recovered` info), listed by `GET /api/v1/alerts` (unread 2), shown in the
+  Alerts panel, **Mark all as read** → unread 0, two SSE `integration.state` events observed, after a server restart the
+  two alerts were still present (unread 0). Defect found and fixed: alerts for single-instance kinds read
+  " is unavailable" (empty name); they now name the integration.
+* **G1 GitHub (supervised mode, repository `abidmuhammad24/crewbit-integration-verification`, actor
+  `abidmuhammad24`)** — defects found and fixed first: (1) supervised mode refused a repository, so all repository
+  actions failed `REPOSITORY_NOT_CONFIGURED`; (2) every write failed JSON deserialization (`deny_unknown_fields` with
+  `flatten`), so the write API had never worked; (3) no UI for writes; (4) no commit/push action, so a PR could not
+  exist. Through the UI: Connect → `actor_verified · repository_access`; reads (before): repositories listed with the
+  repository, branches `development · main`, issues/pulls/workflows/runs none, projects read returned the owner's
+  untitled user project (read only, nothing created). **Create** panel: issue
+  [#1](https://github.com/abidmuhammad24/crewbit-integration-verification/issues/1) → branch
+  `issue/1-crewbit-verify-my3gyekf` from `development` (sha `5083ee00cb2db147376478d8cd174000445025f4`) → new file
+  `verification/crewbit-my3gyekf.md` committed as `e943fcd7c3a28c26597ebac8ffe98b0941c2cfdd` → draft PR
+  [#2](https://github.com/abidmuhammad24/crewbit-integration-verification/pull/2) (`issue/1-… → development`). Reads
+  (after) listed the branch, the issue and the PR. Independent `gh` read-back: PR #2 open, draft, base `development`,
+  head sha `e943fcd7…`, one commit, author `abidmuhammad24`; issue #1 open; commit author/committer `abidmuhammad24`
+  (unsigned, `verified: false`; no Co-authored-by trailer because attribution is opt-in and off); repository private,
+  default branch `main`; **0 GitHub Actions runs** (the repository has no workflow, so no CI status exists and none
+  is claimed). Nothing was merged or deleted; the verification issue, branch and PR are left open for the owner.
+  Not verified: GitHub Projects synchronisation (Crewbit lists user Projects read-only; creating or updating items is
+  not implemented in T20 and no Project was created), scoped-token and own-App modes, contributor attribution,
+  human-approval workflow (T09/T23 scope).
+
+### Resource and quality gates (this change)
+
+`cargo fmt --check`, `cargo clippy --workspace --all-targets -D warnings`, `cargo test --workspace`, eslint, svelte-check,
+vitest, contracts check, build, Playwright, scans: see the PR description for the exact output and sizes.

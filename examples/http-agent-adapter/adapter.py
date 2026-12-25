@@ -33,6 +33,8 @@ COMMANDS = {
     "claude": lambda p, d: ["claude", "-p", p, "--output-format", "text", "--no-session-persistence", "--permission-mode", "plan"],
     "opencode": lambda p, d: ["opencode", "run", p],
 }
+AUTH_MARKERS = ("could not be refreshed", "sign in again", "log in again", "unauthorized (401)", "401 unauthorized",
+                "invalid api key", "not logged in", "please run /login", "authentication_error")
 RUNS = {}
 LOCK = threading.Lock()
 
@@ -41,11 +43,11 @@ def execute(run_id, prompt):
     work = tempfile.mkdtemp(prefix="crewbit-adapter-")
     try:
         proc = subprocess.Popen(COMMANDS[RUNTIME](prompt, work), cwd=work, stdin=subprocess.DEVNULL,
-                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         with LOCK:
             RUNS[run_id]["proc"] = proc
         try:
-            out, _ = proc.communicate(timeout=TIMEOUT)
+            out, err = proc.communicate(timeout=TIMEOUT)
         except subprocess.TimeoutExpired:
             proc.kill(); proc.communicate()
             status, out = "failed", "timeout"
@@ -53,6 +55,8 @@ def execute(run_id, prompt):
             with LOCK:
                 cancelled = RUNS[run_id]["status"] == "cancelled"
             status = "cancelled" if cancelled else ("completed" if proc.returncode == 0 else "failed")
+            if status == "failed" and any(m in (err or "").lower() for m in AUTH_MARKERS):
+                out = "runtime_auth_failed"  # the runtime's own sign-in was rejected; stderr itself is never relayed
     except OSError:
         status, out = "failed", "runtime unavailable"
     finally:

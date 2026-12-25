@@ -103,6 +103,7 @@ pub(super) fn exec_data(
         None,
         stdin,
         1024 * 1024,
+        false,
     )
 }
 fn exec_in(
@@ -113,7 +114,55 @@ fn exec_in(
     limit: Duration,
     cwd: Option<&std::path::Path>,
 ) -> Result<String, &'static str> {
-    run_cmd(binary, args, path, extra_env, limit, cwd, None, 16 * 1024)
+    run_cmd(
+        binary,
+        args,
+        path,
+        extra_env,
+        limit,
+        cwd,
+        None,
+        16 * 1024,
+        false,
+    )
+}
+/// Like `exec_in`, but classifies an expired/rejected CLI login from stderr (never returned or logged).
+fn exec_in_auth(
+    binary: &str,
+    args: &[&str],
+    path: Option<&std::ffi::OsStr>,
+    extra_env: &[(&str, OsString)],
+    limit: Duration,
+    cwd: Option<&std::path::Path>,
+) -> Result<String, &'static str> {
+    run_cmd(
+        binary,
+        args,
+        path,
+        extra_env,
+        limit,
+        cwd,
+        None,
+        16 * 1024,
+        true,
+    )
+}
+/// Stderr phrases the supported CLIs print when the stored login was rejected or can no longer be refreshed.
+fn looks_unauthenticated(stderr: &str) -> bool {
+    let s = stderr.to_ascii_lowercase();
+    [
+        "could not be refreshed",
+        "sign in again",
+        "log in again",
+        "unauthorized (401)",
+        "401 unauthorized",
+        "invalid api key",
+        "not logged in",
+        "please run /login",
+        "authentication_error",
+    ]
+    .iter()
+    .any(|m| s.contains(m))
 }
 #[allow(clippy::too_many_arguments)]
 fn run_cmd(
@@ -125,6 +174,7 @@ fn run_cmd(
     cwd: Option<&std::path::Path>,
     stdin: Option<Vec<u8>>,
     cap: u64,
+    classify_auth: bool,
 ) -> Result<String, &'static str> {
     let mut cmd = Command::new(binary);
     cmd.args(args)
@@ -135,7 +185,11 @@ fn run_cmd(
             Stdio::null()
         })
         .stdout(Stdio::piped())
-        .stderr(Stdio::null());
+        .stderr(if classify_auth {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        });
     if let Some(dir) = cwd {
         cmd.current_dir(dir);
     }
@@ -166,6 +220,15 @@ fn run_cmd(
         }
         out
     });
+    let mut stderr = child.stderr.take();
+    let err_reader = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(s) = stderr.as_mut() {
+            let _ = s.by_ref().take(64 * 1024).read_to_end(&mut buf);
+            let _ = std::io::copy(s, &mut std::io::sink());
+        }
+        String::from_utf8_lossy(&buf).into_owned()
+    });
     let deadline = Instant::now() + limit;
     let status = loop {
         match child.try_wait() {
@@ -179,7 +242,11 @@ fn run_cmd(
         }
     };
     let out = reader.join().unwrap_or_default();
+    let err_text = err_reader.join().unwrap_or_default();
     if !status.success() {
+        if classify_auth && looks_unauthenticated(&err_text) {
+            return Err("EXECUTION_AUTH_FAILED");
+        }
         return Err("PROBE_FAILED");
     }
     Ok(out)
@@ -306,7 +373,7 @@ fn smoke_cli(binary: &str, path: Option<&std::ffi::OsStr>) -> Result<(), &'stati
             return Err("EXECUTION_UNSUPPORTED");
         }
     };
-    let res = exec_in(
+    let res = exec_in_auth(
         binary,
         &args,
         path,
@@ -377,6 +444,9 @@ async fn smoke_run_api(i: &Input, prefix: &str) -> Result<(), &'static str> {
                 } else {
                     Err("EXECUTION_FAILED")
                 };
+            }
+            Some("failed") if v["output"].as_str() == Some("runtime_auth_failed") => {
+                return Err("EXECUTION_AUTH_FAILED");
             }
             Some("failed" | "cancelled" | "interrupted") => return Err("EXECUTION_FAILED"),
             _ => {}

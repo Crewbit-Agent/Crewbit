@@ -44,6 +44,26 @@ pub async fn raise(c: &mut SqliteConnection, a: &Alert, now: i64) -> Option<Stri
     Some(id)
 }
 
+/// Display name for integrations that carry no owner-chosen name (single-instance kinds use their kind as id):
+/// `claude_code` becomes "Claude Code".
+fn kind_label(id: &str) -> String {
+    let label = id
+        .split(['_', '-'])
+        .filter(|w| !w.is_empty())
+        .map(|w| {
+            let mut c = w.chars();
+            c.next()
+                .map_or_else(String::new, |f| f.to_uppercase().chain(c).collect())
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    if label.is_empty() {
+        "Integration".to_owned()
+    } else {
+        label
+    }
+}
+
 /// Alert for a probe-driven transition, if the transition deserves one.
 pub fn transition(
     name: &str,
@@ -56,6 +76,11 @@ pub fn transition(
         return None;
     }
     let name = notify::plain(name, 80);
+    let name = if name.is_empty() {
+        kind_label(id)
+    } else {
+        name
+    };
     if after == "unavailable" && before != "disabled" {
         return Some(Alert {
             kind: "integration.unavailable",
@@ -162,4 +187,19 @@ pub type Row = (
 );
 pub fn view(r: &Row) -> Value {
     json!({"id": r.0, "kind": r.1, "severity": r.2, "entity_id": r.3, "summary": r.4, "created_at": r.5, "read": r.6.is_some()})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Single-instance kinds carry no owner-chosen name; the alert must still name the integration.
+    #[test]
+    fn unnamed_integrations_are_named_after_their_kind() {
+        let a = transition("", "claude_code", "connected", "unavailable", Some("X")).unwrap();
+        assert_eq!(a.summary, "Claude Code is unavailable (X).");
+        let r = transition("", "obsidian", "unavailable", "connected", None).unwrap();
+        assert_eq!(r.summary, "Obsidian is available again.");
+        assert!(transition("Named", "id", "connected", "connected", None).is_none());
+    }
 }

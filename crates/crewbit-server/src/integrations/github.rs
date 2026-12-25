@@ -45,20 +45,23 @@ pub async fn probe(i: &Input) -> Outcome {
         "own_app" => app(i, coauthor).await,
         _ => {
             let path = i.search_path.clone();
-            tokio::task::spawn_blocking(move || supervised(path.as_deref(), coauthor))
-                .await
-                .unwrap_or_else(|_| {
-                    failed(
-                        "PROBE_FAILED",
-                        tiers(Value::Null, "unknown", "not_applicable", "unverified"),
-                    )
-                })
+            let repo = i.config["repository"].as_str().map(str::to_owned);
+            tokio::task::spawn_blocking(move || {
+                supervised(path.as_deref(), coauthor, repo.as_deref())
+            })
+            .await
+            .unwrap_or_else(|_| {
+                failed(
+                    "PROBE_FAILED",
+                    tiers(Value::Null, "unknown", "not_applicable", "unverified"),
+                )
+            })
         }
     }
 }
 
 /// Supervised mode: the owner's own `gh` session (never stored here) names the verified actor.
-fn supervised(path: Option<&std::ffi::OsStr>, coauthor: bool) -> Outcome {
+fn supervised(path: Option<&std::ffi::OsStr>, coauthor: bool, repo: Option<&str>) -> Outcome {
     let env: Vec<(&str, OsString)> = ["HOME", "GH_CONFIG_DIR", "XDG_CONFIG_HOME"]
         .iter()
         .filter_map(|k| std::env::var_os(k).map(|v| (*k, v)))
@@ -82,11 +85,29 @@ fn supervised(path: Option<&std::ffi::OsStr>, coauthor: bool) -> Outcome {
             d["mode"] = json!("supervised");
             d["actor"] = json!({"login": login, "id": id, "type": v["type"].as_str().filter(|t| *t == "User" || *t == "Bot").unwrap_or("Unknown")});
             d["attribution"] = pending;
+            let mut caps = vec!["actor_verified"];
+            // The configured repository (needed by repository reads and confirmed writes) must be reachable with push rights.
+            if let Some(repo) = repo {
+                match exec("gh", &["api", &format!("/repos/{repo}")], path, &env) {
+                    Ok(body) => {
+                        let (facts, write) =
+                            repo_facts(&serde_json::from_str(&body).unwrap_or(Value::Null));
+                        d["repository"] = facts;
+                        if !write {
+                            return failed("INSUFFICIENT_PERMISSIONS", d);
+                        }
+                        caps.push("repository_access");
+                        d["capability"] = json!("verified");
+                    }
+                    Err("PROBE_FAILED") => return failed("REPO_NOT_ACCESSIBLE", d),
+                    Err(e) => return failed(e, d),
+                }
+            }
             Outcome {
                 status: "connected",
                 version: Some(login.to_owned()),
                 error: None,
-                caps: vec!["actor_verified"],
+                caps,
                 details: d,
             }
         }
