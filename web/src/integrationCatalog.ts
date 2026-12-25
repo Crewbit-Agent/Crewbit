@@ -93,6 +93,22 @@ export function stateLabel(i:Pick<Integration,'status'|'error_code'|'last_probe_
   return en?'Unverified':'Belum diverifikasi';
 }
 const errors:Readonly<Record<string,readonly [string,string]>>={
+  RATE_LIMITED:['The service is rate limiting requests. Try again later.','Layanan membatasi permintaan. Coba lagi nanti.'],
+  NO_MODEL_SELECTED:['No model is available. Set a default model or add models manually.','Tidak ada model. Atur model default atau tambahkan model manual.'],
+  MODEL_OR_ENDPOINT_NOT_FOUND:['The endpoint or model was not found.','Endpoint atau model tidak ditemukan.'],
+  PROVIDER_REJECTED_REQUEST:['The provider rejected the request (check the model name).','Provider menolak permintaan (periksa nama model).'],
+  PROVIDER_ERROR:['The provider returned a server error.','Provider mengembalikan kesalahan server.'],
+  EMPTY_COMPLETION:['The provider answered without any text.','Provider menjawab tanpa teks.'],
+  TOOL_NOT_ALLOWED:['This tool is not on the allow-list.','Tool ini tidak ada dalam daftar izin.'],
+  TOOL_NOT_ADVERTISED:['The server does not advertise this tool.','Server tidak mengiklankan tool ini.'],
+  TOOL_PROTOCOL_ERROR:['The MCP server returned an error for the call.','Server MCP mengembalikan kesalahan untuk panggilan.'],
+  VAULT_NOT_FOUND:['The vault folder was not found on the server.','Folder vault tidak ditemukan di server.'],
+  VAULT_READ_ONLY:['This vault is read only.','Vault ini hanya-baca.'],
+  CONFLICT:['The file changed since it was read. Nothing was overwritten.','Berkas berubah sejak dibaca. Tidak ada yang ditimpa.'],
+  REPOSITORY_NOT_CONFIGURED:['Set a repository (owner/name) on this connection first.','Atur repositori (pemilik/nama) pada koneksi ini terlebih dahulu.'],
+  UNSUPPORTED_FOR_APP:['GitHub Projects need a user token or a supervised session, not an App.','GitHub Projects membutuhkan token pengguna atau sesi terawasi, bukan App.'],
+  FORBIDDEN:['GitHub denied this operation (permissions or scopes).','GitHub menolak operasi ini (izin atau scope).'],
+
   BINARY_NOT_FOUND:['The command was not found on the server.','Perintah tidak ditemukan di server.'],
   PROBE_TIMEOUT:['The command did not answer within 3 seconds.','Perintah tidak menjawab dalam 3 detik.'],
   SECRET_STORE_UNAVAILABLE:['The credential store is unavailable (key missing or unreadable). Nothing was changed.','Penyimpanan kredensial tidak tersedia (kunci hilang atau tidak terbaca). Tidak ada yang diubah.'],
@@ -174,6 +190,19 @@ export function deliveryLine(i:Integration,en:boolean){
   if(!d)return '';
   const when=d.at?new Date(d.at).toLocaleString(en?'en-US':'id-ID'):'';
   return d.ok?(en?`Test notification delivered ${when}`:`Notifikasi uji terkirim ${when}`):(en?`Test notification failed: ${probeError(d.error,true)}`:`Notifikasi uji gagal: ${probeError(d.error,false)}`);
+}
+/** Inference result recorded by the owner-confirmed request (never the prompt, answer or key). */
+export function inferenceLine(i:Integration,en:boolean){
+  const d=(i.details as Record<string,unknown>|undefined)?.inference as {verified?:boolean;model?:string;streamed?:boolean;input_tokens?:number|null;output_tokens?:number|null;latency_ms?:number;error?:string|null}|undefined;
+  if(!d)return '';
+  if(!d.verified)return en?`Inference check failed: ${probeError(d.error,true)}`:`Pemeriksaan inferensi gagal: ${probeError(d.error,false)}`;
+  const tok=d.input_tokens!=null||d.output_tokens!=null?` · ${d.input_tokens??'?'}→${d.output_tokens??'?'} ${en?'tokens':'token'}`:'';
+  return `${en?'Inference ready':'Inferensi siap'} · ${d.model??''}${d.streamed?' · stream':''}${tok} · ${d.latency_ms??0} ms`;
+}
+/** Implementation and connection are different facts: a kind can be fully built yet not configured. */
+export function implementationLine(i:{status:string}|undefined,en:boolean){
+  const conn=!i?(en?'Not configured':'Belum dikonfigurasi'):i.status==='connected'?(en?'Connected':'Terhubung'):i.status==='detected'?(en?'Detected':'Terdeteksi'):i.status==='unavailable'?(en?'Unavailable':'Tidak tersedia'):i.status==='disabled'?(en?'Configured, disabled':'Terkonfigurasi, nonaktif'):(en?'Not verified':'Belum diverifikasi');
+  return `${en?'Implementation: available':'Implementasi: tersedia'} · ${en?'Connection':'Koneksi'}: ${conn}`;
 }
 export function attributionLine(i:Integration,en:boolean){
   const a=(i.details as Record<string,unknown>|undefined)?.attribution as {state?:string;opted_in?:boolean}|undefined;

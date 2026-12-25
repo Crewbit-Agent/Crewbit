@@ -82,7 +82,7 @@ import type {Integration,IntegrationKind} from './lib/api/auth';
 import {backoffText,probeError,stateLabel} from './integrationCatalog';
 const inst=(o:Partial<Integration>):Integration=>({id:'x',kind:'codex',name:'x',enabled:true,status:'detected',observed_version:null,error_code:null,last_probe_at:null,
   config_revision:1,capabilities:[],config:{},details:{},has_secret:false,secret_version:null,retry_after_ms:null,...o} as Integration);
-const kind=(k:string,o:Partial<IntegrationKind>={}):IntegrationKind=>({kind:k,supported:true,unsupported_reason:null,multiple:false,secret:false,execution_check:false,delivery_check:false,...o});
+const kind=(k:string,o:Partial<IntegrationKind>={}):IntegrationKind=>({kind:k,supported:true,unsupported_reason:null,multiple:false,secret:false,execution_check:false,delivery_check:false,inference_check:false,...o});
 
 test('a detected CLI is never Healthy; only network or vault verification is (T20)',()=>{
   const cli=integrationCatalog(undefined,true,[inst({})],[kind('codex')]).find(m=>m.id==='codex')!;

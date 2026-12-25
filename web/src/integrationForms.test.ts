@@ -66,7 +66,7 @@ test('GitHub fields follow the chosen mode: supervised needs no credential, toke
 test('Telegram, Discord and e-mail forms validate their own fields and require credentials (T20)',()=>{
   expect(validate('telegram',{...initialValues('telegram'),name:'Ops'},true,false)).toMatchObject({secret:'This field is required.',chat_id:'This field is required.'});
   expect(validate('telegram',{...initialValues('telegram'),name:'Ops',secret:'1:a',chat_id:'-100'},true,false)).toEqual({});
-  expect(payload('telegram',{...initialValues('telegram'),name:'Ops',secret:'1:a',chat_id:'-100'}).config).toEqual({chat_id:'-100',allow_local:false});
+  expect(payload('telegram',{...initialValues('telegram'),name:'Ops',secret:'1:a',chat_id:'-100'}).config).toEqual({chat_id:'-100',allow_local:false,notify_alerts:false});
   expect(validate('discord',{...initialValues('discord'),name:'A',secret:'https://example.com/x'},true,false).secret).toBe('Enter the full webhook URL from Discord.');
   expect(validate('discord',{...initialValues('discord'),name:'A',secret:'https://discord.com/api/webhooks/1/abc-DEF'},true,false)).toEqual({});
   const mail={...initialValues('email'),name:'Mail',host:'smtp.example.com',port:'587',username:'u',secret:'pw',from:'a@example.com',to:'b@example.com'};

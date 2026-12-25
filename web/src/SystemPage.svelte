@@ -1,13 +1,13 @@
 <script lang="ts">
   import {onMount} from 'svelte';
-  import {groups,integrationCatalog,providerProtocol,probeError,unsupportedReason,backoffText,tierSummary,instanceLine,securityState,deliveryLine,attributionLine} from './integrationCatalog';
+  import {groups,integrationCatalog,providerProtocol,probeError,unsupportedReason,backoffText,tierSummary,instanceLine,securityState,deliveryLine,attributionLine,inferenceLine,implementationLine,probeError as errText} from './integrationCatalog';
   import IntegrationDialogs from './IntegrationDialogs.svelte';
   import {policyFields} from './settingsPolicy';
   import AccessPanels from './AccessPanels.svelte';
   export let signOut:()=>Promise<void>;
   export let passwordChanged:()=>void;
   import Icon from './Icon.svelte';
-  import {AuthApiError,hasSessionToken,changeNotice,getAppearance,getInbox,saveAppearance,listIntegrations,integrationAction,deleteIntegration,deleteIntegrationSecret,verifyIntegrationExecution,sendIntegrationTest,subscribeIntegrationEvents,
+  import {AuthApiError,hasSessionToken,changeNotice,getAppearance,getInbox,saveAppearance,listIntegrations,integrationAction,deleteIntegration,deleteIntegrationSecret,verifyIntegrationExecution,sendIntegrationTest,verifyIntegrationInference,callIntegrationTool,syncIntegrationVault,searchIntegrationVault,readGithubResource,listAlerts,markAlertsRead,type Alert,subscribeIntegrationEvents,
     type AgentRegistry,type Integration,type IntegrationKind,type IntegrationAction,type Appearance,type Notice,type NoticeChange,type Project} from './lib/api/auth';
   export let navigate:(key:string)=>void;
   export let route:string;
@@ -110,11 +110,11 @@
     // Status changes arrive over SSE (no polling); bursts are coalesced into one list refresh.
     if(integrations)live=subscribeIntegrationEvents(()=>{
       if(refresh)clearTimeout(refresh);
-      refresh=setTimeout(()=>{if(mounted&&!busy)void reload();},150);
+      refresh=setTimeout(()=>{if(mounted&&!busy)void reload().then(loadAlerts);},150);
     });
     void run(async()=>{
       if(inbox)notices=await getInbox();
-      else if(integrations)await reload();
+      else if(integrations){await reload();await loadAlerts();}
       else if(!integrations){saved=await getAppearance()??saved;}
       ready=true;
     });
@@ -148,6 +148,59 @@
     void run(async()=>{
       const next=await sendIntegrationTest(i.id).catch(async e=>{await reload();throw e;});
       swap(next);
+    });
+  }
+  // Results of owner-confirmed actions (tool calls, vault, GitHub); text only, never credentials.
+  let outText:Record<string,string>={}, vq:Record<string,string>={}, args:Record<string,string>={};
+  let alerts:Alert[]=[], unreadAlerts=0;
+  const failure=(e:unknown)=>e instanceof AuthApiError?errText((e as AuthApiError&{problem?:{field_errors?:Array<{code:string}>}}).problem?.field_errors?.[0]?.code??null,en)||(en?'Request failed.':'Permintaan gagal.'):(en?'Request failed.':'Permintaan gagal.');
+  function say(id:string,text:string){outText={...outText,[id]:text};}
+  async function loadAlerts(){const r=await listAlerts().catch(()=>({notifications:[],unread:0}));alerts=r.notifications;unreadAlerts=r.unread;}
+  function readAlerts(){
+    if(!hasSessionToken()){reauth();return;}
+    void run(async()=>{await markAlertsRead({all:true});await loadAlerts();});
+  }
+  function verifyInference(i:Integration){
+    if(!hasSessionToken()){reauth();return;}
+    if(!confirm(en?'This sends one tiny inference request to the provider and may be billed to your account. Continue?':'Ini mengirim satu permintaan inferensi kecil ke provider dan dapat ditagihkan ke akun Anda. Lanjutkan?'))return;
+    void run(async()=>{swap(await verifyIntegrationInference(i.id).catch(async e=>{await reload();throw e;}));});
+  }
+  function callTool(i:Integration,tool:string){
+    if(!hasSessionToken()){reauth();return;}
+    let parsed:Record<string,unknown>={};
+    try{const t=(args[i.id]??'').trim();if(t)parsed=JSON.parse(t) as Record<string,unknown>;}catch{say(i.id,en?'Arguments must be a JSON object.':'Argumen harus berupa objek JSON.');return;}
+    if(!confirm(en?`Call the tool "${tool}" on this MCP server? It runs with the server's own permissions.`:`Panggil tool "${tool}" di server MCP ini? Tool berjalan dengan izin server itu sendiri.`))return;
+    void run(async()=>{
+      try{
+        const r=await callIntegrationTool(i.id,tool,parsed);
+        say(i.id,`${tool}${r.result.is_error?' (error)':''}: ${r.result.content.map(c=>c.text??`[${c.type}]`).join(' ').slice(0,400)}`);
+      }catch(e){say(i.id,failure(e));}
+    });
+  }
+  function syncVault(i:Integration){
+    if(!hasSessionToken()){reauth();return;}
+    void run(async()=>{
+      try{
+        const r=await syncIntegrationVault(i.id);
+        say(i.id,en?`Synced ${r.scanned} notes: ${r.added} new, ${r.updated} changed, ${r.unchanged} unchanged, ${r.removed} removed${r.truncated?' (truncated)':''}.`:`${r.scanned} catatan disinkronkan: ${r.added} baru, ${r.updated} berubah, ${r.unchanged} tetap, ${r.removed} dihapus${r.truncated?' (terpotong)':''}.`);
+      }catch(e){say(i.id,failure(e));}
+    });
+  }
+  function searchVault(i:Integration){
+    void run(async()=>{
+      try{
+        const r=await searchIntegrationVault(i.id,vq[i.id]??'');
+        say(i.id,r.notes.length?r.notes.map(n=>`${n.title} (${n.path})`).join(' · '):(en?'No matching notes. Sync the vault first.':'Tidak ada catatan yang cocok. Sinkronkan vault terlebih dahulu.'));
+      }catch(e){say(i.id,failure(e));}
+    });
+  }
+  function browseGithub(i:Integration,resource:string){
+    void run(async()=>{
+      try{
+        const r=await readGithubResource(i.id,resource);
+        const rows=(Object.values(r)[0]??[]) as Array<Record<string,unknown>>;
+        say(i.id,rows.length?`${resource}: `+rows.slice(0,8).map(x=>String(x.full_name??x.title??x.name??x.number??x.id)).join(' · '):`${resource}: ${en?'none':'tidak ada'}`);
+      }catch(e){say(i.id,failure(e));}
     });
   }
   function removeInstance(i:Integration){
@@ -201,6 +254,13 @@
     <p class="sys-deck">{description}</p>
   </div>
   {#if integrations}
+    {#if unreadAlerts}
+      <div class="panel od-stack g8" role="status" data-alerts aria-label={en?'Alerts':'Peringatan'}>
+        <p><b>{en?'Alerts':'Peringatan'}</b> · {unreadAlerts} {en?'unread':'belum dibaca'}</p>
+        {#each alerts.slice(0,5) as a (a.id)}<p class="muted" data-alert={a.kind}>{a.read?'':'● '}{a.summary}</p>{/each}
+        <div class="od-cluster g8"><button class="btn secondary compact" data-action="igAlertsRead" disabled={busy} on:click={readAlerts}><span>{en?'Mark all as read':'Tandai semua dibaca'}</span></button></div>
+      </div>
+    {/if}
     <div class="panel sys-band" role="group" aria-label={en?'Connection status':'Status koneksi'}>
       {#each summary as [label,count,icon,tone] (icon)}
         <div class="od-row"><span class={'tile-icon '+tone}><Icon name={icon}/></span>
@@ -275,6 +335,7 @@
                   <p>{#if item.adapter}{item.adapter.transport.toUpperCase()} · {item.adapter.capabilities.join(' · ')||'—'}
                     {:else if item.group==='models'}{en?'Protocol':'Protokol'}: {providerProtocol[item.id]?.[en?0:1]}. {en?'Endpoints are matched by protocol, not vendor. Discovery lists models; it does not prove inference works.':'Endpoint dicocokkan berdasarkan protokol, bukan vendor. Penemuan hanya menampilkan model; ini tidak membuktikan inferensi berjalan.'}
                     {:else if item.instances.length===0}{en?'No connection is stored for this integration.':'Tidak ada koneksi tersimpan untuk integrasi ini.'}{/if}</p>
+                  <p class="muted" data-integration-implementation>{implementationLine(item.instances[0],en)}</p>
                   {#each item.instances as inst (inst.id)}
                     <div class="od-stack g8" data-integration-instance={inst.id} data-integration-state={inst.status}>
                       <p><b>{inst.name}</b> · {instanceLine(inst,en)}</p>
@@ -282,9 +343,18 @@
                       {#if inst.status==='detected'}<p>{en?'Installed only. Authentication, capability and execution readiness are not verified.':'Hanya terpasang. Autentikasi, kapabilitas, dan kesiapan eksekusi belum diverifikasi.'}</p>{/if}
                       {#if securityState(inst,en)}<p class="muted" data-integration-security={securityState(inst,en).key}>{securityState(inst,en).text}</p>{/if}
                       {#if deliveryLine(inst,en)}<p class="muted" data-integration-delivery>{deliveryLine(inst,en)}</p>{/if}
+                      {#if inferenceLine(inst,en)}<p class="muted" data-integration-inference>{inferenceLine(inst,en)}</p>{/if}
+                      {#if outText[inst.id]}<p class="muted" role="status" data-integration-result>{outText[inst.id]}</p>{/if}
                       {#if attributionLine(inst,en)}<p class="muted" data-integration-attribution>{attributionLine(inst,en)}</p>{/if}
                       {#if tierSummary(inst.details)}<p class="muted" data-integration-tiers>{tierSummary(inst.details)}</p>{/if}
                       {#if inst.capabilities.length}<p class="muted" data-integration-capabilities>{inst.capabilities.slice(0,20).join(' · ')}</p>{/if}
+                      {#if inst.kind==='obsidian'&&inst.enabled&&inst.status==='connected'}
+                        <div class="od-cluster g8"><input class="input" data-field="igVaultQuery" aria-label={en?'Search synced notes':'Cari catatan tersinkron'} placeholder={en?'Search synced notes':'Cari catatan tersinkron'} bind:value={vq[inst.id]} on:keydown={e=>{if(e.key==='Enter')searchVault(inst);}}/><button class="btn secondary compact" data-action="igVaultSearch" data-value={inst.id} disabled={busy} on:click={()=>searchVault(inst)}><span>{en?'Search':'Cari'}</span></button></div>
+                      {/if}
+                      {#if inst.kind==='mcp'&&inst.enabled&&inst.status==='connected'&&Array.isArray(inst.config?.allowed_tools)&&(inst.config.allowed_tools as string[]).length}
+                        <div class="od-cluster g8"><input class="input" data-field="igToolArgs" aria-label={en?'Tool arguments (JSON object)':'Argumen tool (objek JSON)'} placeholder={'{"key":"value"}'} bind:value={args[inst.id]}/>
+                          {#each inst.config.allowed_tools as string[] as tool (tool)}<button class="btn secondary compact" data-action="igTool" data-value={inst.id+':'+tool} disabled={busy} on:click={()=>callTool(inst,tool)}><span>{tool}</span></button>{/each}</div>
+                      {/if}
                       <div class="od-cluster g8">
                         {#if !inst.enabled}
                           <button class="btn primary compact" data-action="igConnect" data-value={inst.id} disabled={busy} on:click={()=>act(inst.id,'connect')}><span>{en?'Connect':'Hubungkan'}</span></button>
@@ -294,6 +364,11 @@
                           <button class="btn secondary compact" data-action="igDisable" data-value={inst.id} disabled={busy} on:click={()=>act(inst.id,'disable')}><span>{en?'Disable':'Nonaktifkan'}</span></button>
                         {/if}
                         {#if item.def?.execution_check&&inst.enabled&&(inst.status==='connected'||inst.status==='detected')}<button class="btn secondary compact" data-action="igVerify" data-value={inst.id} disabled={busy} on:click={()=>verifyExecution(inst)}><span>{en?'Verify execution':'Verifikasi eksekusi'}</span></button>{/if}
+                        {#if item.def?.inference_check&&inst.enabled&&inst.status==='connected'}<button class="btn secondary compact" data-action="igInfer" data-value={inst.id} disabled={busy} on:click={()=>verifyInference(inst)}><span>{en?'Verify inference':'Verifikasi inferensi'}</span></button>{/if}
+                        {#if inst.kind==='obsidian'&&inst.enabled&&inst.status==='connected'}<button class="btn secondary compact" data-action="igVaultSync" data-value={inst.id} disabled={busy} on:click={()=>syncVault(inst)}><span>{en?'Sync vault':'Sinkronkan vault'}</span></button>{/if}
+                        {#if inst.kind==='github'&&inst.enabled&&inst.status==='connected'}
+                          {#each ['repositories','issues','pulls','branches','workflows','runs','projects'] as r (r)}<button class="btn secondary compact" data-action="igGithub" data-value={inst.id+':'+r} disabled={busy} on:click={()=>browseGithub(inst,r)}><span>{r}</span></button>{/each}
+                        {/if}
                         {#if item.def?.delivery_check&&inst.enabled&&inst.status==='connected'}<button class="btn secondary compact" data-action="igSendTest" data-value={inst.id} disabled={busy} on:click={()=>sendTest(inst)}><span>{en?'Send test notification':'Kirim notifikasi uji'}</span></button>{/if}
                         <button class="btn secondary compact" data-action="igEdit" data-value={inst.id} disabled={busy} on:click={()=>dlg.open(inst.kind,inst)}><span>{en?'Edit':'Sunting'}</span></button>
                         {#if inst.has_secret}<button class="btn secondary compact" data-action="igDropSecret" data-value={inst.id} disabled={busy} on:click={()=>dropSecret(inst)}><span>{en?'Remove credential':'Hapus kredensial'}</span></button>{/if}
