@@ -53,9 +53,205 @@ async function mockProvider(accept: string[]) {
   await new Promise<void>((resolve) => server.listen(18091, '127.0.0.1', resolve));
   return { seen, close: () => new Promise<void>((resolve) => server.close(() => resolve())) };
 }
+// Telegram Bot API + Discord webhook surface (plain http on loopback, owner-approved with "allow local").
+async function mockChannels() {
+  const seen: { method: string; url: string; body: string }[] = [];
+  const server: Server = createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => (body += c));
+    req.on('end', () => {
+      seen.push({ method: req.method ?? '', url: req.url ?? '', body });
+      const json = (status: number, payload: unknown) => {
+        res.writeHead(status, { 'content-type': 'application/json' });
+        res.end(JSON.stringify(payload));
+      };
+      const url = req.url ?? '';
+      if (url.endsWith('/getMe')) return json(200, { ok: true, result: { username: 'crewbit_e2e_bot' } });
+      if (url.includes('/getChat')) return json(200, { ok: true, result: { id: 1 } });
+      if (url.endsWith('/sendMessage')) return json(200, { ok: true });
+      if (url.startsWith('/api/webhooks/')) return json(req.method === 'POST' ? 204 : 200, { id: '1' });
+      return json(404, {});
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(18092, '127.0.0.1', resolve));
+  return { seen, close: () => new Promise<void>((resolve) => server.close(() => resolve())) };
+}
+const TG_TOKEN = '777000:E2E-TELEGRAM-NEVER-RENDER';
+const DC_HOOK = 'http://127.0.0.1:18092/api/webhooks/1/E2E-DISCORD-NEVER-RENDER';
+async function setLocale(page: Page, locale: 'en' | 'id') {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(400);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect(async () => {
+    if (!(await page.locator('.pop-prefs').isVisible())) await page.locator('#shell .user').click();
+    await expect(page.locator('.pop-prefs')).toBeVisible({ timeout: 800 });
+  }).toPass({ timeout: 8000 });
+  await page.locator('.pop-prefs .segments').nth(1).locator('button', { hasText: locale === 'id' ? 'Bahasa Indonesia' : 'English' }).click();
+  await expect(page.locator('html')).toHaveAttribute('lang', locale);
+  await page.keyboard.press('Escape');
+}
 const title = (page: Page) => page.locator('dialog[open] #ig-form-title');
 
 export function registerIntegrationRuntimeTests() {
+  test('integrations: Telegram and Discord connect without sending, deliver only on confirmation and never render credentials (T20)', async ({ page, baseURL }) => {
+    test.setTimeout(120_000);
+    const channels = await mockChannels();
+    try {
+      const origin = new URL(baseURL!).origin;
+      await signIn(page, origin);
+      await project(page, origin, 'ig-channels');
+      await freshLogin(page);
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto('/#/integrations');
+      let c = await inspect(page, 'Telegram');
+      await c.locator('[data-action=igSetup]').click();
+      await expect(title(page)).toHaveText('Set up Telegram');
+      await page.locator('[data-action=igSave]').click(); // mandatory credential and chat id are enforced client-side
+      await expect(page.locator('[data-ig-field-error=secret]')).toBeVisible();
+      await expect(page.locator('[data-ig-field-error=chat_id]')).toBeVisible();
+      await page.locator('#ig-form-name').fill('Ops chat');
+      await page.locator('#ig-form-secret').fill(TG_TOKEN);
+      await page.locator('#ig-form-chat-id').fill('-1001');
+      await page.locator('#ig-form-api-base').fill('http://127.0.0.1:18092');
+      await page.locator('#ig-form-allow-local').check();
+      await page.locator('[data-action=igSave]').click();
+      await expect(page.locator('dialog[open]')).toHaveCount(0);
+      await c.locator('[data-action=igConnect]').click();
+      await expect(pill(page, 'Telegram')).toHaveText(/Healthy/);
+      await expect(c.locator('[data-integration-security=authenticated]')).toContainText('Authentication verified');
+      expect(channels.seen.some((r) => r.url.endsWith('/sendMessage'))).toBe(false); // connecting never sends
+      page.once('dialog', (d) => void d.accept());
+      await c.locator('[data-action=igSendTest]').click();
+      await expect(c.locator('[data-integration-delivery]')).toContainText('delivered');
+      expect(channels.seen.filter((r) => r.url.endsWith('/sendMessage'))).toHaveLength(1);
+
+      c = await inspect(page, 'Discord');
+      await c.locator('[data-action=igSetup]').click();
+      await page.locator('#ig-form-name').fill('Alerts');
+      await page.locator('#ig-form-secret').fill(DC_HOOK);
+      await page.locator('#ig-form-allow-local').check();
+      await page.locator('[data-action=igSave]').click();
+      await c.locator('[data-action=igConnect]').click();
+      await expect(pill(page, 'Discord')).toHaveText(/Healthy/);
+      expect(channels.seen.filter((r) => r.method === 'POST')).toHaveLength(1); // only the Telegram test message so far
+
+      await expect(page.locator('body')).not.toContainText('E2E-TELEGRAM-NEVER-RENDER');
+      await expect(page.locator('body')).not.toContainText('E2E-DISCORD-NEVER-RENDER');
+      expect(await page.evaluate(() => document.documentElement.outerHTML.includes('NEVER-RENDER'))).toBe(false);
+      await page.reload();
+      await expect(page.locator('body')).not.toContainText('NEVER-RENDER');
+    } finally {
+      await channels.close();
+      cleanStore();
+    }
+  });
+
+  test('integrations: GitHub fields follow the mode, unauthenticated stays private-only, and status changes arrive over SSE (T20)', async ({ page, baseURL }) => {
+    test.setTimeout(120_000);
+    const origin = new URL(baseURL!).origin;
+    await signIn(page, origin);
+    await project(page, origin, 'ig-github-sse');
+    await freshLogin(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/#/integrations');
+    const c = await inspect(page, 'GitHub App');
+    await c.locator('[data-action=igSetup]').click();
+    const dlg = page.locator('dialog[open]');
+    await expect(dlg.locator('#ig-form-mode')).toHaveValue('supervised');
+    await expect(dlg.locator('input[type=password], #ig-form-private-key, #ig-form-app-id')).toHaveCount(0);
+    await dlg.locator('#ig-form-mode').selectOption('scoped_token');
+    await expect(dlg.locator('#ig-form-token')).toBeVisible();
+    await expect(dlg.locator('#ig-form-private-key')).toHaveCount(0);
+    await dlg.locator('#ig-form-mode').selectOption('own_app');
+    await expect(dlg.locator('#ig-form-app-id, #ig-form-installation-id, #ig-form-private-key')).toHaveCount(3);
+    await expect(dlg.locator('#ig-form-token')).toHaveCount(0);
+    await expect(dlg.locator('#ig-form-coauthor-opt-in')).not.toBeChecked(); // default off
+    await dlg.locator('[data-action=igSave]').click();
+    await expect(page.locator('[data-ig-field-error=private_key]')).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    // unauthenticated access is only offered for protocols that can run without credentials, and only with the private option
+    const o = await inspect(page, 'OpenAI-compatible API');
+    await o.locator('[data-action=igSetup]').click();
+    await expect(page.locator('#ig-form-allow-unauthenticated')).toBeDisabled();
+    await page.locator('#ig-form-allow-local').check();
+    await expect(page.locator('#ig-form-allow-unauthenticated')).toBeEnabled();
+    await page.keyboard.press('Escape');
+    for (const name of ['Telegram', 'Discord', 'Email', 'Webhooks', 'GitHub App']) {
+      const k = await inspect(page, name);
+      await k.locator('[data-action=igSetup]').click();
+      await expect(page.locator('dialog[open] #ig-form-allow-unauthenticated')).toHaveCount(0);
+      await page.keyboard.press('Escape');
+    }
+
+    // a change made elsewhere (another session) appears here without reloading or polling
+    const login = await page.request.post('/api/v1/auth/login', { headers: { origin }, data: { password: process.env.CREWBIT_E2E_OWNER! } });
+    const headers = { origin, 'X-CSRF-Token': (await login.json()).csrf_token };
+    await expect(pill(page, 'OpenCode')).toHaveText(/Not configured/);
+    expect((await page.request.post('/api/v1/integrations', { headers, data: { kind: 'open_code' } })).status()).toBe(201);
+    await expect(pill(page, 'OpenCode')).toHaveText(/Configured/, { timeout: 5000 });
+    cleanStore();
+  });
+
+  test('integrations: setup dialog stays inside the viewport at desktop, tablet and phone widths in both themes and languages (T20)', async ({ page, baseURL }) => {
+    test.setTimeout(240_000);
+    const origin = new URL(baseURL!).origin;
+    await signIn(page, origin);
+    await project(page, origin, 'ig-dialog-layout');
+    await freshLogin(page);
+    try {
+      for (const locale of ['en', 'id'] as const) {
+        await page.goto('/#/integrations');
+        await setLocale(page, locale);
+        for (const [width, height] of [[1440, 900], [768, 1024], [390, 780]] as [number, number][]) {
+          await page.setViewportSize({ width, height });
+          for (const theme of ['dark', 'light']) {
+            await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme);
+            await page.goto('/#/integrations');
+            const c = await inspect(page, 'Email'); // the longest form: selects, many fields, hints
+            await c.locator('[data-action=igSetup]').click();
+            const dlg = page.locator('dialog[open]');
+            await expect(dlg.locator('#ig-form-title')).toHaveText(locale === 'en' ? 'Set up Email' : 'Siapkan Email');
+            // every visible text block follows the locale (the intro used to keep the previous language)
+            await expect(dlg.locator('.dialog-body > div > p.muted').first()).toContainText(locale === 'en' ? 'Outgoing mail' : 'Surel keluar');
+            await expect(dlg.locator('label[for=ig-form-host]')).toContainText(locale === 'en' ? 'SMTP host' : 'Host SMTP');
+            await page.waitForTimeout(350);
+            const g = await dlg.evaluate((d) => {
+              const r = (e: Element) => e.getBoundingClientRect();
+              const box = r(d), head = r(d.querySelector('.dialog-head')!), x = r(d.querySelector('.dialog-close')!);
+              const fields = [...d.querySelectorAll('.od-field input, .od-field select, .od-field textarea')].map((e) => r(e));
+              const body = d.querySelector('.dialog-body') as HTMLElement;
+              return {
+                box, head, x, vw: window.innerWidth, vh: window.innerHeight,
+                pageOverflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+                bodyOverflow: body.scrollWidth > body.clientWidth + 1,
+                fieldsOutside: fields.filter((f) => f.left < box.left - 1 || f.right > box.right + 1).length,
+                fieldCount: fields.length,
+              };
+            });
+            const tag = `${locale}/${width}/${theme}`;
+            expect(g.fieldCount, tag).toBeGreaterThanOrEqual(8);
+            expect(g.box.left, tag).toBeGreaterThanOrEqual(-1);
+            expect(g.box.right, tag).toBeLessThanOrEqual(g.vw + 1);
+            expect(g.box.bottom, tag).toBeLessThanOrEqual(g.vh + 1);
+            expect(g.pageOverflow, tag).toBe(false);
+            expect(g.bodyOverflow, tag).toBe(false);
+            expect(g.fieldsOutside, tag).toBe(0);
+            expect(g.x.right, tag).toBeLessThanOrEqual(g.head.right - 4); // close button stays top-right inside the header
+            expect(g.x.right, tag).toBeGreaterThan(g.head.right - 40);
+            await snap(page, `integration-dialog-${locale}-${width}-${theme}`);
+            await page.keyboard.press('Escape');
+            await expect(page.locator('dialog[open]')).toHaveCount(0);
+          }
+        }
+      }
+    } finally {
+      await setLocale(page, 'en');
+      await page.evaluate(() => document.documentElement.removeAttribute('data-theme'));
+      cleanStore();
+    }
+  });
+
   test('integrations: runtime states are honest, forms are integration-specific and unsupported kinds say why (T20)', async ({ page, baseURL }) => {
     test.setTimeout(120_000);
     const origin = new URL(baseURL!).origin;
@@ -105,10 +301,10 @@ export function registerIntegrationRuntimeTests() {
     await expect(c.locator('[data-integration-error=AUTH_REQUIRED]')).toContainText('signed in');
     await snap(page, 'integrations-runtime-states');
 
-    // unsupported kinds: reason shown, no way to set up
+    // every catalog kind is implemented now: Telegram offers its own form instead of an "unsupported" note
     const tg = await inspect(page, 'Telegram');
-    await expect(tg.locator('[data-integration-unsupported=TLS_CLIENT_REQUIRED]')).toContainText('TLS client');
-    await expect(tg.locator('[data-action=igSetup]')).toHaveCount(0);
+    await expect(tg.locator('[data-integration-unsupported]')).toHaveCount(0);
+    await expect(tg.locator('[data-action=igSetup]')).toHaveCount(1);
 
     c = await inspect(page, 'Codex');
     await c.locator('[data-action=igDisable]').click();
@@ -129,7 +325,7 @@ export function registerIntegrationRuntimeTests() {
     await page.goto('/#/integrations');
     await page.locator('[data-action=igCatalog]').click();
     await expect(page.locator('dialog[open] #ig-choose-title')).toHaveText('Set up integration');
-    await expect(page.locator('dialog[open] [data-action=igChoose]')).toHaveCount(12);
+    await expect(page.locator('dialog[open] [data-action=igChoose]')).toHaveCount(15);
     await page.locator('dialog[open] [data-action=igChoose][data-value=webhooks]').click();
     await expect(title(page)).toHaveText('Set up Webhooks');
     await expect(page.locator('dialog[open] select')).toHaveCount(0);

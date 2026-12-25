@@ -123,6 +123,19 @@ export async function rotateIntegrationSecret(id: string, secret: string, secret
 export async function verifyIntegrationExecution(id: string): Promise<Integration> {
   return request<Integration>(igPath(id, '/verify-execution'), { method: 'POST', body: JSON.stringify({ confirm: true }) });
 }
+export async function sendIntegrationTest(id: string): Promise<Integration> {
+  return request<Integration>(igPath(id, '/send-test'), { method: 'POST', body: JSON.stringify({ confirm: true }) });
+}
+export type IntegrationEvent = { v: number; seq: number; ts: number; entity_id: string; payload: { kind: string; enabled: boolean; status: string; error_code: string | null; revision: number } };
+/** Server-sent status changes (no polling). Returns a function that closes the stream; the browser reconnects with Last-Event-ID on its own. */
+export function subscribeIntegrationEvents(onEvent: (e: IntegrationEvent) => void): () => void {
+  if (typeof EventSource === 'undefined') return () => {};
+  const source = new EventSource('/api/v1/events?topics=integration.state');
+  source.addEventListener('integration.state', (m) => {
+    try { onEvent(JSON.parse((m as MessageEvent<string>).data) as IntegrationEvent); } catch { /* malformed frame: ignore */ }
+  });
+  return () => source.close();
+}
 export async function deleteIntegrationSecret(id: string): Promise<Integration> {
   return request<Integration>(igPath(id, '/secret'), { method: 'DELETE' });
 }

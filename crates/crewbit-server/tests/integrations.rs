@@ -279,12 +279,12 @@ async fn catalog_denies_unsupported_and_invalid_requests() {
         "clean start has no integrations"
     );
     for (body, code) in [
-        (json!({"kind":"telegram"}), "TLS_CLIENT_REQUIRED"),
-        (json!({"kind":"email"}), "SMTP_CLIENT_REQUIRED"),
+        (json!({"kind":"telegram"}), "REQUIRED"),
+        (json!({"kind":"email"}), "REQUIRED"),
         (json!({"kind":"nope"}), "UNKNOWN_INTEGRATION"),
         (
             json!({"kind":"github","config":{"mode":"own_app"}}),
-            "GITHUB_MODE_UNAVAILABLE",
+            "REQUIRED",
         ),
         (json!({"kind":"codex","secret":"x"}), "SECRET_NOT_SUPPORTED"),
         (
@@ -495,7 +495,7 @@ async fn provider_discovery_is_get_only_credentials_are_encrypted_and_never_leak
             .contains("SECRET")
     );
     assert!(
-        h.count("SELECT count(*) FROM events WHERE topic='integration.updated'")
+        h.count("SELECT count(*) FROM events WHERE topic='integration.state'")
             .await
             >= 2
     );
@@ -603,10 +603,10 @@ async fn endpoint_policy_auth_failures_manual_models_and_anthropic_headers() {
         (v["status"].as_str(), v["error_code"].as_str()),
         (Some("unavailable"), Some("LOCAL_ENDPOINT_NOT_ALLOWED"))
     );
-    // cloud metadata is blocked even with allow_local; https is honestly unavailable
+    // cloud metadata is blocked even with allow_local; https to a closed port is unreachable (never touches the network)
     for (url, code) in [
         ("http://169.254.169.254/v1", "ENDPOINT_BLOCKED"),
-        ("https://api.example.com/v1", "TLS_UNAVAILABLE"),
+        ("https://127.0.0.1:1/v1", "ENDPOINT_UNREACHABLE"),
         ("http://8.8.8.8/v1", "CLEARTEXT_PUBLIC_ENDPOINT"),
     ] {
         let id = probe(
@@ -848,14 +848,16 @@ async fn mcp_webhook_github_and_vault_report_verified_tiers_only() {
     assert_eq!(seen.lock().unwrap().len(), 1);
     assert!(seen.lock().unwrap()[0].contains("crewbit.test"));
     // GitHub supervised: actor from the owner's CLI session, attribution stays pending
-    h.ok(
-        "POST",
-        "/api/v1/integrations",
-        Some(json!({"kind":"github"})),
-    )
-    .await;
+    let (_, created) = h
+        .ok(
+            "POST",
+            "/api/v1/integrations",
+            Some(json!({"kind":"github"})),
+        )
+        .await;
+    let gh = created["id"].as_str().unwrap().to_owned();
     let (_, v) = h
-        .ok("POST", "/api/v1/integrations/github/connect", None)
+        .ok("POST", &format!("/api/v1/integrations/{gh}/connect"), None)
         .await;
     assert_eq!(
         (
@@ -1378,4 +1380,585 @@ async fn http_agent_adapter_contract_is_verified_and_capabilities_are_not_invent
         (v["status"].as_str(), v["error_code"].as_str()),
         (Some("unavailable"), Some("PROTOCOL_MISMATCH"))
     );
+}
+
+fn first_line(req: &str) -> &str {
+    req.lines().next().unwrap_or("")
+}
+fn channel_reply(req: &str) -> String {
+    let l = first_line(req);
+    if l.contains("/getMe") {
+        if l.contains("bad") {
+            return http("401 Unauthorized", r#"{"ok":false}"#);
+        }
+        http(
+            "200 OK",
+            r#"{"ok":true,"result":{"username":"crewbit_test_bot"}}"#,
+        )
+    } else if l.contains("/getChat") {
+        http("200 OK", r#"{"ok":true,"result":{"id":123}}"#)
+    } else if l.contains("/sendMessage") {
+        http("200 OK", r#"{"ok":true}"#)
+    } else if l.starts_with("GET /api/webhooks/777/missing") {
+        http("404 Not Found", "{}")
+    } else if l.starts_with("GET /api/webhooks/") {
+        http("200 OK", r#"{"id":"777"}"#)
+    } else if l.starts_with("POST /api/webhooks/") {
+        http("204 No Content", "")
+    } else {
+        http("404 Not Found", "{}")
+    }
+}
+async fn make(h: &Harness, body: Value) -> String {
+    let (s, v) = h.ok("POST", "/api/v1/integrations", Some(body)).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    v["id"].as_str().unwrap().to_owned()
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn telegram_and_discord_verify_without_sending_and_deliver_only_when_confirmed() {
+    let h = harness().await;
+    let (port, seen) = mock(channel_reply).await;
+    let token = "123456:TELEGRAM-SECRET-TOKEN";
+    let tg = make(&h, json!({"kind":"telegram","name":"Ops","config":{"api_base":format!("http://127.0.0.1:{port}"),"chat_id":"123","allow_local":true},"secret":token})).await;
+    let (_, v) = h
+        .ok("POST", &format!("/api/v1/integrations/{tg}/connect"), None)
+        .await;
+    conforms("Integration", &v);
+    assert_eq!(
+        (
+            v["status"].as_str(),
+            v["details"]["authentication"].as_str(),
+            v["details"]["chat_reachable"].as_bool()
+        ),
+        (Some("connected"), Some("verified"), Some(true))
+    );
+    assert!(
+        !seen
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|r| r.contains("sendMessage")),
+        "probes never send messages"
+    );
+    assert!(!v.to_string().contains("TELEGRAM-SECRET"));
+    // sending needs explicit confirmation
+    let url = format!("/api/v1/integrations/{tg}/send-test");
+    assert_eq!(
+        h.ok("POST", &url, Some(json!({"confirm":false}))).await.0,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        seen.lock()
+            .unwrap()
+            .iter()
+            .filter(|r| r.contains("sendMessage"))
+            .count(),
+        0
+    );
+    let (st, v) = h.ok("POST", &url, Some(json!({"confirm":true}))).await;
+    assert_eq!(
+        (
+            st,
+            v["details"]["last_delivery"]["ok"].as_bool(),
+            v["status"].as_str()
+        ),
+        (StatusCode::OK, Some(true), Some("connected"))
+    );
+    let sent: Vec<String> = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|r| r.contains("sendMessage"))
+        .cloned()
+        .collect();
+    assert_eq!(sent.len(), 1);
+    assert!(sent[0].contains("Crewbit test notification"));
+    // a rejected token is an authentication failure, not a connection
+    let bad = make(&h, json!({"kind":"telegram","config":{"api_base":format!("http://127.0.0.1:{port}"),"chat_id":"1","allow_local":true},"secret":"bad:TOKEN"})).await;
+    let (_, v) = h
+        .ok("POST", &format!("/api/v1/integrations/{bad}/connect"), None)
+        .await;
+    assert_eq!(
+        (
+            v["status"].as_str(),
+            v["error_code"].as_str(),
+            v["details"]["authentication"].as_str()
+        ),
+        (Some("unavailable"), Some("AUTH_FAILED"), Some("rejected"))
+    );
+    assert_ne!(
+        h.ok(
+            "POST",
+            &format!("/api/v1/integrations/{bad}/send-test"),
+            Some(json!({"confirm":true}))
+        )
+        .await
+        .0,
+        StatusCode::OK,
+        "delivery needs a connected channel"
+    );
+    // Discord: the webhook URL is the credential; verification is a GET, delivery a POST
+    let hook = format!("http://127.0.0.1:{port}/api/webhooks/777/tokenSECRET");
+    let dc = make(
+        &h,
+        json!({"kind":"discord","name":"Alerts","config":{"allow_local":true},"secret":hook}),
+    )
+    .await;
+    let (_, v) = h
+        .ok("POST", &format!("/api/v1/integrations/{dc}/connect"), None)
+        .await;
+    assert_eq!(
+        (
+            v["status"].as_str(),
+            v["details"]["authentication"].as_str()
+        ),
+        (Some("connected"), Some("verified"))
+    );
+    assert!(!v.to_string().contains("tokenSECRET"));
+    let before = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|r| r.starts_with("POST /api/webhooks"))
+        .count();
+    assert_eq!(before, 0);
+    let (_, v) = h
+        .ok(
+            "POST",
+            &format!("/api/v1/integrations/{dc}/send-test"),
+            Some(json!({"confirm":true})),
+        )
+        .await;
+    assert_eq!(v["details"]["last_delivery"]["ok"].as_bool(), Some(true));
+    let posted = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|r| r.starts_with("POST /api/webhooks"))
+        .cloned()
+        .collect::<Vec<_>>();
+    assert_eq!(posted.len(), 1);
+    assert!(posted[0].contains(r#""allowed_mentions":{"parse":[]}"#));
+    let missing = make(&h, json!({"kind":"discord","config":{"allow_local":true},"secret":format!("http://127.0.0.1:{port}/api/webhooks/777/missing")})).await;
+    let (_, v) = h
+        .ok(
+            "POST",
+            &format!("/api/v1/integrations/{missing}/connect"),
+            None,
+        )
+        .await;
+    assert_eq!(v["error_code"].as_str(), Some("WEBHOOK_NOT_FOUND"));
+    // webhook URLs must look like Discord webhooks; plain http only for owner-approved local targets
+    for bad in [
+        "https://example.com/other",
+        "http://discord.com/api/webhooks/1/x",
+    ] {
+        let (s, v) = h
+            .ok(
+                "POST",
+                "/api/v1/integrations",
+                Some(json!({"kind":"discord","config":{},"secret":bad})),
+            )
+            .await;
+        assert_eq!(
+            (s, fail_code(&v)),
+            (StatusCode::BAD_REQUEST, Some("INVALID_WEBHOOK_URL")),
+            "{bad}"
+        );
+    }
+    // none of the credentials is stored in clear text
+    for sql in [
+        "SELECT group_concat(config_json||details_json) FROM integrations",
+        "SELECT group_concat(safe_diff_json) FROM audit_events",
+        "SELECT group_concat(redacted_payload_json) FROM events",
+    ] {
+        let text: Option<String> = sqlx::query_scalar(sql).fetch_one(&h.pool).await.unwrap();
+        let text = text.unwrap_or_default();
+        assert!(
+            !text.contains("TELEGRAM-SECRET") && !text.contains("tokenSECRET"),
+            "{sql}"
+        );
+    }
+}
+
+fn github_reply(req: &str) -> String {
+    let l = first_line(req);
+    if !req.contains("X-GitHub-Api-Version: 2022-11-28") {
+        return http("400 Bad Request", "{}");
+    }
+    if req.contains("Bearer revoked") {
+        return http("401 Unauthorized", "{}");
+    }
+    if l.starts_with("GET /user ") {
+        http("200 OK", r#"{"login":"octo-bot","id":42,"type":"User"}"#)
+    } else if l.starts_with("GET /repos/octo/write ") {
+        http(
+            "200 OK",
+            r#"{"full_name":"octo/write","private":true,"default_branch":"development","permissions":{"pull":true,"push":true,"admin":false}}"#,
+        )
+    } else if l.starts_with("GET /repos/octo/readonly ") {
+        http(
+            "200 OK",
+            r#"{"full_name":"octo/readonly","permissions":{"pull":true,"push":false,"admin":false}}"#,
+        )
+    } else {
+        http("404 Not Found", "{}")
+    }
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn github_scoped_token_verifies_actor_and_repository_permission_but_never_the_official_identity()
+ {
+    let h = harness().await;
+    let (port, seen) = mock(github_reply).await;
+    let base = format!("http://127.0.0.1:{port}");
+    let cfg = |repo: &str, opt: bool| json!({"mode":"scoped_token","repository":repo,"api_base":base,"allow_local":true,"coauthor_opt_in":opt});
+    let ok = make(&h, json!({"kind":"github","name":"Worker","config":cfg("octo/write", true),"secret":"ghp_FAKE_TOKEN_VALUE"})).await;
+    let (_, v) = h
+        .ok("POST", &format!("/api/v1/integrations/{ok}/connect"), None)
+        .await;
+    conforms("Integration", &v);
+    assert_eq!(
+        (
+            v["status"].as_str(),
+            v["details"]["actor"]["login"].as_str(),
+            v["details"]["repository"]["permissions"]["push"].as_bool()
+        ),
+        (Some("connected"), Some("octo-bot"), Some(true))
+    );
+    // opt-in is recorded, identity stays pending: nothing fabricates an official Crewbit identity
+    assert_eq!(
+        (
+            v["details"]["attribution"]["state"].as_str(),
+            v["details"]["attribution"]["opted_in"].as_bool(),
+            v["details"]["attribution"]["reason"].as_str()
+        ),
+        (Some("pending"), Some(true), Some("MANIFEST_UNAVAILABLE"))
+    );
+    assert!(
+        seen.lock()
+            .unwrap()
+            .iter()
+            .all(|r| r.contains("Bearer ghp_FAKE_TOKEN_VALUE"))
+    );
+    assert!(!v.to_string().contains("ghp_FAKE"));
+    let ro = make(&h, json!({"kind":"github","config":cfg("octo/readonly", false),"secret":"ghp_FAKE_TOKEN_VALUE"})).await;
+    let (_, v) = h
+        .ok("POST", &format!("/api/v1/integrations/{ro}/connect"), None)
+        .await;
+    assert_eq!(v["error_code"].as_str(), Some("INSUFFICIENT_PERMISSIONS"));
+    let gone = make(
+        &h,
+        json!({"kind":"github","config":cfg("octo/none", false),"secret":"ghp_FAKE_TOKEN_VALUE"}),
+    )
+    .await;
+    let (_, v) = h
+        .ok(
+            "POST",
+            &format!("/api/v1/integrations/{gone}/connect"),
+            None,
+        )
+        .await;
+    assert_eq!(v["error_code"].as_str(), Some("REPO_NOT_ACCESSIBLE"));
+    let rev = make(
+        &h,
+        json!({"kind":"github","config":cfg("octo/write", false),"secret":"revoked"}),
+    )
+    .await;
+    let (_, v) = h
+        .ok("POST", &format!("/api/v1/integrations/{rev}/connect"), None)
+        .await;
+    assert_eq!(
+        (
+            v["error_code"].as_str(),
+            v["details"]["authentication"].as_str()
+        ),
+        (Some("AUTH_FAILED"), Some("rejected"))
+    );
+    // credential rotation: a fixed token works again without recreating the instance
+    let (s, _) = h
+        .ok(
+            "POST",
+            &format!("/api/v1/integrations/{rev}/rotate-secret"),
+            Some(json!({"secret":"ghp_NEW","secret_version":1})),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    let (_, v) = h
+        .ok(
+            "POST",
+            &format!("/api/v1/integrations/{rev}/reconnect"),
+            None,
+        )
+        .await;
+    assert_eq!(v["status"].as_str(), Some("connected"), "{v}");
+    // supervised mode must not carry a token endpoint or repository; missing token for a scoped mode is refused
+    for (body, code) in [
+        (
+            json!({"kind":"github","config":{"mode":"supervised","repository":"a/b"}}),
+            "SUPERVISED_USES_GH_SESSION",
+        ),
+        (
+            json!({"kind":"github","config":{"mode":"scoped_token"}}),
+            "REQUIRED",
+        ),
+        (
+            json!({"kind":"github","config":{"mode":"own_app","app_id":"1","installation_id":"2"},"secret":"not a key"}),
+            "INVALID_PRIVATE_KEY",
+        ),
+    ] {
+        let (s, v) = h
+            .ok("POST", "/api/v1/integrations", Some(body.clone()))
+            .await;
+        assert_eq!(
+            (s, fail_code(&v)),
+            (StatusCode::BAD_REQUEST, Some(code)),
+            "{body}"
+        );
+    }
+}
+
+fn app_reply(req: &str) -> String {
+    let l = first_line(req);
+    let auth = req
+        .lines()
+        .find_map(|x| x.strip_prefix("Authorization: Bearer "))
+        .unwrap_or("");
+    if l.starts_with("GET /app ") && auth.split('.').count() == 3 {
+        http(
+            "200 OK",
+            r#"{"id":4242,"slug":"my-crewbit-app","permissions":{"contents":"write"}}"#,
+        )
+    } else if l.starts_with("GET /app/installations/7 ") {
+        http(
+            "200 OK",
+            r#"{"account":{"login":"octo"},"repository_selection":"selected","permissions":{"contents":"write"}}"#,
+        )
+    } else if l.starts_with("POST /app/installations/7/access_tokens")
+        && req.contains(r#""repositories":["write"]"#)
+    {
+        http("201 Created", r#"{"token":"ghs_INSTALLATION_TOKEN"}"#)
+    } else if l.starts_with("GET /repos/octo/write ") && auth == "ghs_INSTALLATION_TOKEN" {
+        http(
+            "200 OK",
+            r#"{"full_name":"octo/write","permissions":{"pull":true,"push":true}}"#,
+        )
+    } else if l.starts_with("DELETE /installation/token") && auth == "ghs_INSTALLATION_TOKEN" {
+        http("204 No Content", "")
+    } else {
+        http("404 Not Found", "{}")
+    }
+}
+
+#[tokio::test]
+async fn github_own_app_signs_a_jwt_verifies_installation_and_revokes_its_probe_token() {
+    // The RSA test key is generated at run time (never committed); skip when openssl is unavailable.
+    let dir = tempfile::tempdir().unwrap();
+    let key = dir.path().join("app.pem");
+    let made = std::process::Command::new("openssl")
+        .args(["genrsa", "-traditional", "-out"])
+        .arg(&key)
+        .arg("2048")
+        .output();
+    if !made.is_ok_and(|o| o.status.success()) {
+        eprintln!("openssl unavailable: GitHub App JWT test skipped (reported as untested)");
+        return;
+    }
+    let pem = std::fs::read_to_string(&key).unwrap();
+    let h = harness().await;
+    let (port, seen) = mock(app_reply).await;
+    let cfg = json!({"mode":"own_app","app_id":"4242","installation_id":"7","repository":"octo/write","api_base":format!("http://127.0.0.1:{port}"),"allow_local":true});
+    let id = make(&h, json!({"kind":"github","config":cfg,"secret":pem})).await;
+    let (_, v) = h
+        .ok("POST", &format!("/api/v1/integrations/{id}/connect"), None)
+        .await;
+    assert_eq!(v["status"].as_str(), Some("connected"), "{v}");
+    assert_eq!(
+        (
+            v["details"]["app"]["slug"].as_str(),
+            v["details"]["installation"]["account"].as_str(),
+            v["details"]["repository"]["permissions"]["push"].as_bool()
+        ),
+        (Some("my-crewbit-app"), Some("octo"), Some(true))
+    );
+    let requests = seen.lock().unwrap().clone();
+    assert!(
+        requests
+            .iter()
+            .any(|r| r.starts_with("DELETE /installation/token")),
+        "installation token is revoked right after the check"
+    );
+    assert!(
+        !v.to_string().contains("INSTALLATION_TOKEN") && !v.to_string().contains("PRIVATE KEY")
+    );
+    let jwt = requests[0]
+        .lines()
+        .find_map(|x| x.strip_prefix("Authorization: Bearer "))
+        .unwrap();
+    assert!(
+        jwt.starts_with("eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9."),
+        "RS256 header"
+    );
+    // wrong app id is an authentication failure
+    let wrong = make(&h, json!({"kind":"github","config":{"mode":"own_app","app_id":"1","installation_id":"7","api_base":format!("http://127.0.0.1:{port}"),"allow_local":true},"secret":pem})).await;
+    let (_, v) = h
+        .ok(
+            "POST",
+            &format!("/api/v1/integrations/{wrong}/connect"),
+            None,
+        )
+        .await;
+    assert_eq!(v["error_code"].as_str(), Some("APP_ID_MISMATCH"));
+}
+
+#[tokio::test]
+async fn unauthenticated_mode_is_never_a_universal_bypass() {
+    let h = harness().await;
+    // not available for kinds whose protocol needs credentials
+    for kind in [
+        "telegram", "discord", "email", "webhooks", "github", "codex", "obsidian",
+    ] {
+        let (s, v) = h
+            .ok(
+                "POST",
+                "/api/v1/integrations",
+                Some(json!({"kind":kind,"config":{"allow_unauthenticated":true}})),
+            )
+            .await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "{kind}: {v}");
+    }
+    // eligible kinds still need the owner to also approve a private endpoint
+    let (s, v) = h.ok("POST", "/api/v1/integrations", Some(json!({"kind":"openai","config":{"base_url":"http://10.0.0.5:1/v1","allow_unauthenticated":true}}))).await;
+    assert_eq!(
+        (s, fail_code(&v)),
+        (StatusCode::BAD_REQUEST, Some("NOT_PERMITTED"))
+    );
+    // an approved unauthenticated instance may only ever reach private addresses, even over https
+    let id = make(&h, json!({"kind":"openai","config":{"base_url":"https://8.8.8.8/v1","allow_local":true,"allow_unauthenticated":true}})).await;
+    let (_, v) = h
+        .ok("POST", &format!("/api/v1/integrations/{id}/connect"), None)
+        .await;
+    assert_eq!(
+        v["error_code"].as_str(),
+        Some("UNAUTHENTICATED_PUBLIC_ENDPOINT")
+    );
+    assert_ne!(
+        v["details"]["authentication"].as_str(),
+        Some("verified"),
+        "unauthenticated is never reported as authenticated"
+    );
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn integration_status_changes_stream_over_sse_with_replay_and_without_secrets() {
+    let h = harness().await;
+    let get = |extra: Option<(&str, &str)>, cookie: bool| {
+        let mut b = Request::builder()
+            .method("GET")
+            .uri("/api/v1/events?topics=integration.state");
+        if cookie {
+            b = b.header(COOKIE, &h.cookie);
+        }
+        if let Some((k, v)) = extra {
+            b = b.header(k, v);
+        }
+        b.body(Body::empty()).unwrap()
+    };
+    assert_eq!(
+        h.app
+            .clone()
+            .oneshot(get(None, false))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        h.app
+            .clone()
+            .oneshot(get(Some(("origin", "http://evil.example")), true))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    let bad = Request::builder()
+        .uri("/api/v1/events?topics=other.topic")
+        .header(COOKIE, &h.cookie)
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(
+        h.app.clone().oneshot(bad).await.unwrap().status(),
+        StatusCode::BAD_REQUEST
+    );
+    let res = h.app.clone().oneshot(get(None, true)).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(res.headers()["content-type"], "text/event-stream");
+    let mut body = res.into_body();
+    // a committed change pushes an event without any polling
+    let (s, v) = h
+        .ok(
+            "POST",
+            "/api/v1/integrations",
+            Some(json!({"kind":"codex"})),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED);
+    let frame = tokio::time::timeout(std::time::Duration::from_secs(5), body.frame())
+        .await
+        .expect("event within 5 s")
+        .unwrap()
+        .unwrap();
+    let text = String::from_utf8(frame.into_data().unwrap().to_vec()).unwrap();
+    assert!(
+        text.contains("event: integration.state") && text.contains("id: "),
+        "{text}"
+    );
+    let data: Value =
+        serde_json::from_str(text.lines().find_map(|l| l.strip_prefix("data: ")).unwrap()).unwrap();
+    assert_eq!(
+        (
+            data["v"].as_i64(),
+            data["entity_id"].as_str(),
+            data["payload"]["kind"].as_str()
+        ),
+        (Some(1), v["id"].as_str(), Some("codex"))
+    );
+    assert!(data["payload"].get("config").is_none());
+    // an event is delivered exactly once: nothing else arrives while nothing changes (no busy replay loop)
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(400), body.frame())
+            .await
+            .is_err(),
+        "no duplicate frames"
+    );
+    // Last-Event-ID replays what a reconnecting client missed
+    let seq = data["seq"].as_i64().unwrap();
+    h.ok(
+        "POST",
+        &format!("/api/v1/integrations/{}/disable", v["id"].as_str().unwrap()),
+        None,
+    )
+    .await;
+    let res = h
+        .app
+        .clone()
+        .oneshot(get(Some(("last-event-id", &(seq - 1).to_string())), true))
+        .await
+        .unwrap();
+    let mut body = res.into_body();
+    let mut seen = String::new();
+    while !seen.contains("\"enabled\":false") {
+        let f = tokio::time::timeout(std::time::Duration::from_secs(5), body.frame())
+            .await
+            .expect("replay")
+            .unwrap()
+            .unwrap();
+        seen.push_str(&String::from_utf8_lossy(&f.into_data().unwrap()));
+    }
+    assert!(seen.contains(&format!("id: {seq}")));
 }

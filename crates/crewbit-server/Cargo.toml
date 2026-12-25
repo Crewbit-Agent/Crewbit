@@ -14,10 +14,17 @@ axum = "0.8"
 crewbit-core = { path = "../crewbit-core" }
 crewbit-store = { path = "../crewbit-store" }
 serde = { version = "1", features = ["derive"] }
+futures-util = { version = "0.3", default-features = false }
 sha2 = "0.10"
 serde_json = "1"
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "sqlite", "macros"] }
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "io-util", "time"] }
+# T20 / #157: TLS for outbound integration checks. rustls with the ring provider only (no aws-lc, no OpenSSL,
+# no HTTP client stack); Mozilla roots; certificate and hostname verification cannot be disabled.
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+webpki-roots = "1"
+# GitHub App JWT signing (RS256) uses the same `ring` that backs rustls: no new crypto implementation.
+ring = "0.17"
 tower-http = { version = "0.6", features = ["fs", "trace", "cors"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
@@ -25,6 +32,7 @@ uuid = { version = "1", features = ["v4"] }
 
 
 [dev-dependencies]
+rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
 http-body-util = "0.1"
 jsonschema = { version = "0.66", default-features = false }
 serde_json = "1"
