@@ -224,3 +224,6 @@ archived entries and sends only display names, synthetic IDs and display
 stages to the local reference. It checks both ordered team rosters and
 records `teamCount`. Compare runs with matching counts: earlier tests
 create additional projects that change the grid height.
+
+## T20 integration tests (no mocks)
+Owner directive: no mock servers, fake CLI executables, dummy providers or simulated results anywhere in the integration tests. What remains is real: Crewbit's own HTTP surface over the real router and SQLite (`crates/crewbit-server/tests/integrations.rs`), real temporary directories for the vault, real FTS5, pure parsers for documented wire formats (no service is emulated), the outbound TLS/SSRF unit tests against a throw-away CA and loopback sockets (security fixtures, allowed by the owner), and Playwright against the real Rust binary with an empty `PATH` (so absent runtimes are reported as absent). Success against external services is never asserted in CI: it is Gate B evidence collected through the UI (`LIVE_VERIFICATION.md`) and, for the development host, `scripts/live_probe.py`.
