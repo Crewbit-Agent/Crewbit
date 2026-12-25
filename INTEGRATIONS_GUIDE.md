@@ -1,0 +1,110 @@
+# Crewbit — Integration configuration checklist and UI guide (T20, #22)
+
+Audience: the workspace owner. Every secret is typed only into the Crewbit **Integrations** dialogs (stored encrypted on
+the server, write-only afterwards). Never put a credential in chat, a GitHub issue or PR, a file in the repository or
+a command line. Product terms: Engines, Brains, Tools, Knowledge, Source Control, Notifications (see
+[TERMINOLOGY.md](TERMINOLOGY.md)). Evidence and status vocabulary: [LIVE_VERIFICATION.md](LIVE_VERIFICATION.md).
+
+## 1. Where everything is
+
+1. Sign in, open **More → Integrations** (route `#/integrations`). Tabs: **Catalog**, **Configured**, **Available**.
+2. Cards are grouped **Engines**, **Brains**, **Tools**, **Knowledge**, **Source Control**, **Notifications**.
+3. On a card press **Inspect** to expand it. Buttons that exist (shown only when they apply):
+   **Set up** → dialog → **Save** (saving never runs anything) · **Connect** (read-only probe) · **Test** (re-probe) ·
+   **Disable** / **Enable** · **Verify execution** (Engines; one short prompt; confirms first) ·
+   **Verify inference** (Brains; one tiny request; confirms first) · **Send test notification** (channels; one fixed
+   message; confirms first) · **Sync vault** and **Search** (Obsidian Vault) · tool buttons (MCP, allow-listed only) ·
+   GitHub resource buttons plus the **Create** panel · **Edit** · **Remove credential** · **Delete**.
+4. Every card shows *Implementation: available* separately from *Connection: …*. Only *Connected*, *Execution ready*
+   or *Inference ready* are results of a real service answering.
+5. Failed checks back off (5 s doubling to 300 s). The card shows "Retry available in N s"; wait instead of repeating.
+6. Alerts (an integration became unavailable or recovered) appear in the **Alerts** panel above the status band on the
+   Integrations page with **Mark all as read**. They persist across restarts.
+
+## 2. Consolidated checklist (17 integrations)
+
+Implementation = Gate A (real production code, form, owner-confirmed actions). Live status = Gate B, see section 5.
+
+| # | Category | Integration (card name) | Authentication | Required fields | Optional fields | Minimum permission | External dependency | Connect verifies | Functional verification | Cost | Success evidence | Common failures | Implementation | Live status |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | Engines | Hermes Agent | API server key | Hermes API server URL, API server key | Allow local endpoint, unauthenticated flag | key valid for health, models, capabilities, runs | a running Hermes API server (optional product) | `GET /health`, `/v1/models`, `/v1/capabilities` | **Verify execution** → `POST /v1/runs`, poll | quota | *Execution ready* | `AUTH_FAILED`, `UNAUTHENTICATED_PUBLIC_ENDPOINT`, `TLS_*` | complete | blocked — endpoint + key |
+| 2 | Engines | OpenCode | the CLI's own login | none | — | CLI signed in on the server | `opencode` on the server PATH | `opencode --version` (auth stays *unverified*: no status command) | **Verify execution** → `opencode run` | quota | *Execution ready* (`execution_verified`) | `BINARY_NOT_FOUND`, `EXECUTION_TIMEOUT` | complete | verified |
+| 3 | Engines | Codex | the CLI's own login | none | — | CLI signed in with a *valid* token | `codex` on the PATH | `codex login status` (presence only) | **Verify execution** → `codex exec --sandbox read-only` | quota | *Execution ready* | `EXECUTION_AUTH_FAILED` (token expired → `codex login`), `EXECUTION_TIMEOUT` | complete | blocked — host Codex token expired |
+| 4 | Engines | Claude Code | the CLI's own login | none | — | CLI signed in | `claude` on the PATH | `claude --version`, `auth status` | **Verify execution** → `claude -p … --permission-mode plan` | quota | *Execution ready* | `AUTH_REQUIRED`, `EXECUTION_TIMEOUT` | complete | verified |
+| 5 | Engines | HTTP Agent Adapter | bearer token | name, adapter URL, access token | Allow local endpoint | token valid | a process implementing `/crewbit/v1/*` (reference: `examples/http-agent-adapter`) | `GET /crewbit/v1/capabilities` | **Verify execution** → `POST /crewbit/v1/runs`, poll | quota (the runtime behind it) | *Execution ready* | `PROTOCOL_MISMATCH`, `EXECUTION_AUTH_FAILED` (runtime login), `EXECUTION_FAILED` | complete | partially verified (connect + capabilities live; run blocked by #3) |
+| 6 | Brains | OpenAI-compatible API | API key (Bearer) | name, base URL (with `/v1`), API key | manual models, default model, allow local, unauthenticated flag | models list; chat completions | an OpenAI-format endpoint (gateway/router OK) | `GET {base}/models` | **Verify inference** (≤16 output tokens, optional streaming) | billing | *Inference ready · model · tokens · latency* | `AUTH_FAILED`, `RATE_LIMITED`, `NO_MODEL_SELECTED`, `PROVIDER_ERROR` | complete | blocked — endpoint + key + authorization |
+| 7 | Brains | Anthropic-compatible API | API key (`x-api-key`) | name, base URL, API key | manual models, default model, allow local | models list; messages | an Anthropic-format endpoint | `GET {base}/v1/models` | **Verify inference** | billing | as above | as above | complete | blocked — endpoint + key + authorization |
+| 8 | Brains | Custom Provider | API key | name, API protocol, base URL, models (one per line), API key | default model, allow local | per protocol | an endpoint that cannot list models | models endpoint where it exists, else *discovery unsupported* | **Verify inference** | billing | as above | as above | complete | blocked — endpoint + key + authorization |
+| 9 | Tools | MCP Server | bearer token | name, MCP endpoint URL, bearer token | allowed tools (one per line), allow local | tools/list; the allowed tools | an HTTP MCP server | JSON-RPC `initialize`, `tools/list` | tool button → `tools/call` (allow-listed, confirm, non-destructive tool only) | depends on the tool | tool list, then bounded text result | `TOOL_NOT_ALLOWED`, `TOOL_NOT_ADVERTISED`, `PROTOCOL_MISMATCH` | complete | blocked — endpoint + token |
+| 10 | Knowledge | Local Markdown | none (built in) | none | — | none | none | always available | Knowledge page: create, search, edit (versioned), history | none | notes persist across restart | `409` stale revision | complete | verified (delete/archive not available by design) |
+| 11 | Knowledge | Obsidian Vault (optional) | none (filesystem) | vault folder on the server, access (*Read only* default) | — | read (write only if *Read and write*) | a vault folder visible to the server | folder readable, `.md` discovery | **Sync vault**, **Search**; outage → alert, recovery → alert | none | `Synced N notes…`; search hits | `VAULT_NOT_FOUND`, `VAULT_UNAVAILABLE`, `INVALID_PATH` | complete | partially verified (isolated read-only vault; owner vault pending) |
+| 12 | Source Control | GitHub (card "GitHub App") | supervised `gh` session · scoped token · own App | mode; token (token mode); App ID, Installation ID, private key (App mode) | repository `owner/name` (**needed for repository actions in every mode**), API address, allow local, co-author opt-in | token: Contents + Pull requests RW, Metadata R on one repo; App: same, installed on that repo | `gh` signed in / GitHub | actor + push permission on the repository | resource buttons; **Create** panel: issue, branch, new file commit (create-only), draft PR | none | listings; created issue/branch/commit/draft PR | `AUTH_FAILED`, `INSUFFICIENT_PERMISSIONS`, `REPO_NOT_ACCESSIBLE`, `VALIDATION_FAILED` | complete | supervised: verified; scoped token and own App: blocked — credentials |
+| 13 | Notifications | In-app | none (built in) | none | — | none | none | always available | Alerts panel, unread, mark read, SSE | none | alert stored and shown | — | complete | verified |
+| 14 | Notifications | Telegram | bot token | name, bot token, chat ID | Bot API address, alerts opt-in | bot allowed to post in the chat | Telegram Bot API | `getMe`, `getChat` (no message) | **Send test notification** | 1 message | `last_delivery.ok` + the message in the chat | `CHAT_UNREACHABLE`, `AUTH_FAILED` | complete | blocked — token + chat + authorization |
+| 15 | Notifications | Discord | webhook URL | name, webhook URL | allow local, alerts opt-in | post to that one channel | Discord webhook | `GET` webhook (no message) | **Send test notification** | 1 message | `last_delivery.ok` + message, no mentions | `WEBHOOK_NOT_FOUND` | complete | blocked — webhook + authorization |
+| 16 | Notifications | Email | SMTP password | name, SMTP host, port, encryption, username, password, sender, recipient | alerts opt-in | send as the sender | an SMTP server | TLS + login (no mail) | **Send test notification** | 1 mail | `last_delivery.ok` + the mail | `STARTTLS_UNSUPPORTED`, `AUTH_FAILED`, `TLS_CERTIFICATE_INVALID` | complete | blocked — SMTP + authorization |
+| 17 | Notifications | Webhooks | bearer token | name, receiver URL, bearer token | allow local, alerts opt-in | receiver accepts the event | an HTTP receiver | one labelled `crewbit.test` event | the connect probe is the single test event; alerts use `crewbit.notification` | receiver-side | receiver logged exactly one event | `HTTP_ERROR`, `TLS_*` | complete | blocked — receiver + authorization |
+
+## 3. Step-by-step UI guide
+
+Common flow for every row except the built-in ones: **More → Integrations → Catalog → card → Inspect → Set up →
+fill the fields → Save → Connect → (action button) → read the status card → Edit / Disable / Delete when finished.**
+A saved configuration is not a connection; a connection is not execution or delivery.
+
+**Brains (OpenAI-compatible, Anthropic-compatible, Custom Provider).** Set up → enter name, **Base URL** (OpenAI:
+include `/v1`; Anthropic: server root), **API key**; tick *Allow a local or private-network endpoint* only for a
+self-hosted gateway (such as Router Thokcer on your network); add models (required for Custom Provider) and an optional
+**Default model**. Save → **Connect** (lists models; no inference) → **Verify inference** and confirm (one request of
+at most 16 output tokens; may be billed). Success: *Inference ready · model · tokens · latency*; tokens come from the
+provider response, never estimated. If a failure shows `AUTH_FAILED`/`RATE_LIMITED`/`NO_MODEL_SELECTED`, fix the key,
+wait, or pick a model via **Edit**. Reconnect = **Connect** again; remove = **Remove credential** then **Delete**.
+
+**Engines.** Codex, Claude Code, OpenCode: **Set up → Save → Connect → Verify execution** (confirm). The Engine keeps
+its own login and Brain; Crewbit stores no key. Success: *Execution ready*. Execution runs in an empty temporary
+directory with read-only/plan modes. If you see *The Engine's sign-in was rejected or has expired*, sign in again with
+the Engine's own CLI on the server (`codex login`, `claude auth login`) and press **Verify execution** once more.
+Hermes: URL (root, no `/v1`), API server key → Connect → Verify execution. HTTP Agent Adapter: URL and token → Connect
+→ Verify execution; the reference adapter is `examples/http-agent-adapter` (`README.md` there).
+
+**Tools — MCP Server.** Set up → name, endpoint URL, bearer token, *Allowed tools* (one name per line; only these can
+be called). Connect shows the advertised tools. Press a tool button, confirm; the result is the server's real answer.
+Use a non-destructive tool for acceptance.
+
+**Knowledge.** *Local Markdown*: **Knowledge** page → **New note** → title + Markdown → Save; search with the search
+box; **Edit** saves a new immutable version; history can restore an older version. Notes live in Crewbit's SQLite and
+survive restarts. There is no delete/archive in this release (the buttons are visibly disabled). *Obsidian Vault*:
+Set up → absolute **Vault folder on the server** → **Access** *Read only* (default) → Save → Connect → **Sync vault**
+→ search box + **Search**. If the folder disappears the card turns *Unavailable* with `VAULT_NOT_FOUND`, an alert is
+created, native Knowledge keeps working, and when the folder returns **Test** shows *Connected* and a recovery alert
+is created. Crewbit never writes to a read-only vault.
+
+**Source Control — GitHub.** Set up → **Connection mode**: *Supervised GitHub CLI session* (uses the `gh` login already
+on the server, nothing stored), *Scoped access token* (fine-grained, one repository), or *My own GitHub App* (App ID,
+Installation ID, PEM key). Enter **Repository** `owner/name`. Save → Connect (actor and push permission are shown).
+Read with the resource buttons. Write with the **Create** panel: choose *Create issue*, *Create branch*, *Commit new
+file* (create-only, never overwrites) or *Create draft pull request*, fill the fields, press **Create**, confirm.
+Nothing is merged by Crewbit. Each mode must be verified on its own; one mode never proves another.
+
+**Notifications.** *In-app*: nothing to configure. Telegram: name, bot token, chat ID. Discord: name, webhook URL.
+Email: host, port (587 STARTTLS / 465 TLS), encryption, username, password, sender, recipient. Webhooks: receiver URL +
+bearer token. For each: Save → Connect → **Send test notification** and confirm (Webhooks: the connect probe is the
+one test event). Tick *Send Crewbit alerts through this channel* only if you want integration alerts delivered there
+(default off). Success: the message arrives and the card shows a successful last delivery; a refusal shows
+`DELIVERY_FAILED` and the card stays connected.
+
+## 4. Owner action checklist (one list)
+
+Only what is still missing; enter everything through the UI.
+
+1. **Codex**: run `codex login` on the server host (the stored token no longer refreshes), then press **Verify execution**
+   once on Codex and once on the HTTP Agent Adapter.
+2. **Brains**: enter the endpoint and key of at least one OpenAI-format and one Anthropic-format provider (Router Thokcer
+   is fine) plus a Custom Provider; authorize one **Verify inference** each.
+3. **MCP**: provide an HTTP MCP endpoint, a bearer token, and name one non-destructive tool to allow-list.
+4. **Hermes**: provide the API server URL and key (optional product).
+5. **GitHub**: create a fine-grained token limited to `crewbit-integration-verification` (Contents RW, Pull requests RW,
+   Metadata R) for the scoped-token run, and a GitHub App installed on that repository (App ID, Installation ID, PEM)
+   for the App run. Both are entered in the Crewbit dialog.
+6. **Notifications**: a Telegram bot token + chat ID, a Discord webhook URL, SMTP settings + recipient, and a webhook
+   receiver URL + token, each with permission to send exactly one labelled test message.
+7. **Obsidian**: a server-visible vault path to run the read-only check on your real vault.
