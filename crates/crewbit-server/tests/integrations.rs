@@ -830,3 +830,230 @@ async fn integration_status_changes_stream_over_sse_with_replay_and_without_secr
     }
     assert!(seen.contains(&format!("id: {seq}")));
 }
+
+/// Real directory, real files, real SQLite/FTS5: connect an Obsidian vault, sync incrementally, search,
+/// detect removal, and write with conflict detection. The vault is a throw-away temp directory.
+#[tokio::test]
+#[allow(clippy::too_many_lines, clippy::many_single_char_names)]
+async fn obsidian_vault_syncs_searches_and_writes_with_conflict_detection() {
+    let h = harness().await;
+    let vault = h.dir.join("vault");
+    std::fs::create_dir_all(vault.join(".obsidian")).unwrap();
+    std::fs::create_dir_all(vault.join("proj")).unwrap();
+    std::fs::write(
+        vault.join("alpha.md"),
+        "---\ntitle: Alpha plan\ntags: [plan]\n---\nZebrafish rollout notes [[beta]]",
+    )
+    .unwrap();
+    std::fs::write(vault.join("proj/beta.md"), "# Beta\nsecond note").unwrap();
+    std::fs::write(vault.join(".obsidian/ignored.md"), "never indexed").unwrap();
+
+    // Read-only vault: sync and search work, writes are refused.
+    let id = make(
+        &h,
+        json!({"kind": "obsidian", "config": {"path": vault, "access": "read_only"}}),
+    )
+    .await;
+    assert_eq!(connect(&h, &id).await["status"], "connected");
+    let base = format!("/api/v1/integrations/{id}/vault");
+    assert_eq!(
+        h.ok(
+            "POST",
+            &format!("{base}/sync"),
+            Some(json!({"confirm": false}))
+        )
+        .await
+        .0,
+        StatusCode::BAD_REQUEST
+    );
+    let (st, r) = h
+        .ok(
+            "POST",
+            &format!("{base}/sync"),
+            Some(json!({"confirm": true})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{r}");
+    assert_eq!(
+        (r["scanned"].as_i64(), r["added"].as_i64()),
+        (Some(2), Some(2))
+    );
+    // Second sync is incremental: nothing changed, nothing re-versioned.
+    let (_, r) = h
+        .ok(
+            "POST",
+            &format!("{base}/sync"),
+            Some(json!({"confirm": true})),
+        )
+        .await;
+    assert_eq!(
+        (
+            r["added"].as_i64(),
+            r["updated"].as_i64(),
+            r["unchanged"].as_i64()
+        ),
+        (Some(0), Some(0), Some(2))
+    );
+    let hits = h.get(&format!("{base}/notes?q=zebrafish")).await;
+    assert_eq!(hits["notes"].as_array().unwrap().len(), 1);
+    assert_eq!(hits["notes"][0]["path"], "alpha.md");
+    assert_eq!(
+        h.get(&format!("{base}/notes?q=never")).await["notes"]
+            .as_array()
+            .unwrap()
+            .len(),
+        0
+    );
+    // User input is never FTS syntax.
+    assert_eq!(
+        h.call(
+            "GET",
+            &format!("{base}/notes?q=%22%20OR%20*"),
+            None,
+            false,
+            true
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+    let (st, w) = h
+        .ok(
+            "POST",
+            &format!("{base}/write"),
+            Some(json!({"confirm": true, "path": "x.md", "markdown": "x"})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{w}");
+    assert!(!vault.join("x.md").exists());
+
+    // Changed + removed files are detected; removed notes are marked, not deleted.
+    std::fs::write(vault.join("alpha.md"), "Zebrafish and quokka").unwrap();
+    std::fs::remove_file(vault.join("proj/beta.md")).unwrap();
+    let (_, r) = h
+        .ok(
+            "POST",
+            &format!("{base}/sync"),
+            Some(json!({"confirm": true})),
+        )
+        .await;
+    assert_eq!(
+        (r["updated"].as_i64(), r["removed"].as_i64()),
+        (Some(1), Some(1))
+    );
+    assert_eq!(
+        h.get(&format!("{base}/notes?q=quokka")).await["notes"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        h.count("SELECT COUNT(*) FROM knowledge_notes WHERE status = 'removed'")
+            .await,
+        1
+    );
+    assert_eq!(h.count("SELECT COUNT(*) FROM knowledge_versions v JOIN knowledge_notes n ON n.id=v.note_id WHERE n.relative_path='alpha.md'").await, 2);
+
+    // Read-write vault: create, update with the right hash, conflict with a stale one.
+    let rev = h.get(&format!("/api/v1/integrations/{id}")).await["config_revision"]
+        .as_i64()
+        .unwrap();
+    let (st, v) = h
+        .ok(
+            "PATCH",
+            &format!("/api/v1/integrations/{id}"),
+            Some(
+                json!({"config_revision": rev, "config": {"path": vault, "access": "read_write"}}),
+            ),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!(connect(&h, &id).await["status"], "connected");
+    let put = |path: &str, md: &str, hash: Option<&str>| {
+        let mut b = json!({"confirm": true, "path": path, "markdown": md});
+        if let Some(x) = hash {
+            b["expected_hash"] = json!(x);
+        }
+        b
+    };
+    let (st, c) = h
+        .ok(
+            "POST",
+            &format!("{base}/write"),
+            Some(put("new/n.md", "# Fresh note\nokapi", None)),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{c}");
+    let h1 = c["hash"].as_str().unwrap().to_owned();
+    assert_eq!(
+        std::fs::read_to_string(vault.join("new/n.md")).unwrap(),
+        "# Fresh note\nokapi"
+    );
+    assert_eq!(
+        h.get(&format!("{base}/notes?q=okapi")).await["notes"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        h.ok(
+            "POST",
+            &format!("{base}/write"),
+            Some(put("new/n.md", "x", None))
+        )
+        .await
+        .0,
+        StatusCode::CONFLICT
+    );
+    let (st, c2) = h
+        .ok(
+            "POST",
+            &format!("{base}/write"),
+            Some(put("new/n.md", "# Fresh note\nokapi v2", Some(&h1))),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{c2}");
+    assert_eq!(
+        h.ok(
+            "POST",
+            &format!("{base}/write"),
+            Some(put("new/n.md", "stale", Some(&h1)))
+        )
+        .await
+        .0,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        std::fs::read_to_string(vault.join("new/n.md")).unwrap(),
+        "# Fresh note\nokapi v2"
+    );
+    for bad in ["../escape.md", ".obsidian/x.md", "/abs.md", "note.txt"] {
+        assert_eq!(
+            h.ok("POST", &format!("{base}/write"), Some(put(bad, "x", None)))
+                .await
+                .0,
+            StatusCode::BAD_REQUEST,
+            "{bad}"
+        );
+    }
+    assert!(!h.dir.join("escape.md").exists());
+    // The write also re-indexed only that file: the earlier removal marker is untouched.
+    assert_eq!(
+        h.count("SELECT COUNT(*) FROM knowledge_notes WHERE status = 'removed'")
+            .await,
+        1
+    );
+    // A vault that disappears pauses vault access with a stable code; native knowledge is unaffected.
+    std::fs::remove_dir_all(&vault).unwrap();
+    let (st, e) = h
+        .ok(
+            "POST",
+            &format!("{base}/sync"),
+            Some(json!({"confirm": true})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CONFLICT, "{e}");
+    assert_eq!(fail_code(&e), Some("VAULT_NOT_FOUND"));
+}
