@@ -8,6 +8,9 @@ pub enum Class {
     Cli(&'static str),
     /// Model API (`openai` / `anthropic` protocol; custom picks one in its config).
     Provider,
+    /// Hermes Agent API server (OpenAI-compatible HTTP surface plus `/v1/runs`), optional runtime.
+    Hermes,
+    /// MCP server: a tool/capability protocol, never an agent runtime by itself.
     Mcp,
     HttpAdapter,
     Github,
@@ -33,7 +36,7 @@ const fn d(kind: &'static str, class: Class, multiple: bool, secret: bool) -> De
 }
 /// Display order of the Integrations page (native Markdown and in-app notifications stay core).
 pub const CATALOG: &[Def] = &[
-    d("hermes", Class::Mcp, false, true),
+    d("hermes", Class::Hermes, false, true),
     d("open_code", Class::Cli("opencode"), false, false),
     d("codex", Class::Cli("codex"), false, false),
     d("claude_code", Class::Cli("claude"), false, false),
@@ -67,6 +70,24 @@ pub const CATALOG: &[Def] = &[
 #[must_use]
 pub fn find(kind: &str) -> Option<&'static Def> {
     CATALOG.iter().find(|d| d.kind == kind)
+}
+
+/// Does this instance need a stored credential before it may connect? Local CLIs use the session the owner
+/// already verified with the CLI itself; filesystem kinds have no API; remote kinds need a key unless the
+/// owner explicitly authorised unauthenticated access (`allow_unauthenticated`).
+#[must_use]
+pub fn requires_secret(def: &Def, config: &Value) -> bool {
+    def.secret
+        && matches!(
+            def.class,
+            Class::Provider | Class::Mcp | Class::Hermes | Class::HttpAdapter | Class::Webhook
+        )
+        && config["allow_unauthenticated"] != true
+}
+/// Runtimes that can be asked to run one owner-authorised smoke task.
+#[must_use]
+pub const fn can_verify_execution(def: &Def) -> bool {
+    matches!(def.class, Class::Cli(_) | Class::Hermes)
 }
 
 pub type Reject = (&'static str, &'static str); // (field, code)
@@ -125,8 +146,17 @@ pub fn validate(def: &Def, config: &Value) -> Result<Value, Reject> {
     match (def.class, def.kind) {
         (Class::Cli(_), _) => only_keys(m, &[]).map(|()| json!({})),
         (Class::Provider, kind) => {
-            only_keys(m, &["base_url", "allow_local", "models", "protocol"])?;
-            let mut out = json!({"base_url": url_field(m, "base_url")?, "allow_local": flag(m, "allow_local")?, "models": models(m)?});
+            only_keys(
+                m,
+                &[
+                    "base_url",
+                    "allow_local",
+                    "models",
+                    "protocol",
+                    "allow_unauthenticated",
+                ],
+            )?;
+            let mut out = json!({"base_url": url_field(m, "base_url")?, "allow_local": flag(m, "allow_local")?, "allow_unauthenticated": flag(m, "allow_unauthenticated")?, "models": models(m)?});
             if kind == "custom-model" {
                 let p = m
                     .get("protocol")
@@ -142,9 +172,16 @@ pub fn validate(def: &Def, config: &Value) -> Result<Value, Reject> {
             }
             Ok(out)
         }
-        (Class::Mcp | Class::HttpAdapter | Class::Webhook, _) => {
-            only_keys(m, &["url", "allow_local"])?;
-            Ok(json!({"url": url_field(m, "url")?, "allow_local": flag(m, "allow_local")?}))
+        (Class::Mcp | Class::HttpAdapter | Class::Webhook | Class::Hermes, _) => {
+            only_keys(m, &["url", "allow_local", "allow_unauthenticated"])?;
+            let url = url_field(m, "url")?;
+            // Hermes: the server root (default http://127.0.0.1:8642); `/v1` is appended by the adapter, never guessed.
+            if def.class == Class::Hermes && url.ends_with("/v1") {
+                return Err(("url", "BASE_URL_WITHOUT_V1"));
+            }
+            Ok(
+                json!({"url": url, "allow_local": flag(m, "allow_local")?, "allow_unauthenticated": flag(m, "allow_unauthenticated")?}),
+            )
         }
         (Class::Github, _) => {
             only_keys(m, &["mode"])?;

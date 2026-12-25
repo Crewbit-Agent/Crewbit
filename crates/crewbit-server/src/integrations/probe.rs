@@ -64,6 +64,7 @@ pub async fn run(i: Input) -> Outcome {
             .await
             .unwrap_or_else(|_| failed("PROBE_FAILED", json!({"execution_ready": false}))),
         Class::Provider => provider(&i).await,
+        Class::Hermes => hermes(&i).await,
         Class::Mcp => mcp(&i).await,
         Class::HttpAdapter => adapter(&i).await,
         Class::Webhook => webhook(&i).await,
@@ -71,12 +72,22 @@ pub async fn run(i: Input) -> Outcome {
     }
 }
 
-/// Run a fixed command with a cleared environment, no stdin, 3 s limit and capped stdout.
+/// Run a fixed command with a cleared environment, no stdin, a time limit and capped stdout.
 fn exec(
     binary: &str,
     args: &[&str],
     path: Option<&std::ffi::OsStr>,
     extra_env: &[(&str, OsString)],
+) -> Result<String, &'static str> {
+    exec_in(binary, args, path, extra_env, Duration::from_secs(3), None)
+}
+fn exec_in(
+    binary: &str,
+    args: &[&str],
+    path: Option<&std::ffi::OsStr>,
+    extra_env: &[(&str, OsString)],
+    limit: Duration,
+    cwd: Option<&std::path::Path>,
 ) -> Result<String, &'static str> {
     let mut cmd = Command::new(binary);
     cmd.args(args)
@@ -84,6 +95,9 @@ fn exec(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
+    if let Some(dir) = cwd {
+        cmd.current_dir(dir);
+    }
     if let Some(p) = path {
         cmd.env("PATH", p);
     }
@@ -95,7 +109,19 @@ fn exec(
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err("BINARY_NOT_FOUND"),
         Err(_) => return Err("PROBE_FAILED"),
     };
-    let deadline = Instant::now() + Duration::from_secs(3);
+    // Drain stdout on a thread so a chatty child can never block on a full pipe; the cap bounds memory.
+    let mut stdout = child.stdout.take();
+    let reader = std::thread::spawn(move || {
+        let mut out = String::new();
+        if let Some(s) = stdout.as_mut() {
+            let mut buf = Vec::new();
+            let _ = s.by_ref().take(16 * 1024).read_to_end(&mut buf);
+            out = String::from_utf8_lossy(&buf).into_owned();
+            let _ = std::io::copy(s, &mut std::io::sink());
+        }
+        out
+    });
+    let deadline = Instant::now() + limit;
     let status = loop {
         match child.try_wait() {
             Ok(Some(s)) => break s,
@@ -107,14 +133,24 @@ fn exec(
             }
         }
     };
+    let out = reader.join().unwrap_or_default();
     if !status.success() {
         return Err("PROBE_FAILED");
     }
-    let mut out = String::new();
-    if let Some(mut s) = child.stdout.take() {
-        let _ = s.by_ref().take(16 * 1024).read_to_string(&mut out);
-    }
     Ok(out)
+}
+/// Directories the CLI itself needs to find the owner's existing session. Credentials are never forwarded.
+fn session_env() -> Vec<(&'static str, OsString)> {
+    [
+        "HOME",
+        "CODEX_HOME",
+        "CLAUDE_CONFIG_DIR",
+        "XDG_CONFIG_HOME",
+        "XDG_DATA_HOME",
+    ]
+    .iter()
+    .filter_map(|k| std::env::var_os(k).map(|v| (*k, v)))
+    .collect()
 }
 fn visible(s: &str, max: usize) -> String {
     s.lines()
@@ -128,25 +164,194 @@ fn visible(s: &str, max: usize) -> String {
         .to_owned()
 }
 
-/// Detected = the binary exists and answers `--version`. That is not authentication, capability or execution readiness.
+/// Installed = the binary answers `--version`. Authentication is verified only where the CLI documents a
+/// status command (codex, claude); never inferred otherwise. Neither proves execution readiness.
 fn cli(binary: &str, path: Option<&std::ffi::OsStr>) -> Outcome {
-    match exec(binary, &["--version"], path, &[]) {
-        Ok(out) => Outcome {
+    let version = match exec(binary, &["--version"], path, &[]) {
+        Ok(out) => visible(&out, 64),
+        Err(e) => {
+            return failed(
+                e,
+                tiers(
+                    json!(e != "BINARY_NOT_FOUND"),
+                    "unknown",
+                    "not_applicable",
+                    "unverified",
+                ),
+            );
+        }
+    };
+    let env = session_env();
+    let auth = match binary {
+        "codex" => Some(exec("codex", &["login", "status"], path, &env).map(|_| true)),
+        "claude" => Some(exec("claude", &["auth", "status"], path, &env).map(|out| {
+            serde_json::from_str::<Value>(&out).map_or(true, |v| v["loggedIn"] != false)
+        })),
+        _ => None,
+    };
+    let version = Some(version).filter(|v| !v.is_empty());
+    match auth {
+        None => Outcome {
             status: "detected",
-            version: Some(visible(&out, 64)).filter(|v| !v.is_empty()),
+            version,
+            error: None,
+            caps: vec!["cli_detected"],
+            details: tiers(json!(true), "unverified", "not_applicable", "unverified"),
+        },
+        Some(Ok(true)) => Outcome {
+            status: "connected",
+            version,
+            error: None,
+            caps: vec!["cli_detected", "authenticated"],
+            details: tiers(json!(true), "verified", "not_applicable", "unverified"),
+        },
+        Some(Ok(false) | Err("PROBE_FAILED")) => Outcome {
+            version,
+            ..failed(
+                "AUTH_REQUIRED",
+                tiers(json!(true), "rejected", "not_applicable", "unverified"),
+            )
+        },
+        // The status command itself could not run (timeout): installed, authentication unknown.
+        Some(Err(_)) => Outcome {
+            status: "detected",
+            version,
             error: None,
             caps: vec!["cli_detected"],
             details: tiers(json!(true), "unknown", "not_applicable", "unverified"),
         },
-        Err(e) => failed(
-            e,
-            tiers(
-                json!(e != "BINARY_NOT_FOUND"),
-                "unknown",
-                "not_applicable",
-                "unverified",
-            ),
-        ),
+    }
+}
+
+const SMOKE_PROMPT: &str = "Reply with exactly this text and nothing else: CREWBIT_SMOKE_OK";
+const SMOKE_MARKER: &str = "CREWBIT_SMOKE_OK";
+
+/// One owner-authorised smoke task in an empty temporary directory: fixed executable and structured
+/// arguments, no configuration-supplied commands, 120 s limit, output capped. Read-only/plan modes only.
+fn smoke_cli(binary: &str, path: Option<&std::ffi::OsStr>) -> Result<(), &'static str> {
+    let dir = std::env::temp_dir().join(format!("crewbit-smoke-{}", uuid::Uuid::new_v4().simple()));
+    std::fs::create_dir(&dir).map_err(|_| "EXECUTION_FAILED")?;
+    let dir_s = dir.to_string_lossy().into_owned();
+    let args: Vec<&str> = match binary {
+        "codex" => vec![
+            "exec",
+            "--sandbox",
+            "read-only",
+            "--skip-git-repo-check",
+            "--ephemeral",
+            "-C",
+            &dir_s,
+            SMOKE_PROMPT,
+        ],
+        "claude" => vec![
+            "-p",
+            SMOKE_PROMPT,
+            "--output-format",
+            "json",
+            "--no-session-persistence",
+            "--permission-mode",
+            "plan",
+        ],
+        "opencode" => vec!["run", SMOKE_PROMPT],
+        _ => {
+            let _ = std::fs::remove_dir(&dir);
+            return Err("EXECUTION_UNSUPPORTED");
+        }
+    };
+    let res = exec_in(
+        binary,
+        &args,
+        path,
+        &session_env(),
+        Duration::from_secs(120),
+        Some(&dir),
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+    match res {
+        Ok(out) if out.contains(SMOKE_MARKER) => Ok(()),
+        Ok(_) | Err("PROBE_FAILED") => Err("EXECUTION_FAILED"),
+        Err("PROBE_TIMEOUT") => Err("EXECUTION_TIMEOUT"),
+        Err(e) => Err(e),
+    }
+}
+
+/// Execution smoke for the Hermes API server: `POST /v1/runs`, poll `GET /v1/runs/{id}`, stop on timeout.
+async fn smoke_hermes(i: &Input) -> Result<(), &'static str> {
+    let base = i.config["url"].as_str().unwrap_or("");
+    let allow = i.config["allow_local"].as_bool().unwrap_or(false);
+    let mut h = vec![("Content-Type", "application/json".to_owned())];
+    h.extend(bearer(i.secret.as_deref()));
+    let body = json!({"input": SMOKE_PROMPT}).to_string();
+    let created = outbound::request(
+        "POST",
+        &format!("{base}/v1/runs"),
+        &refs(&h),
+        Some(body.as_bytes()),
+        allow,
+    )
+    .await
+    .map_err(OutError::code)?;
+    if created.status == 401 || created.status == 403 {
+        return Err("AUTH_FAILED");
+    }
+    let id = serde_json::from_slice::<Value>(&created.body)
+        .ok()
+        .and_then(|v| v["run_id"].as_str().map(str::to_owned))
+        .filter(|id| {
+            created.status < 300
+                && id.len() <= 128
+                && id
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        })
+        .ok_or("EXECUTION_FAILED")?;
+    let headers = refs(&h);
+    for _ in 0..60 {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let r = outbound::request(
+            "GET",
+            &format!("{base}/v1/runs/{id}"),
+            &headers,
+            None,
+            allow,
+        )
+        .await
+        .map_err(OutError::code)?;
+        let v: Value = serde_json::from_slice(&r.body).unwrap_or(Value::Null);
+        match v["status"].as_str() {
+            Some("completed") => {
+                return if String::from_utf8_lossy(&r.body).contains(SMOKE_MARKER) {
+                    Ok(())
+                } else {
+                    Err("EXECUTION_FAILED")
+                };
+            }
+            Some("failed" | "cancelled" | "interrupted") => return Err("EXECUTION_FAILED"),
+            _ => {}
+        }
+    }
+    let _ = outbound::request(
+        "POST",
+        &format!("{base}/v1/runs/{id}/stop"),
+        &headers,
+        Some(b"{}"),
+        allow,
+    )
+    .await;
+    Err("EXECUTION_TIMEOUT")
+}
+
+/// Run the smoke task for a runtime that supports it.
+pub async fn verify_execution(i: Input) -> Result<(), &'static str> {
+    match i.class {
+        Class::Cli(bin) => {
+            let path = i.search_path;
+            tokio::task::spawn_blocking(move || smoke_cli(bin, path.as_deref()))
+                .await
+                .unwrap_or(Err("EXECUTION_FAILED"))
+        }
+        Class::Hermes => smoke_hermes(&i).await,
+        _ => Err("EXECUTION_UNSUPPORTED"),
     }
 }
 
@@ -493,7 +698,98 @@ async fn mcp(i: &Input) -> Outcome {
     }
 }
 
+/// Hermes Agent API server (documented surface only): `GET /health` (liveness, no auth), then an authenticated
+/// `GET /v1/models` (proves the key) and `GET /v1/capabilities` (reported, not interpreted). It is an `OpenAI`-
+/// compatible API *and* a run API; whether `/v1/runs` really executes work is only established by the smoke task.
+#[allow(clippy::too_many_lines, clippy::many_single_char_names)]
+async fn hermes(i: &Input) -> Outcome {
+    let base = i.config["url"].as_str().unwrap_or("");
+    let allow = i.config["allow_local"].as_bool().unwrap_or(false);
+    let health = outbound::request(
+        "GET",
+        &format!("{base}/health"),
+        &[("Accept", "application/json")],
+        None,
+        allow,
+    )
+    .await;
+    let auth_state = if i.secret.is_some() {
+        "unverified"
+    } else {
+        "none"
+    };
+    match health {
+        Err(e) => return out_err(e, auth_state),
+        Ok(r) if r.status != 200 => {
+            return failed(
+                "BAD_RESPONSE",
+                tiers(json!(true), auth_state, "failed", "unverified"),
+            );
+        }
+        Ok(_) => {}
+    }
+    let mut d = tiers(json!(true), auth_state, "verified", "unverified");
+    d["api"] = json!({"health": true, "interface": "hermes_api_server", "runs": "unverified"});
+    let Some(key) = i.secret.as_deref() else {
+        // Explicitly authorised unauthenticated access: connected, but the security state says so.
+        d["security"] = json!("unauthenticated_by_owner_choice");
+        return Outcome {
+            status: "connected",
+            version: None,
+            error: None,
+            caps: vec!["hermes_api_server"],
+            details: d,
+        };
+    };
+    let h = bearer(Some(key));
+    let models =
+        outbound::request("GET", &format!("{base}/v1/models"), &refs(&h), None, allow).await;
+    match models {
+        Err(e) => out_err(e, "unverified"),
+        Ok(r) if r.status == 401 || r.status == 403 => {
+            d["authentication"] = json!("rejected");
+            failed("AUTH_FAILED", d)
+        }
+        Ok(r) if r.status == 200 => {
+            d["authentication"] = json!("verified");
+            let mut caps = vec!["hermes_api_server", "model_discovery"];
+            let c = outbound::request(
+                "GET",
+                &format!("{base}/v1/capabilities"),
+                &refs(&h),
+                None,
+                allow,
+            )
+            .await;
+            if c.is_ok_and(|c| c.status == 200) {
+                caps.push("capabilities_endpoint");
+                d["api"]["capabilities_endpoint"] = json!(true);
+            }
+            Outcome {
+                status: "connected",
+                version: None,
+                error: None,
+                caps,
+                details: d,
+            }
+        }
+        Ok(_) => failed("BAD_RESPONSE", d),
+    }
+}
+
+/// Crewbit HTTP Agent Adapter contract v1 (owned by Crewbit): an authenticated
+/// `GET {url}/crewbit/v1/capabilities` answering `{"protocol":"crewbit-agent-adapter/1","capabilities":[...]}`.
+/// Only the known capability names are kept; the probe never dispatches work.
+#[allow(clippy::many_single_char_names)]
 async fn adapter(i: &Input) -> Outcome {
+    const KNOWN: [&str; 6] = [
+        "dispatch",
+        "cancel",
+        "status",
+        "events",
+        "checkpoint",
+        "usage",
+    ];
     let url = i.config["url"].as_str().unwrap_or("");
     let allow = i.config["allow_local"].as_bool().unwrap_or(false);
     let auth = if i.secret.is_some() {
@@ -501,18 +797,61 @@ async fn adapter(i: &Input) -> Outcome {
     } else {
         "none"
     };
-    match outbound::request("GET", url, &refs(&bearer(i.secret.as_deref())), None, allow).await {
+    let mut h = vec![("Accept", "application/json".to_owned())];
+    h.extend(bearer(i.secret.as_deref()));
+    match outbound::request(
+        "GET",
+        &format!("{url}/crewbit/v1/capabilities"),
+        &refs(&h),
+        None,
+        allow,
+    )
+    .await
+    {
         Ok(r) if r.status == 401 || r.status == 403 => failed(
             "AUTH_FAILED",
             tiers(json!(true), "rejected", "verified", "unverified"),
         ),
-        Ok(r) if r.status < 500 => Outcome {
-            status: "connected",
-            version: None,
-            error: None,
-            caps: vec!["reachable"],
-            details: tiers(json!(true), auth, "verified", "unverified"),
-        },
+        Ok(r) if r.status == 200 => {
+            let v: Value = serde_json::from_slice(&r.body).unwrap_or(Value::Null);
+            if v["protocol"] != "crewbit-agent-adapter/1" {
+                return failed(
+                    "PROTOCOL_MISMATCH",
+                    tiers(json!(true), auth, "verified", "unverified"),
+                );
+            }
+            let caps: Vec<&'static str> = KNOWN
+                .iter()
+                .copied()
+                .filter(|k| {
+                    v["capabilities"]
+                        .as_array()
+                        .is_some_and(|a| a.iter().any(|x| x == k))
+                })
+                .collect();
+            let mut d = tiers(
+                json!(true),
+                if i.secret.is_some() {
+                    "verified"
+                } else {
+                    "none"
+                },
+                "verified",
+                "verified",
+            );
+            d["protocol"] = json!("crewbit-agent-adapter/1");
+            Outcome {
+                status: "connected",
+                version: None,
+                error: None,
+                caps,
+                details: d,
+            }
+        }
+        Ok(r) if r.status == 404 => failed(
+            "PROTOCOL_MISMATCH",
+            tiers(json!(true), auth, "verified", "unverified"),
+        ),
         Ok(_) => failed(
             "HTTP_ERROR",
             tiers(json!(true), auth, "verified", "unverified"),

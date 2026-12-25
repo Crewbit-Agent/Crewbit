@@ -1,14 +1,14 @@
 <script lang="ts">
   import {onMount} from 'svelte';
   import {groups,integrationCatalog,providerProtocol,probeError,unsupportedReason,backoffText,tierSummary,instanceLine} from './integrationCatalog';
-  import DialogClose from './DialogClose.svelte';
+  import IntegrationDialogs from './IntegrationDialogs.svelte';
   import {policyFields} from './settingsPolicy';
   import AccessPanels from './AccessPanels.svelte';
   export let signOut:()=>Promise<void>;
   export let passwordChanged:()=>void;
   import Icon from './Icon.svelte';
-  import {AuthApiError,hasSessionToken,changeNotice,getAppearance,getInbox,saveAppearance,listIntegrations,integrationAction,createIntegration,updateIntegration,deleteIntegration,rotateIntegrationSecret,deleteIntegrationSecret,
-    type AgentRegistry,type Integration,type IntegrationKind,type IntegrationAction,type IntegrationConfig,type Appearance,type Notice,type NoticeChange,type Project} from './lib/api/auth';
+  import {AuthApiError,hasSessionToken,changeNotice,getAppearance,getInbox,saveAppearance,listIntegrations,integrationAction,deleteIntegration,deleteIntegrationSecret,verifyIntegrationExecution,
+    type AgentRegistry,type Integration,type IntegrationKind,type IntegrationAction,type Appearance,type Notice,type NoticeChange,type Project} from './lib/api/auth';
   export let navigate:(key:string)=>void;
   export let route:string;
   export let reauth:()=>void;
@@ -124,58 +124,16 @@
       states=states.map(x=>x.id===id?next:x);
     });
   }
-  function swap(next:Integration){states=states.some(x=>x.id===next.id)?states.map(x=>x.id===next.id?next:x):[...states,next];}
-  // Setup / edit dialog. The credential field is write-only: it is never filled from the server, and cleared after every request.
-  let igDialog:HTMLDialogElement;
-  let form={kind:'',id:'',revision:0,name:'',url:'',allowLocal:false,models:'',protocol:'openai',path:'',access:'read_only',secret:'',hasSecret:false};
-  let formError='', fieldErrors:Record<string,string>={};
+  let dlg:IntegrationDialogs;
   $: setupKinds=kinds.filter(k=>k.supported&&(k.multiple||!states.some(x=>x.kind===k.kind)));
-  $: kindDef=kinds.find(k=>k.kind===form.kind);
-  const urlKey=(kind:string)=>['anthropic','openai','custom-model'].includes(kind)?'base_url':'url';
-  const needsUrl=(kind:string)=>['anthropic','openai','custom-model','adapter','mcp','hermes','webhooks'].includes(kind);
-  function openSetup(kind:string,existing?:Integration){
+  function swap(next:Integration){states=states.some(x=>x.id===next.id)?states.map(x=>x.id===next.id?next:x):[...states,next];}
+  function verifyExecution(i:Integration){
     if(!hasSessionToken()){reauth();return;}
-    const cfg=(existing?.config??{}) as Record<string,unknown>;
-    form={kind,id:existing?.id??'',revision:existing?.config_revision??0,name:existing?.name??'',
-      url:String(cfg[urlKey(kind)]??''),allowLocal:cfg.allow_local===true,models:Array.isArray(cfg.models)?(cfg.models as string[]).join('\n'):'',
-      protocol:String(cfg.protocol??'openai'),path:'',access:String(cfg.access??'read_only'),secret:'',hasSecret:!!existing?.has_secret};
-    formError='';fieldErrors={};igDialog.showModal();
-  }
-  function buildConfig():IntegrationConfig{
-    const k=form.kind;
-    if(['anthropic','openai','custom-model'].includes(k)){
-      const c:IntegrationConfig={base_url:form.url.trim(),allow_local:form.allowLocal,models:form.models.split(/[\n,]/).map(m=>m.trim()).filter(Boolean)};
-      if(k==='custom-model')c.protocol=form.protocol;
-      return c;
-    }
-    if(needsUrl(k))return {url:form.url.trim(),allow_local:form.allowLocal};
-    if(k==='obsidian')return {path:form.path.trim(),access:form.access};
-    if(k==='github')return {mode:'supervised'};
-    return {};
-  }
-  function problem(e:unknown){
-    if(e instanceof AuthApiError){
-      fieldErrors=Object.fromEntries((e.problem?.field_errors??[]).map(f=>[f.field,f.code]));
-      const store=fieldErrors.secret==='SECRET_STORE_UNAVAILABLE'||fieldErrors.secret_store==='SECRET_STORE_UNAVAILABLE'||Object.values(fieldErrors).includes('SECRET_STORE_UNAVAILABLE');
-      formError=store?probeError('SECRET_STORE_UNAVAILABLE',en):e.status===409?probeError('STALE_REVISION',en):
-        e.status===401||e.status===403?(en?'Sign in again to save.':'Masuk kembali untuk menyimpan.'):
-        Object.keys(fieldErrors).length?(en?'Check the highlighted fields.':'Periksa kolom yang ditandai.'):(en?'Request failed. Reload to check the current state.':'Permintaan gagal. Muat ulang untuk memeriksa status.');
-    }else formError=en?'Request failed. Reload to check the current state.':'Permintaan gagal. Muat ulang untuk memeriksa status.';
-  }
-  async function submitForm(){
-    if(busy)return;
-    if(!hasSessionToken()){igDialog.close();reauth();return;}
-    busy=true;formError='';fieldErrors={};
-    try{
-      const config=buildConfig(),secret=form.secret.trim();
-      if(form.id){
-        let next=await updateIntegration(form.id,{name:form.name.trim()||undefined,config,config_revision:form.revision});
-        if(secret)next=await rotateIntegrationSecret(form.id,secret,next.secret_version??undefined);
-        swap(next);
-      }else swap(await createIntegration({kind:form.kind,name:form.name.trim()||undefined,config,secret:secret||undefined}));
-      form.secret='';igDialog.close();
-    }catch(e){problem(e);await reload();}
-    finally{form.secret='';busy=false;}
+    if(!confirm(en?'This sends one short test prompt to the runtime. It may use your subscription or API quota. Continue?':'Ini mengirim satu prompt uji singkat ke runtime dan dapat memakai kuota langganan atau API Anda. Lanjutkan?'))return;
+    void run(async()=>{
+      const next=await verifyIntegrationExecution(i.id).catch(async e=>{await reload();throw e;});
+      swap(next);
+    });
   }
   function removeInstance(i:Integration){
     if(!hasSessionToken()){reauth();return;}
@@ -219,7 +177,7 @@
   <div class="sys-heading">
     <p class="sys-eyebrow"><Icon name="settings" size={15}/> {en?'Workspace administration':'Administrasi ruang kerja'} <span aria-hidden="true">/</span> {title}</p>
     <div class="page-heading od-row between wrap g16"><h1 tabindex="-1">{title}</h1><div class="od-cluster g12">
-      {#if integrations}<button class="btn primary" data-action="igCatalog" disabled={!ready||!setupKinds.length} title={ready&&!setupKinds.length?(en?'Every supported integration is already set up.':'Semua integrasi yang didukung sudah disiapkan.'):undefined} on:click={()=>openSetup(setupKinds[0]?.kind??'')}><Icon name="plus"/><span>{en?'Set up integration':'Siapkan integrasi'}</span></button>
+      {#if integrations}<button class="btn primary" data-action="igCatalog" disabled={!ready||!setupKinds.length} title={ready&&!setupKinds.length?(en?'Every supported integration is already set up.':'Semua integrasi yang didukung sudah disiapkan.'):undefined} on:click={()=>dlg.choose()}><Icon name="plus"/><span>{en?'Set up integration':'Siapkan integrasi'}</span></button>
       {:else if inbox}
         <button class="btn secondary" data-action="nfPrefs" disabled><Icon name="sliders-horizontal"/><span>{en?'Notification preferences':'Preferensi notifikasi'}</span></button>
         <button class="btn primary" data-action="nfAllRead" disabled={busy||!unread||filtered||tab==='archived'} on:click={markAllRead}><Icon name="check"/><span>{en?'Mark all as read':'Tandai semua dibaca'}</span></button>
@@ -317,14 +275,15 @@
                           {#if inst.status==='unavailable'}<button class="btn secondary compact" data-action="igReconnect" data-value={inst.id} disabled={busy} on:click={()=>act(inst.id,'reconnect')}><span>{en?'Reconnect':'Hubungkan ulang'}</span></button>{/if}
                           <button class="btn secondary compact" data-action="igDisable" data-value={inst.id} disabled={busy} on:click={()=>act(inst.id,'disable')}><span>{en?'Disable':'Nonaktifkan'}</span></button>
                         {/if}
-                        <button class="btn secondary compact" data-action="igEdit" data-value={inst.id} disabled={busy} on:click={()=>openSetup(inst.kind,inst)}><span>{en?'Edit':'Sunting'}</span></button>
+                        {#if item.def?.execution_check&&inst.enabled&&(inst.status==='connected'||inst.status==='detected')}<button class="btn secondary compact" data-action="igVerify" data-value={inst.id} disabled={busy} on:click={()=>verifyExecution(inst)}><span>{en?'Verify execution':'Verifikasi eksekusi'}</span></button>{/if}
+                        <button class="btn secondary compact" data-action="igEdit" data-value={inst.id} disabled={busy} on:click={()=>dlg.open(inst.kind,inst)}><span>{en?'Edit':'Sunting'}</span></button>
                         {#if inst.has_secret}<button class="btn secondary compact" data-action="igDropSecret" data-value={inst.id} disabled={busy} on:click={()=>dropSecret(inst)}><span>{en?'Remove credential':'Hapus kredensial'}</span></button>{/if}
                         <button class="btn quiet compact" data-action="igDelete" data-value={inst.id} disabled={busy} on:click={()=>removeInstance(inst)}><span>{en?'Delete':'Hapus'}</span></button>
                       </div>
                     </div>
                   {/each}
                   {#if item.setup}
-                    <div class="od-cluster g8"><button class="btn primary compact" data-action="igSetup" data-value={item.id} disabled={busy} on:click={()=>openSetup(item.id)}><Icon name="plus"/><span>{en?'Set up':'Siapkan'}</span></button></div>
+                    <div class="od-cluster g8"><button class="btn primary compact" data-action="igSetup" data-value={item.id} disabled={busy} on:click={()=>dlg.open(item.id)}><Icon name="plus"/><span>{en?'Set up':'Siapkan'}</span></button></div>
                   {:else if item.unsupported}
                     <p data-integration-unsupported={item.unsupported}>{unsupportedReason(item.unsupported,en)}</p>
                   {/if}
@@ -512,44 +471,5 @@
   {/if}
 </div>
 {#if integrations}
-<dialog class="wide full-mobile" bind:this={igDialog} aria-labelledby="ig-form-title" on:cancel={e=>{if(busy)e.preventDefault();}}>
-  <div class="dialog-head"><h2 id="ig-form-title">{form.id?(en?'Edit integration':'Sunting integrasi'):(en?'Set up integration':'Siapkan integrasi')}</h2><DialogClose {en} disabled={busy}/></div>
-  <form on:submit|preventDefault={submitForm} autocomplete="off">
-    <div class="dialog-body"><div class="od-stack g16">
-      {#if formError}<p role="alert" data-ig-form-error>{formError}</p>{/if}
-      {#if !form.id}
-        <label class="od-field field">{en?'Integration':'Integrasi'}
-          <select id="ig-form-kind" bind:value={form.kind} disabled={busy}>
-            {#each setupKinds as k (k.kind)}<option value={k.kind}>{items.find(m=>m.id===k.kind)?.name??k.kind}</option>{/each}
-          </select></label>
-      {/if}
-      {#if kindDef?.multiple}<label class="od-field field">{en?'Name':'Nama'}<input id="ig-form-name" maxlength="80" disabled={busy} bind:value={form.name}/></label>{/if}
-      {#if form.kind==='custom-model'}
-        <label class="od-field field">{en?'API protocol':'Protokol API'}<select id="ig-form-protocol" disabled={busy} bind:value={form.protocol}><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option></select></label>
-      {/if}
-      {#if needsUrl(form.kind)}
-        <label class="od-field field">{en?'Endpoint URL':'URL endpoint'}<input id="ig-form-url" type="url" required maxlength="512" placeholder="http://127.0.0.1:20128/v1" disabled={busy} bind:value={form.url} aria-invalid={!!fieldErrors[urlKey(form.kind)]}/>
-          {#if fieldErrors[urlKey(form.kind)]}<small role="alert">{probeError(fieldErrors[urlKey(form.kind)],en)||fieldErrors[urlKey(form.kind)]}</small>{/if}</label>
-        <label class="od-row g8"><input id="ig-form-local" type="checkbox" disabled={busy} bind:checked={form.allowLocal}/><span>{en?'Allow local or private endpoint (self-hosted gateway)':'Izinkan endpoint lokal atau privat (gateway self-hosted)'}</span></label>
-      {/if}
-      {#if ['anthropic','openai','custom-model'].includes(form.kind)}
-        <label class="od-field field">{en?'Manual models (one per line)':'Model manual (satu per baris)'}<textarea id="ig-form-models" rows="3" disabled={busy} bind:value={form.models} aria-invalid={!!fieldErrors.models}></textarea>
-          {#if fieldErrors.models}<small role="alert">{fieldErrors.models}</small>{/if}</label>
-      {/if}
-      {#if form.kind==='obsidian'}
-        <label class="od-field field">{en?'Vault folder on this server':'Folder vault di server ini'}<input id="ig-form-path" required maxlength="400" placeholder="/path/to/vault" disabled={busy} bind:value={form.path} aria-invalid={!!fieldErrors.path}/>
-          {#if fieldErrors.path}<small role="alert">{fieldErrors.path}</small>{/if}</label>
-        <label class="od-field field">{en?'Access':'Akses'}<select id="ig-form-access" disabled={busy} bind:value={form.access}><option value="read_only">{en?'Read only':'Hanya baca'}</option><option value="read_write">{en?'Read and write':'Baca dan tulis'}</option></select></label>
-      {/if}
-      {#if form.kind==='github'}<p>{en?'Supervised mode uses the GitHub CLI already signed in on this server. Crewbit identity verification stays pending until the maintainer manifest is available.':'Mode terawasi memakai GitHub CLI yang sudah masuk di server ini. Verifikasi identitas Crewbit tetap tertunda sampai manifes maintainer tersedia.'}</p>{/if}
-      {#if kindDef?.secret}
-        <label class="od-field field">{form.hasSecret?(en?'Replace credential (leave empty to keep)':'Ganti kredensial (kosongkan untuk mempertahankan)'):(en?'API key / token (optional)':'Kunci API / token (opsional)')}
-          <input id="ig-form-secret" type="password" autocomplete="new-password" maxlength="4096" disabled={busy} bind:value={form.secret}/>
-          <small>{en?'Stored encrypted on this server and never shown again.':'Disimpan terenkripsi di server ini dan tidak pernah ditampilkan lagi.'}</small></label>
-      {/if}
-    </div></div>
-    <div class="dialog-foot"><button type="button" class="btn secondary" disabled={busy} on:click={()=>igDialog.close()}>{en?'Cancel':'Batal'}</button>
-      <button class="btn primary" data-action="igSave" disabled={busy||!form.kind}>{en?'Save':'Simpan'}</button></div>
-  </form>
-</dialog>
+  <IntegrationDialogs bind:this={dlg} {en} cards={items} saved={swap} {reload} signedIn={hasSessionToken} {reauth}/>
 {/if}

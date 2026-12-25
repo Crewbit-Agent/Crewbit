@@ -67,8 +67,10 @@ export function integrationCatalog(registry:AgentRegistry|undefined,en:boolean,s
     // Healthy is reserved for network or vault verification; a CLI that merely answers --version is only "Detected".
     const healthy=live?!attention&&enabled.some(x=>x.status==='connected'):!!connection?.enabled&&connection.health==='healthy';
     const detected=live&&!healthy&&!attention&&enabled.some(x=>x.status==='detected');
-    const status=live?(healthy?(en?'Healthy':'Sehat'):attention?(en?'Needs attention':'Perlu perhatian'):detected?(en?'Detected':'Terdeteksi'):
-        enabled.length===0?(en?'Disabled':'Nonaktif'):(en?'Unverified':'Belum diverifikasi')):
+    const ready=live&&!attention&&enabled.some(x=>(x.details as Record<string,unknown>).execution_ready===true);
+    const builtIn=id==='markdown'||id==='in-app';
+    const status=builtIn?(en?'Built in':'Bawaan'):live?(ready?(en?'Execution ready':'Siap dieksekusi'):healthy?(en?'Healthy':'Sehat'):attention?(en?'Needs attention':'Perlu perhatian'):detected?(en?'Detected':'Terdeteksi'):
+        enabled.length===0?(instances.every(x=>!x.last_probe_at)?(en?'Configured':'Terkonfigurasi'):(en?'Disabled':'Nonaktif')):(en?'Unverified':'Belum diverifikasi')):
       def?.supported?(en?'Not configured':'Belum dikonfigurasi'):
       !adapter?(en?'Status unavailable':'Status tidak tersedia'):
       !connection?(en?'Not configured':'Belum dikonfigurasi'):
@@ -80,9 +82,15 @@ export function integrationCatalog(registry:AgentRegistry|undefined,en:boolean,s
   });
 }
 
-export function stateLabel(status:Integration['status'],en:boolean){
-  return status==='connected'?(en?'Healthy':'Sehat'):status==='detected'?(en?'Detected':'Terdeteksi'):status==='unavailable'?(en?'Needs attention':'Perlu perhatian'):
-    status==='disabled'?(en?'Disabled':'Nonaktif'):(en?'Unverified':'Belum diverifikasi');
+const AUTH_CODES=['AUTH_FAILED','AUTH_REQUIRED'];
+/** Instance-level lifecycle label. Healthy needs network/vault verification; execution readiness needs a smoke task. */
+export function stateLabel(i:Pick<Integration,'status'|'error_code'|'last_probe_at'|'details'>,en:boolean){
+  const ready=(i.details as Record<string,unknown>|undefined)?.execution_ready===true;
+  if(i.status==='unavailable')return AUTH_CODES.includes(i.error_code??'')?(en?'Authentication failed':'Autentikasi gagal'):(en?'Connection failed':'Koneksi gagal');
+  if(i.status==='disabled')return i.last_probe_at?(en?'Disabled':'Nonaktif'):(en?'Configured':'Terkonfigurasi');
+  if(i.status==='connected')return ready?(en?'Execution ready':'Siap dieksekusi'):(en?'Healthy':'Sehat');
+  if(i.status==='detected')return ready?(en?'Execution ready':'Siap dieksekusi'):(en?'Detected':'Terdeteksi');
+  return en?'Unverified':'Belum diverifikasi';
 }
 const errors:Readonly<Record<string,readonly [string,string]>>={
   BINARY_NOT_FOUND:['The command was not found on the server.','Perintah tidak ditemukan di server.'],
@@ -104,6 +112,15 @@ const errors:Readonly<Record<string,readonly [string,string]>>={
   INVALID_URL:['The address is not a valid http(s) URL.','Alamat bukan URL http(s) yang valid.'],
   VAULT_UNAVAILABLE:['The vault folder is not readable on the server.','Folder vault tidak terbaca di server.'],
   NOT_AUTHENTICATED:['The GitHub CLI is not signed in on the server.','GitHub CLI belum masuk di server.'],
+  AUTH_REQUIRED:['The command-line tool is installed but not signed in. Sign in with it on the server, then reconnect.','Alat baris perintah terpasang tetapi belum masuk. Masuk dengan alat itu di server, lalu hubungkan ulang.'],
+  PROTOCOL_MISMATCH:['The endpoint does not implement the expected protocol.','Endpoint tidak mengimplementasikan protokol yang diharapkan.'],
+  HTTP_ERROR:['The endpoint answered with a server error.','Endpoint menjawab dengan kesalahan server.'],
+  EXECUTION_FAILED:['The smoke task did not return the expected answer.','Tugas uji tidak mengembalikan jawaban yang diharapkan.'],
+  EXECUTION_TIMEOUT:['The smoke task did not finish in time.','Tugas uji tidak selesai tepat waktu.'],
+  EXECUTION_UNSUPPORTED:['Execution cannot be verified for this runtime in this release.','Eksekusi tidak dapat diverifikasi untuk runtime ini di rilis ini.'],
+  EXECUTION_CHECK_UNAVAILABLE:['Connect and sign in first; this runtime must be enabled and verified.','Hubungkan dan masuk dahulu; runtime ini harus aktif dan terverifikasi.'],
+  BASE_URL_WITHOUT_V1:['Use the server root without /v1.','Gunakan root server tanpa /v1.'],
+  REQUIRED:['This field is required.','Kolom ini wajib diisi.'],
   STALE_REVISION:['This item changed elsewhere. Reload and try again.','Item ini berubah di tempat lain. Muat ulang lalu coba lagi.']
 };
 export function probeError(code:string|null|undefined,en:boolean){
@@ -123,5 +140,5 @@ export function tierSummary(details:object|undefined){
   return tierOrder.filter(t=>t in d).map(t=>`${t.replace('_',' ')}: ${String(d[t])}`).join(' · ');
 }
 export function instanceLine(i:Integration,en:boolean){
-  return [stateLabel(i.status,en),i.observed_version,i.has_secret?(en?'credential stored (write-only)':'kredensial tersimpan (hanya tulis)'):''].filter(Boolean).join(' · ');
+  return [stateLabel(i,en),i.observed_version,i.has_secret?(en?'credential stored (write-only)':'kredensial tersimpan (hanya tulis)'):''].filter(Boolean).join(' · ');
 }

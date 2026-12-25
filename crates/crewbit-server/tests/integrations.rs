@@ -55,7 +55,7 @@ async fn harness() -> Harness {
     script(
         &bin.join("codex"),
         &format!(
-            "echo run >> {}\necho 'codex-cli 9.9.9'",
+            "case \"$1\" in\n--version) echo run >> {}; echo 'codex-cli 9.9.9';;\nlogin) echo 'Logged in using ChatGPT';;\nexec) echo CREWBIT_SMOKE_OK;;\nesac",
             dir.join("runs.log").display()
         ),
     );
@@ -146,6 +146,16 @@ impl Harness {
     }
     async fn get(&self, uri: &str) -> Value {
         self.call("GET", uri, None, false, true).await.1
+    }
+    async fn get_one(&self, id: &str) -> (StatusCode, Value) {
+        self.call(
+            "GET",
+            &format!("/api/v1/integrations/{id}"),
+            None,
+            false,
+            true,
+        )
+        .await
     }
     fn runs(&self) -> usize {
         std::fs::read_to_string(self.dir.join("runs.log")).map_or(0, |s| s.lines().count())
@@ -330,7 +340,7 @@ async fn catalog_denies_unsupported_and_invalid_requests() {
 }
 
 #[tokio::test]
-async fn runtime_cli_is_detected_not_healthy_and_disabled_is_never_probed() {
+async fn runtime_cli_is_never_execution_ready_from_a_probe_and_disabled_is_never_probed() {
     let h = harness().await;
     let (s, v) = h
         .ok(
@@ -366,9 +376,10 @@ async fn runtime_cli_is_detected_not_healthy_and_disabled_is_never_probed() {
         .ok("POST", "/api/v1/integrations/codex/connect", None)
         .await;
     conforms("Integration", &v);
+    // Installed and the CLI's own session verified, but never execution-ready from a probe.
     assert_eq!(
         (v["status"].as_str(), v["observed_version"].as_str()),
-        (Some("detected"), Some("codex-cli 9.9.9"))
+        (Some("connected"), Some("codex-cli 9.9.9"))
     );
     assert_eq!(v["details"]["execution_ready"], false);
     assert_eq!(
@@ -377,7 +388,7 @@ async fn runtime_cli_is_detected_not_healthy_and_disabled_is_never_probed() {
             v["details"]["capability"].as_str(),
             v["details"]["installed"].as_bool()
         ),
-        (Some("unknown"), Some("unverified"), Some(true))
+        (Some("verified"), Some("unverified"), Some(true))
     );
     assert_eq!(h.runs(), 1);
     h.ok("POST", "/api/v1/integrations/codex/test", None).await;
@@ -598,7 +609,10 @@ async fn endpoint_policy_auth_failures_manual_models_and_anthropic_headers() {
         ("https://api.example.com/v1", "TLS_UNAVAILABLE"),
         ("http://8.8.8.8/v1", "CLEARTEXT_PUBLIC_ENDPOINT"),
     ] {
-        let id = probe(json!({"kind":"openai","config":{"base_url":url,"allow_local":true}})).await;
+        let id = probe(
+            json!({"kind":"openai","config":{"base_url":url,"allow_local":true},"secret":SECRET}),
+        )
+        .await;
         let (_, v) = h
             .ok("POST", &format!("/api/v1/integrations/{id}/connect"), None)
             .await;
@@ -619,7 +633,7 @@ async fn endpoint_policy_auth_failures_manual_models_and_anthropic_headers() {
     );
     // discovery unsupported + manual models (custom provider) is connectivity-verified only
     let (p404, _) = mock(|_| http("404 Not Found", "{}")).await;
-    let id = probe(json!({"kind":"custom-model","name":"Manual","config":{"base_url":format!("http://127.0.0.1:{p404}"),"protocol":"openai","allow_local":true,"models":["my-model"]}})).await;
+    let id = probe(json!({"kind":"custom-model","name":"Manual","config":{"base_url":format!("http://127.0.0.1:{p404}"),"protocol":"openai","allow_local":true,"models":["my-model"]},"secret":SECRET})).await;
     let (_, v) = h
         .ok("POST", &format!("/api/v1/integrations/{id}/connect"), None)
         .await;
@@ -709,7 +723,7 @@ async fn missing_key_fails_closed_and_is_never_regenerated() {
 #[tokio::test]
 async fn failures_back_off_and_stale_config_cannot_overwrite() {
     let h = harness().await;
-    let (_, v) = h.ok("POST", "/api/v1/integrations", Some(json!({"kind":"webhooks","config":{"url":"http://127.0.0.1:1/hook","allow_local":true}}))).await;
+    let (_, v) = h.ok("POST", "/api/v1/integrations", Some(json!({"kind":"webhooks","config":{"url":"http://127.0.0.1:1/hook","allow_local":true},"secret":SECRET}))).await;
     let id = v["id"].as_str().unwrap().to_owned();
     let (_, v) = h
         .ok("POST", &format!("/api/v1/integrations/{id}/connect"), None)
@@ -787,7 +801,7 @@ async fn mcp_webhook_github_and_vault_report_verified_tiers_only() {
         }
     }
     let (pm, seen) = mock(mcp_reply).await;
-    let (_, v) = h.ok("POST", "/api/v1/integrations", Some(json!({"kind":"mcp","name":"Docs","config":{"url":format!("http://127.0.0.1:{pm}/mcp"),"allow_local":true}}))).await;
+    let (_, v) = h.ok("POST", "/api/v1/integrations", Some(json!({"kind":"mcp","name":"Docs","config":{"url":format!("http://127.0.0.1:{pm}/mcp"),"allow_local":true},"secret":SECRET}))).await;
     let (_, v) = h
         .ok(
             "POST",
@@ -819,7 +833,7 @@ async fn mcp_webhook_github_and_vault_report_verified_tiers_only() {
     );
     // webhook: exactly one labelled test event
     let (pw, seen) = mock(|_| http("200 OK", "{}")).await;
-    let (_, v) = h.ok("POST", "/api/v1/integrations", Some(json!({"kind":"webhooks","config":{"url":format!("http://127.0.0.1:{pw}/h"),"allow_local":true}}))).await;
+    let (_, v) = h.ok("POST", "/api/v1/integrations", Some(json!({"kind":"webhooks","config":{"url":format!("http://127.0.0.1:{pw}/h"),"allow_local":true},"secret":SECRET}))).await;
     let (_, v) = h
         .ok(
             "POST",
@@ -970,5 +984,398 @@ async fn integrations_and_credentials_persist_across_restart() {
     assert_eq!(
         r["details"]["authentication"], "verified",
         "the stored credential still decrypts after restart"
+    );
+}
+
+fn hermes_reply(req: &str) -> String {
+    let line = req.lines().next().unwrap_or("");
+    let authed = req.contains(&format!("Bearer {SECRET}"));
+    if line.starts_with("GET /health ") {
+        http("200 OK", r#"{"status":"ok"}"#)
+    } else if !authed {
+        http("401 Unauthorized", "{}")
+    } else if line.starts_with("GET /v1/models ") {
+        http("200 OK", r#"{"data":[{"id":"hermes-agent"}]}"#)
+    } else if line.starts_with("GET /v1/capabilities ") {
+        http("200 OK", r#"{"features":["runs"]}"#)
+    } else if line.starts_with("POST /v1/runs ") {
+        http("202 Accepted", r#"{"run_id":"run_1","status":"started"}"#)
+    } else if line.starts_with("GET /v1/runs/run_1 ") {
+        http(
+            "200 OK",
+            r#"{"object":"hermes.run","status":"completed","output":"CREWBIT_SMOKE_OK"}"#,
+        )
+    } else {
+        http("404 Not Found", "{}")
+    }
+}
+
+#[tokio::test]
+async fn remote_credentials_are_mandatory_unless_the_owner_explicitly_opts_out() {
+    let h = harness().await;
+    let (port, seen) = mock(|_| http("200 OK", "{}")).await;
+    let url = format!("http://127.0.0.1:{port}");
+    for (kind, key) in [
+        ("openai", "base_url"),
+        ("anthropic", "base_url"),
+        ("hermes", "url"),
+        ("mcp", "url"),
+        ("adapter", "url"),
+        ("webhooks", "url"),
+    ] {
+        let cfg = json!({key: url, "allow_local": true});
+        let (s, v) = h
+            .ok(
+                "POST",
+                "/api/v1/integrations",
+                Some(json!({"kind":kind,"config":cfg})),
+            )
+            .await;
+        assert_eq!(
+            (s, fail_code(&v)),
+            (StatusCode::BAD_REQUEST, Some("REQUIRED")),
+            "{kind}: missing credential"
+        );
+        for blank in ["", "   ", "\n\t"] {
+            let (s, v) = h
+                .ok(
+                    "POST",
+                    "/api/v1/integrations",
+                    Some(json!({"kind":kind,"config":cfg,"secret":blank})),
+                )
+                .await;
+            assert_eq!(
+                (s, fail_code(&v)),
+                (StatusCode::BAD_REQUEST, Some("REQUIRED")),
+                "{kind}: blank credential"
+            );
+        }
+    }
+    assert!(
+        seen.lock().unwrap().is_empty(),
+        "nothing was contacted for rejected configurations"
+    );
+    // local CLIs and filesystem kinds never ask for an API key
+    assert_eq!(
+        h.ok(
+            "POST",
+            "/api/v1/integrations",
+            Some(json!({"kind":"codex"}))
+        )
+        .await
+        .0,
+        StatusCode::CREATED
+    );
+    // explicit, accurately reported unauthenticated access
+    let (s, v) = h
+        .ok(
+            "POST",
+            "/api/v1/integrations",
+            Some(json!({"kind":"hermes","config":{"url":url,"allow_local":true,"allow_unauthenticated":true}})),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED);
+    assert_eq!(v["has_secret"], false);
+    // turning the opt-out off without a credential blocks connecting and never touches the endpoint
+    let (_, p) = h
+        .ok(
+            "PATCH",
+            "/api/v1/integrations/hermes",
+            Some(json!({"config":{"url":url,"allow_local":true},"config_revision":v["config_revision"]})),
+        )
+        .await;
+    assert_eq!(p["config"]["allow_unauthenticated"], false);
+    let (s, v) = h
+        .ok("POST", "/api/v1/integrations/hermes/connect", None)
+        .await;
+    assert_eq!(
+        (s, fail_code(&v)),
+        (StatusCode::BAD_REQUEST, Some("REQUIRED"))
+    );
+    assert!(seen.lock().unwrap().is_empty());
+    // blank rotation is refused; a real one is stored and then verified
+    let (s, v) = h
+        .ok(
+            "POST",
+            "/api/v1/integrations/hermes/rotate-secret",
+            Some(json!({"secret":"   "})),
+        )
+        .await;
+    assert_eq!(
+        (s, fail_code(&v)),
+        (StatusCode::BAD_REQUEST, Some("REQUIRED"))
+    );
+    assert!(!v.to_string().contains(SECRET));
+}
+
+#[tokio::test]
+async fn hermes_uses_its_documented_api_and_execution_needs_an_explicit_smoke_task() {
+    let h = harness().await;
+    let (port, seen) = mock(hermes_reply).await;
+    let url = format!("http://127.0.0.1:{port}");
+    // /v1 is part of the API paths, never guessed or silently stripped
+    let (s, v) = h
+        .ok("POST", "/api/v1/integrations", Some(json!({"kind":"hermes","config":{"url":format!("{url}/v1"),"allow_local":true},"secret":SECRET})))
+        .await;
+    assert_eq!(
+        (s, fail_code(&v)),
+        (StatusCode::BAD_REQUEST, Some("BASE_URL_WITHOUT_V1"))
+    );
+    let (s, v) = h
+        .ok(
+            "POST",
+            "/api/v1/integrations",
+            Some(json!({"kind":"hermes","config":{"url":url,"allow_local":true},"secret":SECRET})),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED);
+    conforms("Integration", &v);
+    let (_, v) = h
+        .ok("POST", "/api/v1/integrations/hermes/connect", None)
+        .await;
+    conforms("Integration", &v);
+    assert_eq!(v["status"], "connected");
+    assert_eq!(v["details"]["authentication"], "verified");
+    assert_eq!(
+        v["details"]["execution_ready"], false,
+        "a healthy API is not an executing runtime"
+    );
+    let caps: Vec<&str> = v["capabilities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(caps.contains(&"hermes_api_server") && caps.contains(&"model_discovery"));
+    assert!(
+        !seen.lock().unwrap().iter().any(|r| r.starts_with("POST ")),
+        "a probe never creates a run"
+    );
+    // the smoke task needs explicit confirmation
+    let (s, _) = h
+        .ok(
+            "POST",
+            "/api/v1/integrations/hermes/verify-execution",
+            Some(json!({"confirm":false})),
+        )
+        .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    assert!(!seen.lock().unwrap().iter().any(|r| r.starts_with("POST ")));
+    let (s, v) = h
+        .ok(
+            "POST",
+            "/api/v1/integrations/hermes/verify-execution",
+            Some(json!({"confirm":true})),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(
+        (
+            v["details"]["execution_ready"].clone(),
+            v["error_code"].clone()
+        ),
+        (json!(true), Value::Null)
+    );
+    assert!(v["capabilities"].to_string().contains("execution_verified"));
+    // a routine re-test keeps the verified smoke result while the runtime still verifies
+    let (_, v) = h.ok("POST", "/api/v1/integrations/hermes/test", None).await;
+    assert_eq!(v["details"]["execution_ready"], true);
+    // any configuration change invalidates it
+    let (_, p) = h
+        .ok(
+            "PATCH",
+            "/api/v1/integrations/hermes",
+            Some(json!({"name":"Renamed","config_revision":v["config_revision"]})),
+        )
+        .await;
+    assert!(!p["details"]["execution_ready"].as_bool().unwrap_or(false));
+    // rotating to a wrong key is rejected by the server and never reported as connected
+    h.ok(
+        "POST",
+        "/api/v1/integrations/hermes/rotate-secret",
+        Some(json!({"secret":"wrong-key","secret_version":1})),
+    )
+    .await;
+    let (_, v) = h
+        .ok("POST", "/api/v1/integrations/hermes/connect", None)
+        .await;
+    assert_eq!(
+        (v["status"].as_str(), v["error_code"].as_str()),
+        (Some("unavailable"), Some("AUTH_FAILED"))
+    );
+    assert!(!v.to_string().contains("wrong-key"));
+}
+
+#[tokio::test]
+async fn runtimes_work_without_hermes_and_hermes_failure_affects_nothing_else() {
+    let h = harness().await;
+    // zero integrations: the registry is simply empty
+    let list = h.get("/api/v1/integrations").await;
+    assert_eq!(list["items"].as_array().unwrap().len(), 0);
+    let bin = h.dir.join("bin");
+    script(
+        &bin.join("opencode"),
+        "case \"$1\" in --version) echo 'opencode 1.2.3';; run) echo CREWBIT_SMOKE_OK;; esac",
+    );
+    script(
+        &bin.join("claude"),
+        "case \"$1\" in --version) echo '2.0.0 (Claude Code)';; auth) echo '{\"loggedIn\":false}'; exit 1;; esac",
+    );
+    // an unreachable Hermes
+    let (s, _) = h
+        .ok("POST", "/api/v1/integrations", Some(json!({"kind":"hermes","config":{"url":"http://127.0.0.1:1","allow_local":true},"secret":SECRET})))
+        .await;
+    assert_eq!(s, StatusCode::CREATED);
+    for kind in ["codex", "open_code", "claude_code"] {
+        h.ok("POST", "/api/v1/integrations", Some(json!({"kind":kind})))
+            .await;
+    }
+    let (_, hv) = h
+        .ok("POST", "/api/v1/integrations/hermes/connect", None)
+        .await;
+    assert_eq!(
+        (hv["status"].as_str(), hv["error_code"].as_str()),
+        (Some("unavailable"), Some("ENDPOINT_UNREACHABLE"))
+    );
+    let mut ready = vec![];
+    for id in ["codex", "open_code", "claude_code"] {
+        let (_, v) = h
+            .ok("POST", &format!("/api/v1/integrations/{id}/connect"), None)
+            .await;
+        let (s2, v2) = h
+            .ok(
+                "POST",
+                &format!("/api/v1/integrations/{id}/verify-execution"),
+                Some(json!({"confirm":true})),
+            )
+            .await;
+        ready.push((
+            id,
+            v["status"].as_str().unwrap().to_owned(),
+            s2,
+            v2["details"]["execution_ready"].clone(),
+        ));
+    }
+    assert_eq!(
+        ready[0],
+        ("codex", "connected".into(), StatusCode::OK, json!(true))
+    );
+    // OpenCode has no documented auth status command: installed and detected, execution proven only by the smoke task
+    assert_eq!(
+        ready[1],
+        ("open_code", "detected".into(), StatusCode::OK, json!(true))
+    );
+    // Claude Code reports a signed-out session: not usable, and no smoke task is attempted
+    assert_eq!(ready[2].1, "unavailable");
+    assert_ne!(
+        ready[2].2,
+        StatusCode::OK,
+        "no smoke task for a signed-out runtime"
+    );
+    let (_, v) = h.get_one("claude_code").await;
+    assert_eq!(v["error_code"], "AUTH_REQUIRED");
+    // disabling or deleting Hermes changes nothing else; a disabled runtime is never probed or run
+    h.ok("POST", "/api/v1/integrations/hermes/disable", None)
+        .await;
+    let before = h.runs();
+    let (s, v) = h.ok("POST", "/api/v1/integrations/codex/test", None).await;
+    assert_eq!(
+        (s, v["details"]["execution_ready"].clone()),
+        (StatusCode::OK, json!(true))
+    );
+    assert_eq!(h.runs(), before + 1);
+    assert_eq!(
+        h.ok("POST", "/api/v1/integrations/hermes/test", None)
+            .await
+            .0,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        h.ok(
+            "POST",
+            "/api/v1/integrations/hermes/verify-execution",
+            Some(json!({"confirm":true}))
+        )
+        .await
+        .0,
+        StatusCode::BAD_REQUEST,
+        "a disabled runtime never runs a smoke task"
+    );
+    assert_eq!(
+        h.ok("DELETE", "/api/v1/integrations/hermes", None).await.0,
+        StatusCode::NO_CONTENT
+    );
+    let (_, v) = h.get_one("codex").await;
+    assert_eq!(v["status"], "connected");
+}
+
+#[tokio::test]
+#[allow(clippy::many_single_char_names)]
+async fn http_agent_adapter_contract_is_verified_and_capabilities_are_not_invented() {
+    let h = harness().await;
+    let (port, _) = mock(|req| {
+        if req.starts_with("GET /crewbit/v1/capabilities ") && req.contains(&format!("Bearer {SECRET}")) {
+            http("200 OK", r#"{"protocol":"crewbit-agent-adapter/1","capabilities":["dispatch","cancel","telepathy"]}"#)
+        } else {
+            http("401 Unauthorized", "{}")
+        }
+    })
+    .await;
+    let mk = |url: String, secret: &str| json!({"kind":"adapter","name":"Remote","config":{"url":url,"allow_local":true},"secret":secret});
+    let (_, v) = h
+        .ok(
+            "POST",
+            "/api/v1/integrations",
+            Some(mk(format!("http://127.0.0.1:{port}"), SECRET)),
+        )
+        .await;
+    let id = v["id"].as_str().unwrap().to_owned();
+    let (_, v) = h
+        .ok("POST", &format!("/api/v1/integrations/{id}/connect"), None)
+        .await;
+    assert_eq!(v["status"], "connected");
+    assert_eq!(
+        v["capabilities"],
+        json!(["dispatch", "cancel"]),
+        "unknown capability names are dropped"
+    );
+    assert_eq!(v["details"]["execution_ready"], false);
+    // no execution smoke exists for an adapter whose dispatch contract belongs to a later task
+    let (s, _) = h
+        .ok(
+            "POST",
+            &format!("/api/v1/integrations/{id}/verify-execution"),
+            Some(json!({"confirm":true})),
+        )
+        .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    // a wrong key is rejected, and a server that does not speak the contract is not "connected"
+    let (_, w) = h
+        .ok(
+            "POST",
+            "/api/v1/integrations",
+            Some(mk(format!("http://127.0.0.1:{port}"), "nope")),
+        )
+        .await;
+    let wid = w["id"].as_str().unwrap().to_owned();
+    let (_, v) = h
+        .ok("POST", &format!("/api/v1/integrations/{wid}/connect"), None)
+        .await;
+    assert_eq!(v["error_code"], "AUTH_FAILED");
+    let (other, _) = mock(|_| http("404 Not Found", "{}")).await;
+    let (_, o) = h
+        .ok(
+            "POST",
+            "/api/v1/integrations",
+            Some(mk(format!("http://127.0.0.1:{other}"), SECRET)),
+        )
+        .await;
+    let oid = o["id"].as_str().unwrap().to_owned();
+    let (_, v) = h
+        .ok("POST", &format!("/api/v1/integrations/{oid}/connect"), None)
+        .await;
+    assert_eq!(
+        (v["status"].as_str(), v["error_code"].as_str()),
+        (Some("unavailable"), Some("PROTOCOL_MISMATCH"))
     );
 }
