@@ -4,6 +4,7 @@ type Problem = components['schemas']['Problem'];
 type AuthStatus = components['schemas']['AuthStatus'];
 export type Project = components['schemas']['Project'];
 export type AgentRegistry = components['schemas']['AgentRegistry'];
+export type Integration = components['schemas']['Integration'];
 export type PrdDocument = components['schemas']['PrdDocument'];
 export type PrdVersion = components['schemas']['PrdVersion'];
 export type WikiItem = components['schemas']['WikiItem'];
@@ -92,6 +93,12 @@ export async function archiveProject(project: Project): Promise<Project> {
 
 export async function listAgentAdapters(): Promise<AgentRegistry> {
   return request<AgentRegistry>('/api/v1/agent-adapters');
+}
+export async function listIntegrations(): Promise<Integration[]> {
+  return (await request<components['schemas']['IntegrationList']>('/api/v1/integrations')).items;
+}
+export async function integrationAction(kind: string, action: 'connect' | 'test' | 'reconnect' | 'disable'): Promise<Integration> {
+  return request<Integration>(`/api/v1/integrations/${encodeURIComponent(kind)}/${action}`, { method: 'POST' });
 }
 export async function getPrd(projectId: string): Promise<PrdDocument> { return request<PrdDocument>(`/api/v1/projects/${encodeURIComponent(projectId)}/prd`); }
 export async function listPrdVersions(projectId: string): Promise<PrdVersion[]> { return request<PrdVersion[]>(`/api/v1/projects/${encodeURIComponent(projectId)}/prd/versions`); }
