@@ -23,8 +23,8 @@
   $: needsSecret=secretRequired(kind,values);
   // Unauthenticated access is only ever offered together with the private-endpoint option.
   $: if(values.allow_unauthenticated===true&&values.allow_local!==true)values.allow_unauthenticated=false;
-  // Reactive on `en`, so an open or reused dialog re-renders its copy when the language changes.
-  $: t=(pair:readonly [string,string])=>pair[en?0:1];
+  // `en` is an explicit argument, so every use re-renders when the language changes while a dialog stays mounted.
+  const tr=(pair:readonly [string,string],english:boolean)=>pair[english?0:1];
   export function choose(){
     if(!signedIn()){reauth();return;}
     chooser.showModal();
@@ -97,20 +97,20 @@
   <form on:submit|preventDefault={submit} autocomplete="off" novalidate>
     <div class="dialog-body"><div class="od-stack g16">
       {#if formError}<p class="notice danger" role="alert" data-ig-form-error>{formError}</p>{/if}
-      {#if def?.intro}<p class="muted">{t(def.intro)}</p>{/if}
+      {#if def?.intro}<p class="muted">{tr(def.intro,en)}</p>{/if}
       {#each (def?.fields??[]).filter(x=>visible(x,values)) as f (kind+':'+f.key)}
         {@const bad=errors[f.key]}
         {@const mandatory=f.target==='secret'?needsSecret&&!hasSecret:!!f.required}
         {#if f.type==='checkbox'}
           <div class="od-field field ig-check">
-            <label class="od-row g8"><input id={id(f)} type="checkbox" disabled={busy||(!!f.enabledBy&&values[f.enabledBy]!==true)} bind:checked={values[f.key] as boolean}/><span>{t(f.label)}</span></label>
-            {#if f.hint}<small>{t(f.hint)}</small>{/if}
+            <label class="od-row g8"><input id={id(f)} type="checkbox" disabled={busy||(!!f.enabledBy&&values[f.enabledBy]!==true)} bind:checked={values[f.key] as boolean}/><span>{tr(f.label,en)}</span></label>
+            {#if f.hint}<small>{tr(f.hint,en)}</small>{/if}
           </div>
         {:else}
           <div class="od-field field">
-            <label for={id(f)}>{t(f.label)}{#if mandatory}<span class="req" aria-hidden="true">&nbsp;*</span><span class="sr">{en?' (required)':' (wajib)'}</span>{/if}</label>
+            <label for={id(f)}>{tr(f.label,en)}{#if mandatory}<span class="req" aria-hidden="true">&nbsp;*</span><span class="sr">{en?' (required)':' (wajib)'}</span>{/if}</label>
             {#if f.type==='select'}
-              <select id={id(f)} disabled={busy} bind:value={values[f.key]} aria-invalid={!!bad}>{#each f.options??[] as o (o[0])}<option value={o[0]}>{t(o[1])}</option>{/each}</select>
+              <select id={id(f)} disabled={busy} bind:value={values[f.key]} aria-invalid={!!bad}>{#each f.options??[] as o (o[0])}<option value={o[0]}>{tr(o[1],en)}</option>{/each}</select>
             {:else if f.type==='textarea'}
               <textarea id={id(f)} rows={f.rows??3} disabled={busy} bind:value={values[f.key]} aria-invalid={!!bad} aria-required={mandatory} autocomplete="off" spellcheck="false" aria-describedby={id(f)+'-hint'} placeholder={f.target==='secret'&&hasSecret?(en?'Stored — leave empty to keep':'Tersimpan — kosongkan untuk mempertahankan'):''}></textarea>
             {:else if f.type==='password'}
@@ -121,7 +121,7 @@
             {:else}
               <input id={id(f)} type={f.type==='url'?'text':'text'} inputmode={f.type==='url'?'url':undefined} autocapitalize="off" spellcheck="false" maxlength="512" disabled={busy} bind:value={values[f.key]} aria-invalid={!!bad} aria-required={mandatory} aria-describedby={id(f)+'-hint'}/>
             {/if}
-            <small id={id(f)+'-hint'}>{#if f.example}{en?'Example':'Contoh'}: <code>{f.example}</code>.&nbsp;{/if}{#if f.hint}{t(f.hint)}{:else if f.target==='secret'}{en?'Stored encrypted on this server and never shown again.':'Disimpan terenkripsi di server ini dan tidak pernah ditampilkan lagi.'}{/if}</small>
+            <small id={id(f)+'-hint'}>{#if f.example}{en?'Example':'Contoh'}: <code>{f.example}</code>.&nbsp;{/if}{#if f.hint}{tr(f.hint,en)}{:else if f.target==='secret'}{en?'Stored encrypted on this server and never shown again.':'Disimpan terenkripsi di server ini dan tidak pernah ditampilkan lagi.'}{/if}</small>
             {#if bad}<small class="err" role="alert" data-ig-field-error={f.key}>{bad}</small>{/if}
           </div>
         {/if}
