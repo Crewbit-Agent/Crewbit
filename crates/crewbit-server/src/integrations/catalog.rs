@@ -211,6 +211,30 @@ fn models(m: &Map<String, Value>) -> Result<Vec<String>, Reject> {
         .collect()
 }
 
+/// MCP tool allow-list: at most 50 plain tool names.
+fn tool_names(m: &Map<String, Value>) -> Result<Vec<String>, Reject> {
+    let a = m
+        .get("allowed_tools")
+        .and_then(Value::as_array)
+        .filter(|a| a.len() <= 50)
+        .ok_or(("allowed_tools", "INVALID_VALUE"))?;
+    a.iter()
+        .map(|x| {
+            x.as_str()
+                .map(str::trim)
+                .filter(|s| {
+                    !s.is_empty()
+                        && s.len() <= 80
+                        && s.bytes().all(|b| {
+                            b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b'/')
+                        })
+                })
+                .map(str::to_owned)
+                .ok_or(("allowed_tools", "INVALID_VALUE"))
+        })
+        .collect()
+}
+
 fn model_name(v: &Value) -> Result<String, Reject> {
     v.as_str()
         .map(str::trim)
@@ -361,15 +385,28 @@ pub fn validate(def: &Def, config: &Value) -> Result<Value, Reject> {
             Ok(out)
         }
         (Class::Mcp | Class::HttpAdapter | Class::Webhook | Class::Hermes, _) => {
-            only_keys(m, &["url", "allow_local", "allow_unauthenticated"])?;
+            only_keys(
+                m,
+                &[
+                    "url",
+                    "allow_local",
+                    "allow_unauthenticated",
+                    "allowed_tools",
+                ],
+            )?;
             let url = url_field(m, "url")?;
             // Hermes: the server root (default http://127.0.0.1:8642); `/v1` is appended by the adapter, never guessed.
             if def.class == Class::Hermes && url.ends_with("/v1") {
                 return Err(("url", "BASE_URL_WITHOUT_V1"));
             }
-            Ok(
-                json!({"url": url, "allow_local": flag(m, "allow_local")?, "allow_unauthenticated": unauth(def, m)?}),
-            )
+            let mut out = json!({"url": url, "allow_local": flag(m, "allow_local")?, "allow_unauthenticated": unauth(def, m)?});
+            if m.contains_key("allowed_tools") {
+                if def.class != Class::Mcp {
+                    return Err(("allowed_tools", "UNKNOWN_FIELD"));
+                }
+                out["allowed_tools"] = json!(tool_names(m)?);
+            }
+            Ok(out)
         }
         (Class::Github, _) => github_config(m),
         (Class::Telegram, _) => {

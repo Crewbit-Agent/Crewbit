@@ -540,13 +540,13 @@ async fn provider(i: &Input) -> Outcome {
     }
 }
 
-fn rpc(id: u64, method: &str, params: &Value) -> Vec<u8> {
+pub(super) fn rpc(id: u64, method: &str, params: &Value) -> Vec<u8> {
     json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params})
         .to_string()
         .into_bytes()
 }
 /// A JSON-RPC reply arrives as plain JSON or as a single SSE `data:` event.
-fn rpc_result(body: &[u8]) -> Option<Value> {
+pub(super) fn rpc_result(body: &[u8]) -> Option<Value> {
     let text = std::str::from_utf8(body).ok()?;
     let json = if text.trim_start().starts_with('{') {
         text.to_owned()
@@ -656,7 +656,8 @@ async fn mcp(i: &Input) -> Outcome {
             "tools_listed"
         },
     );
-    d["server"] = json!({"name": info["serverInfo"]["name"].as_str().map(|s| visible(s, 64)), "protocol": info["protocolVersion"].as_str().map(|s| visible(s, 16))});
+    d["server"] = json!({"name": info["serverInfo"]["name"].as_str().map(|s| visible(s, 64)), "protocol": info["protocolVersion"].as_str().map(|s| visible(s, 16)),
+        "capabilities": info["capabilities"].as_object().map_or_else(Vec::new, |o| o.keys().take(16).map(|k| visible(k, 32)).collect::<Vec<_>>())});
     d["tools"] = json!(tools);
     Outcome {
         status: "connected",

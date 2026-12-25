@@ -8,6 +8,7 @@
 mod catalog;
 mod github;
 mod infer;
+mod mcp;
 mod notify;
 mod probe;
 
@@ -242,6 +243,7 @@ pub fn routes(state: IntegrationRouteState) -> Router {
             "/api/v1/integrations/{id}/verify-inference",
             post(verify_inference),
         )
+        .route("/api/v1/integrations/{id}/tools/call", post(call_tool))
         .route("/api/v1/integrations/{id}/send-test", post(send_test))
         .route(
             "/api/v1/integrations/{id}/rotate-secret",
@@ -1095,6 +1097,99 @@ async fn verify_inference(
         stream: input.stream,
     };
     run_with(&state, &rid.0, &id, Action::Infer, Some(opts)).await
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ToolCallInput {
+    confirm: bool,
+    tool: String,
+    #[serde(default)]
+    arguments: Value,
+}
+/// Owner-authorised MCP tool call: only tools the owner allow-listed on this connected instance, bounded in size.
+async fn call_tool(
+    State(state): State<IntegrationRouteState>,
+    Extension(rid): Extension<RequestId>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(input): Json<ToolCallInput>,
+) -> Response {
+    if let Err(r) = guard(&state, &headers, &rid.0, true).await {
+        return r;
+    }
+    if !input.confirm {
+        return rejected("confirm", "REQUIRED", &rid.0);
+    }
+    if input.tool.is_empty() || input.tool.len() > 80 {
+        return rejected("tool", "INVALID_VALUE", &rid.0);
+    }
+    let Ok(mut c) = state.auth.pool().acquire().await else {
+        return fail(ErrorCode::InternalError, &rid.0);
+    };
+    let row = match IntegrationRepository.get(&mut c, &id).await {
+        Ok(r) => r,
+        Err(e) => return map_error(&e, &rid.0),
+    };
+    let Some(def) = find(&row.kind).filter(|d| d.class == catalog::Class::Mcp) else {
+        return rejected("kind", "TOOL_CALL_UNAVAILABLE", &rid.0);
+    };
+    if row.enabled == 0 || row.status != "connected" {
+        return rejected("kind", "TOOL_CALL_UNAVAILABLE", &rid.0);
+    }
+    let secret = match &row.secret_ref {
+        None if catalog::requires_secret(
+            def,
+            &serde_json::from_str(&row.config_json).unwrap_or(Value::Null),
+        ) =>
+        {
+            return rejected("secret", "REQUIRED", &rid.0);
+        }
+        None => None,
+        Some(sid) => {
+            let Ok(key) = MasterKey::load(&state.options.key_file) else {
+                return vault_unavailable(&rid.0);
+            };
+            match VaultRepository.open(&mut c, &key, sid).await {
+                Ok(s) => Some(s),
+                Err(_) => return vault_unavailable(&rid.0),
+            }
+        }
+    };
+    let probe_input = probe::Input {
+        net: state.net.clone(),
+        kind: row.kind.clone(),
+        class: def.class,
+        config: serde_json::from_str(&row.config_json).unwrap_or(Value::Null),
+        secret,
+        search_path: None,
+    };
+    drop(c);
+    let Ok(permit) = state.gate.acquire().await else {
+        return fail(ErrorCode::InternalError, &rid.0);
+    };
+    let result = mcp::call(&probe_input, &input.tool, &input.arguments).await;
+    drop(permit);
+    match result {
+        Ok(v) => (
+            StatusCode::OK,
+            Json(json!({"tool": input.tool, "result": v})),
+        )
+            .into_response(),
+        Err(code) => rejected_with(
+            if code == "TOOL_NOT_ALLOWED"
+                || code == "TOOL_NOT_ADVERTISED"
+                || code == "INVALID_ARGUMENTS"
+            {
+                ErrorCode::InvalidRequest
+            } else {
+                ErrorCode::Conflict
+            },
+            "tool",
+            code,
+            &rid.0,
+        ),
+    }
 }
 
 /// After any successful mutating request the handler's transaction is committed; wake SSE subscribers.
