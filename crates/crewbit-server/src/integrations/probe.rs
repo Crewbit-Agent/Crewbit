@@ -284,7 +284,7 @@ fn smoke_cli(binary: &str, path: Option<&std::ffi::OsStr>) -> Result<(), &'stati
 }
 
 /// Execution smoke for the Hermes API server: `POST /v1/runs`, poll `GET /v1/runs/{id}`, stop on timeout.
-async fn smoke_hermes(i: &Input) -> Result<(), &'static str> {
+async fn smoke_run_api(i: &Input, prefix: &str) -> Result<(), &'static str> {
     let base = i.config["url"].as_str().unwrap_or("");
     let allow = i.policy();
     let mut h = vec![("Content-Type", "application/json".to_owned())];
@@ -294,7 +294,7 @@ async fn smoke_hermes(i: &Input) -> Result<(), &'static str> {
         .net
         .request(
             "POST",
-            &format!("{base}/v1/runs"),
+            &format!("{base}{prefix}/runs"),
             &refs(&h),
             Some(body.as_bytes()),
             allow,
@@ -322,7 +322,7 @@ async fn smoke_hermes(i: &Input) -> Result<(), &'static str> {
             .net
             .request(
                 "GET",
-                &format!("{base}/v1/runs/{id}"),
+                &format!("{base}{prefix}/runs/{id}"),
                 &headers,
                 None,
                 allow,
@@ -346,7 +346,7 @@ async fn smoke_hermes(i: &Input) -> Result<(), &'static str> {
         .net
         .request(
             "POST",
-            &format!("{base}/v1/runs/{id}/stop"),
+            &format!("{base}{prefix}/runs/{id}/stop"),
             &headers,
             Some(b"{}"),
             allow,
@@ -364,7 +364,8 @@ pub async fn verify_execution(i: Input) -> Result<(), &'static str> {
                 .await
                 .unwrap_or(Err("EXECUTION_FAILED"))
         }
-        Class::Hermes => smoke_hermes(&i).await,
+        Class::Hermes => smoke_run_api(&i, "/v1").await,
+        Class::HttpAdapter => smoke_run_api(&i, "/crewbit/v1").await,
         _ => Err("EXECUTION_UNSUPPORTED"),
     }
 }

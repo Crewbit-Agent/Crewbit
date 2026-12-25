@@ -143,7 +143,10 @@ pub const fn can_deliver_test(def: &Def) -> bool {
 /// Runtimes that can be asked to run one owner-authorised smoke task.
 #[must_use]
 pub const fn can_verify_execution(def: &Def) -> bool {
-    matches!(def.class, Class::Cli(_) | Class::Hermes)
+    matches!(
+        def.class,
+        Class::Cli(_) | Class::Hermes | Class::HttpAdapter
+    )
 }
 
 /// Providers that can be asked for one owner-authorised (billable) inference request.
