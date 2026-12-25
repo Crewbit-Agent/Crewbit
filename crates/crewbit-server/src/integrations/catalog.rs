@@ -146,6 +146,12 @@ pub const fn can_verify_execution(def: &Def) -> bool {
     matches!(def.class, Class::Cli(_) | Class::Hermes)
 }
 
+/// Providers that can be asked for one owner-authorised (billable) inference request.
+#[must_use]
+pub const fn can_infer(def: &Def) -> bool {
+    matches!(def.class, Class::Provider)
+}
+
 pub type Reject = (&'static str, &'static str); // (field, code)
 
 fn only_keys(m: &Map<String, Value>, allowed: &[&str]) -> Result<(), Reject> {
@@ -203,6 +209,14 @@ fn models(m: &Map<String, Value>) -> Result<Vec<String>, Reject> {
                 .ok_or(("models", "INVALID_VALUE"))
         })
         .collect()
+}
+
+fn model_name(v: &Value) -> Result<String, Reject> {
+    v.as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && s.len() <= 120 && s.chars().all(|c| !c.is_control()))
+        .map(str::to_owned)
+        .ok_or(("default_model", "INVALID_VALUE"))
 }
 
 /// One plain mailbox: no display name, no control characters, nothing that could add headers or recipients.
@@ -324,9 +338,13 @@ pub fn validate(def: &Def, config: &Value) -> Result<Value, Reject> {
                     "models",
                     "protocol",
                     "allow_unauthenticated",
+                    "default_model",
                 ],
             )?;
             let mut out = json!({"base_url": url_field(m, "base_url")?, "allow_local": flag(m, "allow_local")?, "allow_unauthenticated": unauth(def, m)?, "models": models(m)?});
+            if let Some(v) = m.get("default_model").filter(|v| !v.is_null()) {
+                out["default_model"] = json!(model_name(v)?);
+            }
             if kind == "custom-model" {
                 let p = m
                     .get("protocol")
