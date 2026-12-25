@@ -14,20 +14,10 @@ if hint := os.environ.get("CREWBIT_E2E_HINT"):
     if path.name == "path" and path.parent.name.startswith("crewbit-e2e-hint-"):
         with path.open("x", encoding="utf-8") as marker:
             marker.write(data_dir)
-# Deterministic runtime-CLI probes (T20): the server only searches this private PATH, which holds fake runtime CLIs.
+# The server only searches this private, EMPTY directory for runtime CLIs: the e2e host reports honestly that none is
+# installed (no fake executables, no simulated runtimes). Real runtimes are verified live (LIVE_VERIFICATION.md).
 bin_dir = Path(data_dir) / "bin"
 bin_dir.mkdir()
-def fake_cli(name: str, body: str) -> None:
-    path = bin_dir / name
-    path.write_text("#!/bin/sh\n" + body + "\n", encoding="utf-8")
-    path.chmod(0o755)
-
-
-# codex: signed in, answers the smoke task; opencode: installed only (no documented auth status command);
-# claude: installed but signed out. No real runtime, network or credential is involved.
-fake_cli("codex", 'case "$1" in --version) echo "codex-cli 9.9.9";; login) echo "Logged in using ChatGPT";; exec) echo CREWBIT_SMOKE_OK;; esac')
-fake_cli("opencode", 'case "$1" in --version) echo "opencode 1.2.3";; esac')
-fake_cli("claude", 'case "$1" in --version) echo "2.0.0 (Claude Code)";; auth) echo "{\\"loggedIn\\":false}"; exit 1;; esac')
 os.execve(binary, [str(binary)], {
     "CREWBIT_BOOTSTRAP_ENABLED": "true",
     "CREWBIT_PUBLIC_ORIGIN": "http://127.0.0.1:18080",
