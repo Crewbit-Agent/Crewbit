@@ -1,13 +1,13 @@
 <script lang="ts">
   import {onMount} from 'svelte';
-  import {groups,integrationCatalog,providerProtocol} from './integrationCatalog';
+  import {groups,integrationCatalog,providerProtocol,probeError,unsupportedReason} from './integrationCatalog';
   import {policyFields} from './settingsPolicy';
   import AccessPanels from './AccessPanels.svelte';
   export let signOut:()=>Promise<void>;
   export let passwordChanged:()=>void;
   import Icon from './Icon.svelte';
-  import {AuthApiError,hasSessionToken,changeNotice,getAppearance,getInbox,saveAppearance,
-    type AgentRegistry,type Appearance,type Notice,type NoticeChange,type Project} from './lib/api/auth';
+  import {AuthApiError,hasSessionToken,changeNotice,getAppearance,getInbox,saveAppearance,listIntegrations,integrationAction,
+    type AgentRegistry,type Integration,type Appearance,type Notice,type NoticeChange,type Project} from './lib/api/auth';
   export let navigate:(key:string)=>void;
   export let route:string;
   export let reauth:()=>void;
@@ -38,6 +38,7 @@
   let category='';
   let query='', project='', severity='', selected='', error='', busy=false, ready=false;
   let notices:Notice[]=[];
+  let states:Integration[]=[];
   let saved:Appearance={theme,locale,revision:0};
   // The live theme/locale props are the single source of truth. A draft is only the user's pending pick;
   // it is dropped whenever the live value changes (header toggle, avatar menu, save), so a stale draft can never overwrite it.
@@ -71,7 +72,7 @@
   $: visible=notices.filter(n=>n.archived===(tab==='archived')&&(tab!=='unread'||!n.is_read)&&
     (!project||project===n.project_id)&&(!severity||severity===n.status)&&
     [n.job_id,n.project_id,n.status,projectName(n.project_id,projects)].join(' ').toLowerCase().includes(q));
-  $: items=integrations?integrationCatalog(registry,en):[];
+  $: items=integrations?integrationCatalog(registry,en,states):[];
   $: summary=[
     [en?'Healthy adapters':'Adapter sehat',registry?items.filter(m=>m.healthy).length:'—','circle-check','success'],
     [en?'Needs attention':'Perlu perhatian',registry?items.filter(m=>m.attention).length:'—','triangle-alert','warning'],
@@ -80,7 +81,7 @@
   $: results=groups.map(([id,label,local])=>{
     const name=en?label:local;
     const cards=items.filter(m=>m.group===id&&(!category||category===id)&&
-      (tab==='all'||(tab==='active'?!!m.connection:!!m.adapter&&!m.connection))&&
+      (tab==='all'||(tab==='active'?m.configured:!!m.adapter&&!m.configured))&&
       [name,m.name,m.description,m.adapter?.kind,m.adapter?.transport].join(' ').toLowerCase().includes(q));
     return {id,name,cards};
   }).filter(group=>group.cards.length);
@@ -105,11 +106,19 @@
     mounted=true;
     void run(async()=>{
       if(inbox)notices=await getInbox();
+      else if(integrations)states=await listIntegrations().catch(()=>[]);
       else if(!integrations){saved=await getAppearance()??saved;}
       ready=true;
     });
     return ()=>{mounted=false;};
   });
+  function act(kind:string,action:'connect'|'test'|'reconnect'|'disable'){
+    if(!hasSessionToken()){reauth();return;}
+    void run(async()=>{
+      const next=await integrationAction(kind,action);
+      states=states.map(x=>x.kind===kind?next:x);
+    });
+  }
   function change(n:Notice,action:NoticeChange['action']){
     if(!hasSessionToken()){reauth();return;}
     void run(async()=>{
@@ -227,8 +236,21 @@
                   <p>{#if item.adapter}{item.adapter.transport.toUpperCase()} · {item.adapter.capabilities.join(' · ')||'—'}
                     {:else if item.group==='models'}{en?'Protocol':'Protokol'}: {providerProtocol[item.id]?.[en?0:1]}. {en?'Provider configuration is not available in this release; no connection is stored or verified. Endpoints are matched by protocol, not vendor.':'Konfigurasi provider belum tersedia di rilis ini; tidak ada koneksi yang disimpan atau diverifikasi. Endpoint dicocokkan berdasarkan protokol, bukan vendor.'}
                     {:else}{en?'The adapter registry does not report this connection.':'Registri adapter tidak melaporkan koneksi ini.'}{/if}</p>
+                  {#if item.state}
+                    <p data-integration-state={item.state.status}>{item.state.observed_version??''}{#if item.state.error_code} {probeError(item.state.error_code,en)}{/if}</p>
+                    <div class="od-cluster g8">
+                      {#if !item.state.enabled}
+                        <button class="btn primary compact" data-action="igConnect" data-value={item.id} disabled={busy} on:click={()=>act(item.id,'connect')}><span>{en?'Connect':'Hubungkan'}</span></button>
+                      {:else}
+                        <button class="btn secondary compact" data-action="igTest" data-value={item.id} disabled={busy} on:click={()=>act(item.id,'test')}><span>{en?'Test':'Uji'}</span></button>
+                        <button class="btn secondary compact" data-action="igDisable" data-value={item.id} disabled={busy} on:click={()=>act(item.id,'disable')}><span>{en?'Disable':'Nonaktifkan'}</span></button>
+                      {/if}
+                    </div>
+                  {:else if item.unsupported}
+                    <p data-integration-unsupported={item.unsupported}>{unsupportedReason(item.unsupported,en)}</p>
+                  {/if}
                 {/if}
-                <footer><small>{item.connection?.version??(item.healthy?(en?'Version unknown':'Versi tidak diketahui'):(en?'Not yet verified':'Belum diverifikasi'))}</small>
+                <footer><small>{item.state?.observed_version??item.connection?.version??(item.healthy?(en?'Version unknown':'Versi tidak diketahui'):(en?'Not yet verified':'Belum diverifikasi'))}</small>
                   <button class="btn secondary compact" data-action="igInspect" data-value={item.id} aria-expanded={selected===item.id}
                     on:click={()=>selected=selected===item.id?'':item.id}><Icon name="arrow-right"/><span>{en?'Inspect':'Periksa'}</span></button>
                 </footer>

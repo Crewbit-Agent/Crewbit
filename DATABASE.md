@@ -177,3 +177,5 @@ when sizing backups. Use a forward migration for corrections.
 mean unread and unarchived. Purging a source log also removes its flags.
 The ui.appearance settings key contains only theme and locale; revision
 checks and writes occur in one statement.
+
+T20 slice 1 (migration 0016) implements `integrations` without `config_json`/`secret_ref`: `id=kind` (one row per kind), `enabled`, `status` (disabled/unknown/connected/unavailable), `config_revision` (bumped on enable/disable; fences in-flight probes), `observed_version`, `error_code`, `last_probe_at`, `capabilities_json`. Credential storage (`secret_refs`) is deferred until an AEAD dependency is approved.

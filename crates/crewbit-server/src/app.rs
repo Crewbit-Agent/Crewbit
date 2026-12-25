@@ -16,6 +16,7 @@ use crate::agent_routes::{AgentRouteState, routes as agent_routes};
 use crate::auth::routes::{AuthRouteState, auth_status, change_password, login, logout, setup};
 use crate::auth::service::{AuthState, SharedAuthState};
 use crate::documents::{DocumentRouteState, routes as document_routes};
+use crate::integrations::{IntegrationRouteState, routes as integration_routes};
 use crate::projects::{ProjectRouteState, routes as project_routes};
 use crate::prototype::{PrototypeRouteState, routes as prototype_routes};
 use crate::roadmap::{RoadmapState, routes as roadmap_routes};
@@ -58,6 +59,15 @@ pub async fn build_app(config: &Config) -> Result<Router, crewbit_store::StoreEr
 
 /// Build the application router over an existing SQLite pool (tests, CLI).
 pub fn build_app_with_pool(config: &Config, pool: SqlitePool) -> Router {
+    build_app_with_runtime_path(config, pool, std::env::var_os("PATH"))
+}
+
+/// Like [`build_app_with_pool`] with an explicit runtime CLI search path (tests).
+pub fn build_app_with_runtime_path(
+    config: &Config,
+    pool: SqlitePool,
+    search_path: Option<std::ffi::OsString>,
+) -> Router {
     let auth: SharedAuthState = Arc::new(AuthState::new(
         pool,
         i64::try_from(config.session_idle_seconds).unwrap_or(900),
@@ -82,6 +92,10 @@ pub fn build_app_with_pool(config: &Config, pool: SqlitePool) -> Router {
     let document_routes = document_routes(DocumentRouteState { auth: auth.clone() });
     let roadmap_routes = roadmap_routes(RoadmapState { auth: auth.clone() });
     let scm_routes = scm_routes(ScmRouteState { auth: auth.clone() });
+    let integration_routes = integration_routes(IntegrationRouteState {
+        auth: auth.clone(),
+        search_path,
+    });
     let prototype_routes = prototype_routes(PrototypeRouteState { auth });
 
     // Auth routes are merged before the middleware layers wrap the whole
@@ -99,6 +113,7 @@ pub fn build_app_with_pool(config: &Config, pool: SqlitePool) -> Router {
                 .merge(document_routes)
                 .merge(roadmap_routes)
                 .merge(scm_routes)
+                .merge(integration_routes)
                 .merge(prototype_routes),
         ),
     )

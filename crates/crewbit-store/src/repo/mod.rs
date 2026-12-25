@@ -7,6 +7,7 @@
 pub mod auth;
 pub mod events;
 pub mod execution;
+pub mod integrations;
 pub mod knowledge;
 pub mod outbox;
 pub mod planning;
@@ -20,6 +21,7 @@ pub mod settings;
 pub use auth::{AuthRepository, LoginLimitBucket, OWNER_ID, OwnerAuth, ValidSession, csrf_matches};
 pub use events::{Event, EventsRepository};
 pub use execution::{ExecutionJob, ExecutionRepository, JobLease, JobState};
+pub use integrations::{IntegrationRepository, IntegrationRow};
 pub use knowledge::{
     KnowledgeNote, KnowledgeNoteRow, KnowledgeRepository, KnowledgeSearchHit, KnowledgeVersionRow,
     SourceKind,

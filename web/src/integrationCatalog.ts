@@ -1,4 +1,4 @@
-import type {AgentRegistry} from './lib/api/auth';
+import type {AgentRegistry,Integration} from './lib/api/auth';
 
 // Display metadata only. Connection state comes exclusively from the registry.
 export const groups=[
@@ -52,19 +52,36 @@ export const brandLogos:Readonly<Record<string,{file:string;kind:'color'|'mono'|
   discord:{file:'discord',kind:'discord'}
 };
 
-export function integrationCatalog(registry:AgentRegistry|undefined,en:boolean){
+export function integrationCatalog(registry:AgentRegistry|undefined,en:boolean,states:readonly Integration[]=[]){
   const entries:ReadonlyArray<readonly [string,string,string,string,string,string]>=catalog;
   const custom=[...(registry?.configured??[]),...(registry?.supported??[])].some(a=>a.kind==='custom');
   const items=custom?[...entries,['custom','runtime','Custom agent','bot','Custom runtime adapter.','Adapter runtime kustom.'] as const]:entries;
   return items.map(([id,group,name,glyph,description,local])=>{
     const connection=group==='runtime'?registry?.configured.find(a=>a.kind===id):undefined;
     const adapter=connection??(group==='runtime'?registry?.supported.find(a=>a.kind===id):undefined);
-    const attention=!!connection?.enabled&&(connection.health==='degraded'||connection.health==='unavailable');
-    const healthy=!!connection?.enabled&&connection.health==='healthy';
-    const status=!adapter?(en?'Status unavailable':'Status tidak tersedia'):
+    const state=states.find(x=>x.kind===id&&x.supported);
+    const live=state&&state.status!=='not_configured'?state:undefined;
+    const attention=live?live.enabled&&live.status==='unavailable':!!connection?.enabled&&(connection.health==='degraded'||connection.health==='unavailable');
+    const healthy=live?live.enabled&&live.status==='connected':!!connection?.enabled&&connection.health==='healthy';
+    const status=live?stateLabel(live.status,en):!adapter?(en?'Status unavailable':'Status tidak tersedia'):
       !connection?(en?'Not configured':'Belum dikonfigurasi'):
       !connection.enabled?(en?'Disabled':'Nonaktif'):
       healthy?(en?'Healthy':'Sehat'):attention?(en?'Needs attention':'Perlu perhatian'):(en?'Unverified':'Belum diverifikasi');
-    return {id,group,name,glyph,logo:brandLogos[id],description:en?description:local,connection,adapter,attention,healthy,status};
+    const unsupported=states.find(x=>x.kind===id&&!x.supported)?.unsupported_reason??undefined;
+    return {id,group,name,glyph,logo:brandLogos[id],description:en?description:local,connection,adapter,attention,healthy,status,state,configured:!!connection||!!live,unsupported};
   });
+}
+
+function stateLabel(status:Integration['status'],en:boolean){
+  return status==='connected'?(en?'Healthy':'Sehat'):status==='unavailable'?(en?'Needs attention':'Perlu perhatian'):
+    status==='disabled'?(en?'Disabled':'Nonaktif'):status==='unknown'?(en?'Unverified':'Belum diverifikasi'):(en?'Not configured':'Belum dikonfigurasi');
+}
+export function probeError(code:string|null|undefined,en:boolean){
+  return code==='BINARY_NOT_FOUND'?(en?'The command was not found on the server.':'Perintah tidak ditemukan di server.'):
+    code==='PROBE_TIMEOUT'?(en?'The command did not answer within 3 seconds.':'Perintah tidak menjawab dalam 3 detik.'):
+    code?(en?'The command could not be verified.':'Perintah tidak dapat diverifikasi.'):'';
+}
+export function unsupportedReason(code:string|undefined,en:boolean){
+  return code==='SECRET_STORE_REQUIRED'?(en?'Needs the protected credential store, which is not available in this release.':'Membutuhkan penyimpanan kredensial terlindungi yang belum tersedia di rilis ini.'):
+    code?(en?'Not available in this release.':'Belum tersedia di rilis ini.'):'';
 }
