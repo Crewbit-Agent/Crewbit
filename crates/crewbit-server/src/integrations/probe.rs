@@ -1,0 +1,551 @@
+//! Bounded, owner-initiated probes. Each probe reports *tiers* (installed / authentication / connectivity /
+//! capability) instead of one health bit, and `execution_ready` is never claimed: no probe runs an agent task
+//! or an inference request.
+use super::catalog::Class;
+use crate::outbound::{self, OutError};
+use serde_json::{Value, json};
+use std::ffi::OsString;
+use std::io::Read;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+pub struct Outcome {
+    pub status: &'static str,
+    pub version: Option<String>,
+    pub error: Option<&'static str>,
+    pub caps: Vec<&'static str>,
+    pub details: Value,
+}
+fn tiers(installed: impl Into<Value>, auth: &str, conn: &str, cap: &str) -> Value {
+    json!({"installed": installed.into(), "authentication": auth, "connectivity": conn, "capability": cap, "execution_ready": false})
+}
+const fn failed(error: &'static str, details: Value) -> Outcome {
+    Outcome {
+        status: "unavailable",
+        version: None,
+        error: Some(error),
+        caps: vec![],
+        details,
+    }
+}
+pub struct Input {
+    pub kind: String,
+    pub class: Class,
+    pub config: Value,
+    pub secret: Option<String>,
+    pub search_path: Option<OsString>,
+}
+
+pub async fn run(i: Input) -> Outcome {
+    match i.class {
+        Class::Cli(bin) => {
+            let path = i.search_path;
+            tokio::task::spawn_blocking(move || cli(bin, path.as_deref()))
+                .await
+                .unwrap_or_else(|_| {
+                    failed(
+                        "PROBE_FAILED",
+                        tiers(Value::Null, "unknown", "not_applicable", "unverified"),
+                    )
+                })
+        }
+        Class::Github => {
+            let path = i.search_path;
+            tokio::task::spawn_blocking(move || github(path.as_deref()))
+                .await
+                .unwrap_or_else(|_| {
+                    failed(
+                        "PROBE_FAILED",
+                        tiers(Value::Null, "unknown", "not_applicable", "unverified"),
+                    )
+                })
+        }
+        Class::Vault => tokio::task::spawn_blocking(move || vault(&i.config))
+            .await
+            .unwrap_or_else(|_| failed("PROBE_FAILED", json!({"execution_ready": false}))),
+        Class::Provider => provider(&i).await,
+        Class::Mcp => mcp(&i).await,
+        Class::HttpAdapter => adapter(&i).await,
+        Class::Webhook => webhook(&i).await,
+        Class::Unsupported(_) => failed("UNSUPPORTED", json!({"execution_ready": false})),
+    }
+}
+
+/// Run a fixed command with a cleared environment, no stdin, 3 s limit and capped stdout.
+fn exec(
+    binary: &str,
+    args: &[&str],
+    path: Option<&std::ffi::OsStr>,
+    extra_env: &[(&str, OsString)],
+) -> Result<String, &'static str> {
+    let mut cmd = Command::new(binary);
+    cmd.args(args)
+        .env_clear()
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    if let Some(p) = path {
+        cmd.env("PATH", p);
+    }
+    for (k, v) in extra_env {
+        cmd.env(k, v);
+    }
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err("BINARY_NOT_FOUND"),
+        Err(_) => return Err("PROBE_FAILED"),
+    };
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(s)) => break s,
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err("PROBE_TIMEOUT");
+            }
+        }
+    };
+    if !status.success() {
+        return Err("PROBE_FAILED");
+    }
+    let mut out = String::new();
+    if let Some(mut s) = child.stdout.take() {
+        let _ = s.by_ref().take(16 * 1024).read_to_string(&mut out);
+    }
+    Ok(out)
+}
+fn visible(s: &str, max: usize) -> String {
+    s.lines()
+        .next()
+        .unwrap_or("")
+        .chars()
+        .filter(|c| c.is_ascii_graphic() || *c == ' ')
+        .take(max)
+        .collect::<String>()
+        .trim()
+        .to_owned()
+}
+
+/// Detected = the binary exists and answers `--version`. That is not authentication, capability or execution readiness.
+fn cli(binary: &str, path: Option<&std::ffi::OsStr>) -> Outcome {
+    match exec(binary, &["--version"], path, &[]) {
+        Ok(out) => Outcome {
+            status: "detected",
+            version: Some(visible(&out, 64)).filter(|v| !v.is_empty()),
+            error: None,
+            caps: vec!["cli_detected"],
+            details: tiers(json!(true), "unknown", "not_applicable", "unverified"),
+        },
+        Err(e) => failed(
+            e,
+            tiers(
+                json!(e != "BINARY_NOT_FOUND"),
+                "unknown",
+                "not_applicable",
+                "unverified",
+            ),
+        ),
+    }
+}
+
+/// Supervised mode: the owner's own `gh` session (never stored here) names the verified actor.
+fn github(path: Option<&std::ffi::OsStr>) -> Outcome {
+    let env: Vec<(&str, OsString)> = ["HOME", "GH_CONFIG_DIR", "XDG_CONFIG_HOME"]
+        .iter()
+        .filter_map(|k| std::env::var_os(k).map(|v| (*k, v)))
+        .collect();
+    let pending = json!({"state": "pending", "reason": "MANIFEST_UNAVAILABLE"});
+    match exec("gh", &["api", "user"], path, &env) {
+        Ok(out) => {
+            let v: Value = serde_json::from_str(&out).unwrap_or(Value::Null);
+            let (Some(login), Some(id)) = (
+                v["login"].as_str().filter(|l| {
+                    l.len() <= 64 && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                }),
+                v["id"].as_i64(),
+            ) else {
+                return failed(
+                    "BAD_RESPONSE",
+                    tiers(json!(true), "unknown", "not_applicable", "unverified"),
+                );
+            };
+            let mut d = tiers(json!(true), "verified", "verified", "unverified");
+            d["mode"] = json!("supervised");
+            d["actor"] = json!({"login": login, "id": id, "type": v["type"].as_str().filter(|t| *t == "User" || *t == "Bot").unwrap_or("Unknown")});
+            d["attribution"] = pending;
+            Outcome {
+                status: "connected",
+                version: Some(login.to_owned()),
+                error: None,
+                caps: vec!["actor_verified"],
+                details: d,
+            }
+        }
+        Err("PROBE_FAILED") => failed(
+            "AUTH_REQUIRED",
+            tiers(json!(true), "rejected", "unknown", "unverified"),
+        ),
+        Err(e) => failed(
+            e,
+            tiers(
+                json!(e != "BINARY_NOT_FOUND"),
+                "unknown",
+                "unknown",
+                "unverified",
+            ),
+        ),
+    }
+}
+
+fn vault(config: &Value) -> Outcome {
+    let nope = |code| {
+        failed(
+            code,
+            json!({"execution_ready": false, "authentication": "not_applicable", "connectivity": "not_applicable", "capability": "unverified"}),
+        )
+    };
+    let Some(path) = config["path"].as_str() else {
+        return nope("VAULT_NOT_CONFIGURED");
+    };
+    let Ok(real) = std::fs::canonicalize(path) else {
+        return nope("VAULT_NOT_FOUND");
+    };
+    if !real.is_dir() {
+        return nope("VAULT_NOT_FOUND");
+    }
+    if std::fs::read_dir(&real).is_err() {
+        return nope("VAULT_ACCESS_DENIED");
+    }
+    let rw = config["access"] == "read_write";
+    let writable = if rw {
+        // Owner-consented write probe: one temporary file, always cleaned up.
+        let probe = real.join(format!(".crewbit-probe-{}", uuid::Uuid::new_v4().simple()));
+        let ok = std::fs::write(&probe, b"crewbit write probe").is_ok();
+        let _ = std::fs::remove_file(&probe);
+        if !ok {
+            return nope("VAULT_WRITE_DENIED");
+        }
+        json!(true)
+    } else {
+        Value::Null
+    };
+    let mut d = tiers(json!(true), "not_applicable", "not_applicable", "verified");
+    d["vault"] = json!({"name": real.file_name().map(|n| n.to_string_lossy().into_owned()), "access": config["access"], "writable": writable, "obsidian_marker": real.join(".obsidian").is_dir()});
+    Outcome {
+        status: "connected",
+        version: None,
+        error: None,
+        caps: if rw {
+            vec!["vault_read", "vault_write"]
+        } else {
+            vec!["vault_read"]
+        },
+        details: d,
+    }
+}
+
+fn out_err(e: OutError, auth: &str) -> Outcome {
+    failed(e.code(), tiers(json!(true), auth, "failed", "unverified"))
+}
+fn bearer(secret: Option<&str>) -> Vec<(&'static str, String)> {
+    secret.map_or_else(Vec::new, |s| vec![("Authorization", format!("Bearer {s}"))])
+}
+fn refs<'a>(h: &'a [(&'static str, String)]) -> Vec<(&'a str, &'a str)> {
+    h.iter().map(|(k, v)| (*k, v.as_str())).collect()
+}
+
+#[allow(clippy::too_many_lines)]
+async fn provider(i: &Input) -> Outcome {
+    let base = i.config["base_url"].as_str().unwrap_or("");
+    let allow = i.config["allow_local"].as_bool().unwrap_or(false);
+    let manual: Vec<String> = i.config["models"].as_array().map_or_else(Vec::new, |a| {
+        a.iter()
+            .filter_map(|m| m.as_str().map(str::to_owned))
+            .collect()
+    });
+    let protocol = match i.kind.as_str() {
+        "anthropic" => "anthropic",
+        "openai" => "openai",
+        _ => i.config["protocol"].as_str().unwrap_or("openai"),
+    };
+    let (path, mut headers) = if protocol == "anthropic" {
+        let mut h = vec![("anthropic-version", "2023-06-01".to_owned())];
+        if let Some(s) = &i.secret {
+            h.push(("x-api-key", s.clone()));
+        }
+        (
+            if base.ends_with("/v1") {
+                "/models"
+            } else {
+                "/v1/models"
+            },
+            h,
+        )
+    } else {
+        (
+            if base.ends_with("/v1") {
+                "/models"
+            } else {
+                "/v1/models"
+            },
+            bearer(i.secret.as_deref()),
+        )
+    };
+    headers.push(("Accept", "application/json".to_owned()));
+    let has_key = i.secret.is_some();
+    // Model discovery only: a GET of the model list, never an inference request.
+    let res = outbound::request(
+        "GET",
+        &format!("{base}{path}"),
+        &refs(&headers),
+        None,
+        allow,
+    )
+    .await;
+    let mut d = tiers(
+        json!(true),
+        if has_key { "unverified" } else { "none" },
+        "verified",
+        "unverified",
+    );
+    d["protocol"] = json!(protocol);
+    d["inference_verified"] = json!(false);
+    d["manual_models"] = json!(manual);
+    match res {
+        Err(e) => out_err(e, if has_key { "unverified" } else { "none" }),
+        Ok(r) if r.status == 401 || r.status == 403 => {
+            d["authentication"] = json!("rejected");
+            failed("AUTH_FAILED", d)
+        }
+        Ok(r) if r.status == 200 => {
+            let v: Value = serde_json::from_slice(&r.body).unwrap_or(Value::Null);
+            let ids: Vec<String> = v["data"].as_array().map_or_else(Vec::new, |a| {
+                a.iter()
+                    .filter_map(|m| {
+                        m["id"]
+                            .as_str()
+                            .filter(|s| s.len() <= 120)
+                            .map(str::to_owned)
+                    })
+                    .take(200)
+                    .collect()
+            });
+            if v["data"].is_null() {
+                return failed("BAD_RESPONSE", d);
+            }
+            if has_key {
+                d["authentication"] = json!("verified");
+            }
+            d["capability"] = json!("discovery_only");
+            d["models_discovered"] = json!(ids.len());
+            d["models"] = json!(ids.iter().take(50).collect::<Vec<_>>());
+            Outcome {
+                status: "connected",
+                version: None,
+                error: None,
+                caps: vec!["model_discovery"],
+                details: d,
+            }
+        }
+        Ok(r) if r.status == 404 || r.status == 405 => {
+            if manual.is_empty() {
+                failed("DISCOVERY_UNSUPPORTED", d)
+            } else {
+                d["capability"] = json!("manual_models");
+                d["discovery"] = json!("unsupported");
+                Outcome {
+                    status: "connected",
+                    version: None,
+                    error: None,
+                    caps: vec!["manual_models"],
+                    details: d,
+                }
+            }
+        }
+        Ok(_) => failed("HTTP_ERROR", d),
+    }
+}
+
+fn rpc(id: u64, method: &str, params: &Value) -> Vec<u8> {
+    json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params})
+        .to_string()
+        .into_bytes()
+}
+/// A JSON-RPC reply arrives as plain JSON or as a single SSE `data:` event.
+fn rpc_result(body: &[u8]) -> Option<Value> {
+    let text = std::str::from_utf8(body).ok()?;
+    let json = if text.trim_start().starts_with('{') {
+        text.to_owned()
+    } else {
+        text.lines()
+            .find_map(|l| l.strip_prefix("data:").map(|d| d.trim().to_owned()))?
+    };
+    let v: Value = serde_json::from_str(&json).ok()?;
+    v.get("result").cloned()
+}
+#[allow(clippy::too_many_lines)]
+async fn mcp(i: &Input) -> Outcome {
+    let url = i.config["url"].as_str().unwrap_or("");
+    let allow = i.config["allow_local"].as_bool().unwrap_or(false);
+    let has_key = i.secret.is_some();
+    let base = |session: Option<&str>| {
+        let mut h = vec![
+            ("Content-Type", "application/json".to_owned()),
+            ("Accept", "application/json, text/event-stream".to_owned()),
+        ];
+        h.extend(bearer(i.secret.as_deref()));
+        if let Some(s) = session {
+            h.push(("Mcp-Session-Id", s.to_owned()));
+        }
+        h
+    };
+    let auth = if has_key { "unverified" } else { "none" };
+    let init = rpc(
+        1,
+        "initialize",
+        &json!({"protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "crewbit", "version": "0.1"}}),
+    );
+    let first = match outbound::request("POST", url, &refs(&base(None)), Some(&init), allow).await {
+        Ok(r) if r.status == 401 || r.status == 403 => {
+            return failed(
+                "AUTH_FAILED",
+                tiers(json!(true), "rejected", "verified", "unverified"),
+            );
+        }
+        Ok(r) if r.status == 200 => r,
+        Ok(_) => {
+            return failed(
+                "HTTP_ERROR",
+                tiers(json!(true), auth, "verified", "unverified"),
+            );
+        }
+        Err(e) => return out_err(e, auth),
+    };
+    let Some(info) = rpc_result(&first.body) else {
+        return failed(
+            "BAD_RESPONSE",
+            tiers(json!(true), auth, "verified", "unverified"),
+        );
+    };
+    let session = first.session_id;
+    let _ = outbound::request(
+        "POST",
+        url,
+        &refs(&base(session.as_deref())),
+        Some(
+            json!({"jsonrpc": "2.0", "method": "notifications/initialized"})
+                .to_string()
+                .as_bytes(),
+        ),
+        allow,
+    )
+    .await;
+    let listed = outbound::request(
+        "POST",
+        url,
+        &refs(&base(session.as_deref())),
+        Some(&rpc(2, "tools/list", &json!({}))),
+        allow,
+    )
+    .await;
+    let tools: Vec<String> = listed
+        .ok()
+        .filter(|r| r.status == 200)
+        .and_then(|r| rpc_result(&r.body))
+        .and_then(|v| v["tools"].as_array().cloned())
+        .map_or_else(Vec::new, |a| {
+            a.iter()
+                .filter_map(|t| {
+                    t["name"]
+                        .as_str()
+                        .filter(|n| n.len() <= 80)
+                        .map(str::to_owned)
+                })
+                .take(100)
+                .collect()
+        });
+    let mut d = tiers(
+        json!(true),
+        if has_key { "verified" } else { "none" },
+        "verified",
+        if tools.is_empty() {
+            "unverified"
+        } else {
+            "tools_listed"
+        },
+    );
+    d["server"] = json!({"name": info["serverInfo"]["name"].as_str().map(|s| visible(s, 64)), "protocol": info["protocolVersion"].as_str().map(|s| visible(s, 16))});
+    d["tools"] = json!(tools);
+    Outcome {
+        status: "connected",
+        version: info["serverInfo"]["version"]
+            .as_str()
+            .map(|s| visible(s, 32)),
+        error: None,
+        caps: if tools.is_empty() {
+            vec!["mcp_initialize"]
+        } else {
+            vec!["mcp_initialize", "tools"]
+        },
+        details: d,
+    }
+}
+
+async fn adapter(i: &Input) -> Outcome {
+    let url = i.config["url"].as_str().unwrap_or("");
+    let allow = i.config["allow_local"].as_bool().unwrap_or(false);
+    let auth = if i.secret.is_some() {
+        "unverified"
+    } else {
+        "none"
+    };
+    match outbound::request("GET", url, &refs(&bearer(i.secret.as_deref())), None, allow).await {
+        Ok(r) if r.status == 401 || r.status == 403 => failed(
+            "AUTH_FAILED",
+            tiers(json!(true), "rejected", "verified", "unverified"),
+        ),
+        Ok(r) if r.status < 500 => Outcome {
+            status: "connected",
+            version: None,
+            error: None,
+            caps: vec!["reachable"],
+            details: tiers(json!(true), auth, "verified", "unverified"),
+        },
+        Ok(_) => failed(
+            "HTTP_ERROR",
+            tiers(json!(true), auth, "verified", "unverified"),
+        ),
+        Err(e) => out_err(e, auth),
+    }
+}
+
+/// Sends exactly one clearly labelled test event; only an explicit owner `test`/`connect` triggers it.
+async fn webhook(i: &Input) -> Outcome {
+    let url = i.config["url"].as_str().unwrap_or("");
+    let allow = i.config["allow_local"].as_bool().unwrap_or(false);
+    let mut h = vec![("Content-Type", "application/json".to_owned())];
+    h.extend(bearer(i.secret.as_deref()));
+    let body =
+        json!({"type": "crewbit.test", "note": "Connectivity test sent by the workspace owner."})
+            .to_string();
+    match outbound::request("POST", url, &refs(&h), Some(body.as_bytes()), allow).await {
+        Ok(r) if (200..300).contains(&r.status) => Outcome {
+            status: "connected",
+            version: None,
+            error: None,
+            caps: vec!["test_event_delivered"],
+            details: tiers(json!(true), "none", "verified", "delivery_tested"),
+        },
+        Ok(r) if r.status == 401 || r.status == 403 => failed(
+            "AUTH_FAILED",
+            tiers(json!(true), "rejected", "verified", "unverified"),
+        ),
+        Ok(_) => failed(
+            "HTTP_ERROR",
+            tiers(json!(true), "none", "verified", "unverified"),
+        ),
+        Err(e) => out_err(e, "none"),
+    }
+}

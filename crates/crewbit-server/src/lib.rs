@@ -9,6 +9,7 @@ pub mod app;
 pub mod auth;
 pub mod documents;
 pub mod integrations;
+pub mod outbound;
 pub mod projects;
 pub mod prototype;
 pub mod roadmap;
@@ -16,4 +17,7 @@ pub mod scm;
 #[cfg(test)]
 pub(crate) mod test_util;
 
-pub use app::{build_app, build_app_with_pool, build_app_with_runtime_path, build_router};
+pub use app::{
+    build_app, build_app_with_integration_options, build_app_with_pool,
+    build_app_with_runtime_path, build_router,
+};

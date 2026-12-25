@@ -1,13 +1,14 @@
 <script lang="ts">
   import {onMount} from 'svelte';
-  import {groups,integrationCatalog,providerProtocol,probeError,unsupportedReason} from './integrationCatalog';
+  import {groups,integrationCatalog,providerProtocol,probeError,unsupportedReason,backoffText,tierSummary,instanceLine} from './integrationCatalog';
+  import DialogClose from './DialogClose.svelte';
   import {policyFields} from './settingsPolicy';
   import AccessPanels from './AccessPanels.svelte';
   export let signOut:()=>Promise<void>;
   export let passwordChanged:()=>void;
   import Icon from './Icon.svelte';
-  import {AuthApiError,hasSessionToken,changeNotice,getAppearance,getInbox,saveAppearance,listIntegrations,integrationAction,
-    type AgentRegistry,type Integration,type Appearance,type Notice,type NoticeChange,type Project} from './lib/api/auth';
+  import {AuthApiError,hasSessionToken,changeNotice,getAppearance,getInbox,saveAppearance,listIntegrations,integrationAction,createIntegration,updateIntegration,deleteIntegration,rotateIntegrationSecret,deleteIntegrationSecret,
+    type AgentRegistry,type Integration,type IntegrationKind,type IntegrationAction,type IntegrationConfig,type Appearance,type Notice,type NoticeChange,type Project} from './lib/api/auth';
   export let navigate:(key:string)=>void;
   export let route:string;
   export let reauth:()=>void;
@@ -38,7 +39,7 @@
   let category='';
   let query='', project='', severity='', selected='', error='', busy=false, ready=false;
   let notices:Notice[]=[];
-  let states:Integration[]=[];
+  let states:Integration[]=[], kinds:IntegrationKind[]=[];
   let saved:Appearance={theme,locale,revision:0};
   // The live theme/locale props are the single source of truth. A draft is only the user's pending pick;
   // it is dropped whenever the live value changes (header toggle, avatar menu, save), so a stale draft can never overwrite it.
@@ -52,7 +53,7 @@
   $: en=locale==='en';
   $: title=inbox?(en?'Notifications':'Notifikasi'):integrations?(en?'Integrations':'Integrasi'):(en?'Settings':'Pengaturan');
   $: description=inbox?(en?'Latest 200 failed or paused job events across projects.':'200 peristiwa pekerjaan gagal atau dijeda terbaru di semua proyek.'):
-    integrations?(en?'Browse runtime adapters, providers and services. Connection setup is unavailable.':'Lihat adapter runtime, provider, dan layanan. Pengaturan koneksi belum tersedia.'):
+    integrations?(en?'Connect runtime adapters, providers and services. Credentials are stored encrypted on this server; unsupported items say why.':'Hubungkan adapter runtime, provider, dan layanan. Kredensial disimpan terenkripsi di server ini; item yang belum didukung menjelaskan alasannya.'):
     (en?'Set workspace defaults and review access, storage and system information.':'Atur default ruang kerja dan tinjau akses, penyimpanan, serta informasi sistem.');
   $: tabs=inbox?[['inbox',en?'Inbox':'Kotak masuk','inbox'],['unread',en?'Unread':'Belum dibaca','circle-dot'],['archived',en?'Archived':'Arsip','archive']]:
     integrations?[['all',en?'Catalog':'Katalog','layout-grid'],['active',en?'Configured':'Terkonfigurasi','link'],['available',en?'Available':'Tersedia','plus']]:
@@ -72,7 +73,7 @@
   $: visible=notices.filter(n=>n.archived===(tab==='archived')&&(tab!=='unread'||!n.is_read)&&
     (!project||project===n.project_id)&&(!severity||severity===n.status)&&
     [n.job_id,n.project_id,n.status,projectName(n.project_id,projects)].join(' ').toLowerCase().includes(q));
-  $: items=integrations?integrationCatalog(registry,en,states):[];
+  $: items=integrations?integrationCatalog(registry,en,states,kinds):[];
   $: summary=[
     [en?'Healthy adapters':'Adapter sehat',registry?items.filter(m=>m.healthy).length:'—','circle-check','success'],
     [en?'Needs attention':'Perlu perhatian',registry?items.filter(m=>m.attention).length:'—','triangle-alert','warning'],
@@ -81,7 +82,7 @@
   $: results=groups.map(([id,label,local])=>{
     const name=en?label:local;
     const cards=items.filter(m=>m.group===id&&(!category||category===id)&&
-      (tab==='all'||(tab==='active'?m.configured:!!m.adapter&&!m.configured))&&
+      (tab==='all'||(tab==='active'?m.configured:m.setup||(!!m.adapter&&!m.configured)))&&
       [name,m.name,m.description,m.adapter?.kind,m.adapter?.transport].join(' ').toLowerCase().includes(q));
     return {id,name,cards};
   }).filter(group=>group.cards.length);
@@ -106,18 +107,83 @@
     mounted=true;
     void run(async()=>{
       if(inbox)notices=await getInbox();
-      else if(integrations)states=await listIntegrations().catch(()=>[]);
+      else if(integrations)await reload();
       else if(!integrations){saved=await getAppearance()??saved;}
       ready=true;
     });
     return ()=>{mounted=false;};
   });
-  function act(kind:string,action:'connect'|'test'|'reconnect'|'disable'){
+  async function reload(){
+    const list=await listIntegrations().catch(()=>({kinds:[],items:[]}));
+    states=list.items;kinds=list.kinds;
+  }
+  function act(id:string,action:IntegrationAction){
     if(!hasSessionToken()){reauth();return;}
     void run(async()=>{
-      const next=await integrationAction(kind,action);
-      states=states.map(x=>x.kind===kind?next:x);
+      const next=await integrationAction(id,action).catch(async e=>{await reload();throw e;});
+      states=states.map(x=>x.id===id?next:x);
     });
+  }
+  function swap(next:Integration){states=states.some(x=>x.id===next.id)?states.map(x=>x.id===next.id?next:x):[...states,next];}
+  // Setup / edit dialog. The credential field is write-only: it is never filled from the server, and cleared after every request.
+  let igDialog:HTMLDialogElement;
+  let form={kind:'',id:'',revision:0,name:'',url:'',allowLocal:false,models:'',protocol:'openai',path:'',access:'read_only',secret:'',hasSecret:false};
+  let formError='', fieldErrors:Record<string,string>={};
+  $: setupKinds=kinds.filter(k=>k.supported&&(k.multiple||!states.some(x=>x.kind===k.kind)));
+  $: kindDef=kinds.find(k=>k.kind===form.kind);
+  const urlKey=(kind:string)=>['anthropic','openai','custom-model'].includes(kind)?'base_url':'url';
+  const needsUrl=(kind:string)=>['anthropic','openai','custom-model','adapter','mcp','hermes','webhooks'].includes(kind);
+  function openSetup(kind:string,existing?:Integration){
+    if(!hasSessionToken()){reauth();return;}
+    const cfg=(existing?.config??{}) as Record<string,unknown>;
+    form={kind,id:existing?.id??'',revision:existing?.config_revision??0,name:existing?.name??'',
+      url:String(cfg[urlKey(kind)]??''),allowLocal:cfg.allow_local===true,models:Array.isArray(cfg.models)?(cfg.models as string[]).join('\n'):'',
+      protocol:String(cfg.protocol??'openai'),path:'',access:String(cfg.access??'read_only'),secret:'',hasSecret:!!existing?.has_secret};
+    formError='';fieldErrors={};igDialog.showModal();
+  }
+  function buildConfig():IntegrationConfig{
+    const k=form.kind;
+    if(['anthropic','openai','custom-model'].includes(k)){
+      const c:IntegrationConfig={base_url:form.url.trim(),allow_local:form.allowLocal,models:form.models.split(/[\n,]/).map(m=>m.trim()).filter(Boolean)};
+      if(k==='custom-model')c.protocol=form.protocol;
+      return c;
+    }
+    if(needsUrl(k))return {url:form.url.trim(),allow_local:form.allowLocal};
+    if(k==='obsidian')return {path:form.path.trim(),access:form.access};
+    if(k==='github')return {mode:'supervised'};
+    return {};
+  }
+  function problem(e:unknown){
+    if(e instanceof AuthApiError){
+      fieldErrors=Object.fromEntries((e.problem?.field_errors??[]).map(f=>[f.field,f.code]));
+      const store=fieldErrors.secret==='SECRET_STORE_UNAVAILABLE'||fieldErrors.secret_store==='SECRET_STORE_UNAVAILABLE'||Object.values(fieldErrors).includes('SECRET_STORE_UNAVAILABLE');
+      formError=store?probeError('SECRET_STORE_UNAVAILABLE',en):e.status===409?probeError('STALE_REVISION',en):
+        e.status===401||e.status===403?(en?'Sign in again to save.':'Masuk kembali untuk menyimpan.'):
+        Object.keys(fieldErrors).length?(en?'Check the highlighted fields.':'Periksa kolom yang ditandai.'):(en?'Request failed. Reload to check the current state.':'Permintaan gagal. Muat ulang untuk memeriksa status.');
+    }else formError=en?'Request failed. Reload to check the current state.':'Permintaan gagal. Muat ulang untuk memeriksa status.';
+  }
+  async function submitForm(){
+    if(busy)return;
+    if(!hasSessionToken()){igDialog.close();reauth();return;}
+    busy=true;formError='';fieldErrors={};
+    try{
+      const config=buildConfig(),secret=form.secret.trim();
+      if(form.id){
+        let next=await updateIntegration(form.id,{name:form.name.trim()||undefined,config,config_revision:form.revision});
+        if(secret)next=await rotateIntegrationSecret(form.id,secret,next.secret_version??undefined);
+        swap(next);
+      }else swap(await createIntegration({kind:form.kind,name:form.name.trim()||undefined,config,secret:secret||undefined}));
+      form.secret='';igDialog.close();
+    }catch(e){problem(e);await reload();}
+    finally{form.secret='';busy=false;}
+  }
+  function removeInstance(i:Integration){
+    if(!hasSessionToken()){reauth();return;}
+    void run(async()=>{await deleteIntegration(i.id);states=states.filter(x=>x.id!==i.id);});
+  }
+  function dropSecret(i:Integration){
+    if(!hasSessionToken()){reauth();return;}
+    void run(async()=>{swap(await deleteIntegrationSecret(i.id));});
   }
   function change(n:Notice,action:NoticeChange['action']){
     if(!hasSessionToken()){reauth();return;}
@@ -153,7 +219,7 @@
   <div class="sys-heading">
     <p class="sys-eyebrow"><Icon name="settings" size={15}/> {en?'Workspace administration':'Administrasi ruang kerja'} <span aria-hidden="true">/</span> {title}</p>
     <div class="page-heading od-row between wrap g16"><h1 tabindex="-1">{title}</h1><div class="od-cluster g12">
-      {#if integrations}<span class="pill neutral"><Icon name="lock" size={14}/>{en?'Read only':'Hanya baca'}</span><button class="btn primary" data-action="igCatalog" disabled><Icon name="plus"/><span>{en?'Set up integration':'Siapkan integrasi'}</span></button>
+      {#if integrations}<button class="btn primary" data-action="igCatalog" disabled={!ready||!setupKinds.length} title={ready&&!setupKinds.length?(en?'Every supported integration is already set up.':'Semua integrasi yang didukung sudah disiapkan.'):undefined} on:click={()=>openSetup(setupKinds[0]?.kind??'')}><Icon name="plus"/><span>{en?'Set up integration':'Siapkan integrasi'}</span></button>
       {:else if inbox}
         <button class="btn secondary" data-action="nfPrefs" disabled><Icon name="sliders-horizontal"/><span>{en?'Notification preferences':'Preferensi notifikasi'}</span></button>
         <button class="btn primary" data-action="nfAllRead" disabled={busy||!unread||filtered||tab==='archived'} on:click={markAllRead}><Icon name="check"/><span>{en?'Mark all as read':'Tandai semua dibaca'}</span></button>
@@ -234,23 +300,36 @@
                 <h3>{item.name}</h3><p>{item.description}</p>
                 {#if selected===item.id}
                   <p>{#if item.adapter}{item.adapter.transport.toUpperCase()} · {item.adapter.capabilities.join(' · ')||'—'}
-                    {:else if item.group==='models'}{en?'Protocol':'Protokol'}: {providerProtocol[item.id]?.[en?0:1]}. {en?'Provider configuration is not available in this release; no connection is stored or verified. Endpoints are matched by protocol, not vendor.':'Konfigurasi provider belum tersedia di rilis ini; tidak ada koneksi yang disimpan atau diverifikasi. Endpoint dicocokkan berdasarkan protokol, bukan vendor.'}
-                    {:else}{en?'The adapter registry does not report this connection.':'Registri adapter tidak melaporkan koneksi ini.'}{/if}</p>
-                  {#if item.state}
-                    <p data-integration-state={item.state.status}>{item.state.observed_version??''}{#if item.state.error_code} {probeError(item.state.error_code,en)}{/if}</p>
-                    <div class="od-cluster g8">
-                      {#if !item.state.enabled}
-                        <button class="btn primary compact" data-action="igConnect" data-value={item.id} disabled={busy} on:click={()=>act(item.id,'connect')}><span>{en?'Connect':'Hubungkan'}</span></button>
-                      {:else}
-                        <button class="btn secondary compact" data-action="igTest" data-value={item.id} disabled={busy} on:click={()=>act(item.id,'test')}><span>{en?'Test':'Uji'}</span></button>
-                        <button class="btn secondary compact" data-action="igDisable" data-value={item.id} disabled={busy} on:click={()=>act(item.id,'disable')}><span>{en?'Disable':'Nonaktifkan'}</span></button>
-                      {/if}
+                    {:else if item.group==='models'}{en?'Protocol':'Protokol'}: {providerProtocol[item.id]?.[en?0:1]}. {en?'Endpoints are matched by protocol, not vendor. Discovery lists models; it does not prove inference works.':'Endpoint dicocokkan berdasarkan protokol, bukan vendor. Penemuan hanya menampilkan model; ini tidak membuktikan inferensi berjalan.'}
+                    {:else if item.instances.length===0}{en?'No connection is stored for this integration.':'Tidak ada koneksi tersimpan untuk integrasi ini.'}{/if}</p>
+                  {#each item.instances as inst (inst.id)}
+                    <div class="od-stack g8" data-integration-instance={inst.id} data-integration-state={inst.status}>
+                      <p><b>{inst.name}</b> · {instanceLine(inst,en)}</p>
+                      {#if inst.error_code}<p role="status" data-integration-error={inst.error_code}>{probeError(inst.error_code,en)} {backoffText(inst.retry_after_ms,en)}</p>{/if}
+                      {#if inst.status==='detected'}<p>{en?'Installed only. Authentication, capability and execution readiness are not verified.':'Hanya terpasang. Autentikasi, kapabilitas, dan kesiapan eksekusi belum diverifikasi.'}</p>{/if}
+                      {#if tierSummary(inst.details)}<p class="muted" data-integration-tiers>{tierSummary(inst.details)}</p>{/if}
+                      {#if inst.capabilities.length}<p class="muted" data-integration-capabilities>{inst.capabilities.slice(0,20).join(' · ')}</p>{/if}
+                      <div class="od-cluster g8">
+                        {#if !inst.enabled}
+                          <button class="btn primary compact" data-action="igConnect" data-value={inst.id} disabled={busy} on:click={()=>act(inst.id,'connect')}><span>{en?'Connect':'Hubungkan'}</span></button>
+                        {:else}
+                          <button class="btn secondary compact" data-action="igTest" data-value={inst.id} disabled={busy} on:click={()=>act(inst.id,'test')}><span>{en?'Test':'Uji'}</span></button>
+                          {#if inst.status==='unavailable'}<button class="btn secondary compact" data-action="igReconnect" data-value={inst.id} disabled={busy} on:click={()=>act(inst.id,'reconnect')}><span>{en?'Reconnect':'Hubungkan ulang'}</span></button>{/if}
+                          <button class="btn secondary compact" data-action="igDisable" data-value={inst.id} disabled={busy} on:click={()=>act(inst.id,'disable')}><span>{en?'Disable':'Nonaktifkan'}</span></button>
+                        {/if}
+                        <button class="btn secondary compact" data-action="igEdit" data-value={inst.id} disabled={busy} on:click={()=>openSetup(inst.kind,inst)}><span>{en?'Edit':'Sunting'}</span></button>
+                        {#if inst.has_secret}<button class="btn secondary compact" data-action="igDropSecret" data-value={inst.id} disabled={busy} on:click={()=>dropSecret(inst)}><span>{en?'Remove credential':'Hapus kredensial'}</span></button>{/if}
+                        <button class="btn quiet compact" data-action="igDelete" data-value={inst.id} disabled={busy} on:click={()=>removeInstance(inst)}><span>{en?'Delete':'Hapus'}</span></button>
+                      </div>
                     </div>
+                  {/each}
+                  {#if item.setup}
+                    <div class="od-cluster g8"><button class="btn primary compact" data-action="igSetup" data-value={item.id} disabled={busy} on:click={()=>openSetup(item.id)}><Icon name="plus"/><span>{en?'Set up':'Siapkan'}</span></button></div>
                   {:else if item.unsupported}
                     <p data-integration-unsupported={item.unsupported}>{unsupportedReason(item.unsupported,en)}</p>
                   {/if}
                 {/if}
-                <footer><small>{item.state?.observed_version??item.connection?.version??(item.healthy?(en?'Version unknown':'Versi tidak diketahui'):(en?'Not yet verified':'Belum diverifikasi'))}</small>
+                <footer><small>{item.instances.find(x=>x.observed_version)?.observed_version??item.connection?.version??(item.healthy?(en?'Version unknown':'Versi tidak diketahui'):(en?'Not yet verified':'Belum diverifikasi'))}</small>
                   <button class="btn secondary compact" data-action="igInspect" data-value={item.id} aria-expanded={selected===item.id}
                     on:click={()=>selected=selected===item.id?'':item.id}><Icon name="arrow-right"/><span>{en?'Inspect':'Periksa'}</span></button>
                 </footer>
@@ -432,3 +511,45 @@
     </section>
   {/if}
 </div>
+{#if integrations}
+<dialog class="wide full-mobile" bind:this={igDialog} aria-labelledby="ig-form-title" on:cancel={e=>{if(busy)e.preventDefault();}}>
+  <div class="dialog-head"><h2 id="ig-form-title">{form.id?(en?'Edit integration':'Sunting integrasi'):(en?'Set up integration':'Siapkan integrasi')}</h2><DialogClose {en} disabled={busy}/></div>
+  <form on:submit|preventDefault={submitForm} autocomplete="off">
+    <div class="dialog-body"><div class="od-stack g16">
+      {#if formError}<p role="alert" data-ig-form-error>{formError}</p>{/if}
+      {#if !form.id}
+        <label class="od-field field">{en?'Integration':'Integrasi'}
+          <select id="ig-form-kind" bind:value={form.kind} disabled={busy}>
+            {#each setupKinds as k (k.kind)}<option value={k.kind}>{items.find(m=>m.id===k.kind)?.name??k.kind}</option>{/each}
+          </select></label>
+      {/if}
+      {#if kindDef?.multiple}<label class="od-field field">{en?'Name':'Nama'}<input id="ig-form-name" maxlength="80" disabled={busy} bind:value={form.name}/></label>{/if}
+      {#if form.kind==='custom-model'}
+        <label class="od-field field">{en?'API protocol':'Protokol API'}<select id="ig-form-protocol" disabled={busy} bind:value={form.protocol}><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option></select></label>
+      {/if}
+      {#if needsUrl(form.kind)}
+        <label class="od-field field">{en?'Endpoint URL':'URL endpoint'}<input id="ig-form-url" type="url" required maxlength="512" placeholder="http://127.0.0.1:20128/v1" disabled={busy} bind:value={form.url} aria-invalid={!!fieldErrors[urlKey(form.kind)]}/>
+          {#if fieldErrors[urlKey(form.kind)]}<small role="alert">{probeError(fieldErrors[urlKey(form.kind)],en)||fieldErrors[urlKey(form.kind)]}</small>{/if}</label>
+        <label class="od-row g8"><input id="ig-form-local" type="checkbox" disabled={busy} bind:checked={form.allowLocal}/><span>{en?'Allow local or private endpoint (self-hosted gateway)':'Izinkan endpoint lokal atau privat (gateway self-hosted)'}</span></label>
+      {/if}
+      {#if ['anthropic','openai','custom-model'].includes(form.kind)}
+        <label class="od-field field">{en?'Manual models (one per line)':'Model manual (satu per baris)'}<textarea id="ig-form-models" rows="3" disabled={busy} bind:value={form.models} aria-invalid={!!fieldErrors.models}></textarea>
+          {#if fieldErrors.models}<small role="alert">{fieldErrors.models}</small>{/if}</label>
+      {/if}
+      {#if form.kind==='obsidian'}
+        <label class="od-field field">{en?'Vault folder on this server':'Folder vault di server ini'}<input id="ig-form-path" required maxlength="400" placeholder="/path/to/vault" disabled={busy} bind:value={form.path} aria-invalid={!!fieldErrors.path}/>
+          {#if fieldErrors.path}<small role="alert">{fieldErrors.path}</small>{/if}</label>
+        <label class="od-field field">{en?'Access':'Akses'}<select id="ig-form-access" disabled={busy} bind:value={form.access}><option value="read_only">{en?'Read only':'Hanya baca'}</option><option value="read_write">{en?'Read and write':'Baca dan tulis'}</option></select></label>
+      {/if}
+      {#if form.kind==='github'}<p>{en?'Supervised mode uses the GitHub CLI already signed in on this server. Crewbit identity verification stays pending until the maintainer manifest is available.':'Mode terawasi memakai GitHub CLI yang sudah masuk di server ini. Verifikasi identitas Crewbit tetap tertunda sampai manifes maintainer tersedia.'}</p>{/if}
+      {#if kindDef?.secret}
+        <label class="od-field field">{form.hasSecret?(en?'Replace credential (leave empty to keep)':'Ganti kredensial (kosongkan untuk mempertahankan)'):(en?'API key / token (optional)':'Kunci API / token (opsional)')}
+          <input id="ig-form-secret" type="password" autocomplete="new-password" maxlength="4096" disabled={busy} bind:value={form.secret}/>
+          <small>{en?'Stored encrypted on this server and never shown again.':'Disimpan terenkripsi di server ini dan tidak pernah ditampilkan lagi.'}</small></label>
+      {/if}
+    </div></div>
+    <div class="dialog-foot"><button type="button" class="btn secondary" disabled={busy} on:click={()=>igDialog.close()}>{en?'Cancel':'Batal'}</button>
+      <button class="btn primary" data-action="igSave" disabled={busy||!form.kind}>{en?'Save':'Simpan'}</button></div>
+  </form>
+</dialog>
+{/if}

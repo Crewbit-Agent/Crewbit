@@ -2536,10 +2536,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List every optional integration with its verified state */
+        /** List supported kinds and configured integration instances */
         get: operations["listIntegrations"];
         put?: never;
-        /** Register a supported integration (created disabled) */
+        /** Create a disabled integration instance (credential input is write-only and stored encrypted) */
         post: operations["createIntegration"];
         delete?: never;
         options?: never;
@@ -2547,25 +2547,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/integrations/{kind}": {
+    "/api/v1/integrations/{id}": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Read one integration */
+        /** Read one integration instance */
         get: operations["getIntegration"];
         put?: never;
         post?: never;
-        /** Remove an integration registration */
+        /** Remove an instance and its credential */
         delete: operations["deleteIntegration"];
         options?: never;
         head?: never;
-        patch?: never;
+        /** Change name/config at the expected revision (resets verification) */
+        patch: operations["updateIntegration"];
         trace?: never;
     };
-    "/api/v1/integrations/{kind}/test": {
+    "/api/v1/integrations/{id}/test": {
         parameters: {
             query?: never;
             header?: never;
@@ -2574,7 +2575,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Probe an enabled integration (409 when disabled; a disabled integration is never probed) */
+        /** Probe an enabled integration (409 when disabled: a disabled integration is never probed; 429 inside the backoff window) */
         post: operations["testIntegration"];
         delete?: never;
         options?: never;
@@ -2582,7 +2583,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/integrations/{kind}/connect": {
+    "/api/v1/integrations/{id}/connect": {
         parameters: {
             query?: never;
             header?: never;
@@ -2591,7 +2592,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Enable and probe a supported integration */
+        /** Enable and probe */
         post: operations["connectIntegration"];
         delete?: never;
         options?: never;
@@ -2599,7 +2600,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/integrations/{kind}/reconnect": {
+    "/api/v1/integrations/{id}/reconnect": {
         parameters: {
             query?: never;
             header?: never;
@@ -2608,7 +2609,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Re-enable and probe; invalidates in-flight probes */
+        /** Restart verification (invalidates in-flight probes; bounded by exponential backoff) */
         post: operations["reconnectIntegration"];
         delete?: never;
         options?: never;
@@ -2616,7 +2617,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/integrations/{kind}/disable": {
+    "/api/v1/integrations/{id}/disable": {
         parameters: {
             query?: never;
             header?: never;
@@ -2633,7 +2634,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/integrations/{kind}/rotate-secret": {
+    "/api/v1/integrations/{id}/rotate-secret": {
         parameters: {
             query?: never;
             header?: never;
@@ -2642,9 +2643,26 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Credential input is refused until the protected secret store exists (body is never read) */
+        /** Create or replace the credential; a replacement must quote the current secret_version */
         post: operations["rotateIntegrationSecret"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/{id}/secret": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete the stored credential */
+        delete: operations["deleteIntegrationSecret"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3191,23 +3209,52 @@ export interface components {
         };
         IntegrationCreate: {
             kind: string;
+            name?: string;
+            config?: Record<string, never>;
+            secret?: string;
         };
-        Integration: {
+        IntegrationPatch: {
+            name?: string;
+            config?: Record<string, never>;
+            config_revision: number;
+        };
+        IntegrationSecret: {
+            secret: string;
+            secret_version?: number;
+        };
+        IntegrationKind: {
             kind: string;
             supported: boolean;
             /** @enum {string|null} */
-            unsupported_reason: "SECRET_STORE_REQUIRED" | "NOT_IMPLEMENTED" | null;
+            unsupported_reason: "TLS_CLIENT_REQUIRED" | "SMTP_CLIENT_REQUIRED" | null;
+            multiple: boolean;
+            secret: boolean;
+        };
+        Integration: {
+            id: string;
+            kind: string;
+            name: string;
             enabled: boolean;
-            /** @enum {string} */
-            status: "not_configured" | "disabled" | "unknown" | "connected" | "unavailable";
+            /**
+             * @description detected = local runtime found only; connected = network/vault verified. Neither implies execution readiness.
+             * @enum {string}
+             */
+            status: "disabled" | "unknown" | "detected" | "connected" | "unavailable";
             observed_version: string | null;
-            /** @enum {string|null} */
-            error_code: "BINARY_NOT_FOUND" | "PROBE_TIMEOUT" | "PROBE_FAILED" | null;
+            error_code: string | null;
             last_probe_at: number | null;
             config_revision: number;
-            capabilities: "cli_available"[];
+            capabilities: string[];
+            /** @description Safe configuration (no credentials; vault path is replaced by vault_name) */
+            config: Record<string, never>;
+            /** @description Verification tiers: installed, authentication, connectivity, capability, execution_ready (always false in this release) plus kind-specific facts */
+            details: Record<string, never>;
+            has_secret: boolean;
+            secret_version: number | null;
+            retry_after_ms: number | null;
         };
         IntegrationList: {
+            kinds: components["schemas"]["IntegrationKind"][];
             items: components["schemas"]["Integration"][];
         };
     };
@@ -3823,7 +3870,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Integration list */
+            /** @description Kinds and instances */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3861,7 +3908,6 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["CsrfFailure"];
             409: components["responses"]["Conflict"];
-            422: components["responses"]["InvalidRequest"];
         };
     };
     getIntegration: {
@@ -3869,7 +3915,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                kind: string;
+                id: string;
             };
             cookie?: never;
         };
@@ -3893,7 +3939,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                kind: string;
+                id: string;
             };
             cookie?: never;
         };
@@ -3911,12 +3957,43 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    updateIntegration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IntegrationPatch"];
+            };
+        };
+        responses: {
+            /** @description Integration state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Integration"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["CsrfFailure"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
     testIntegration: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                kind: string;
+                id: string;
             };
             cookie?: never;
         };
@@ -3936,6 +4013,7 @@ export interface operations {
             403: components["responses"]["CsrfFailure"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
         };
     };
     connectIntegration: {
@@ -3943,7 +4021,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                kind: string;
+                id: string;
             };
             cookie?: never;
         };
@@ -3963,6 +4041,7 @@ export interface operations {
             403: components["responses"]["CsrfFailure"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
         };
     };
     reconnectIntegration: {
@@ -3970,7 +4049,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                kind: string;
+                id: string;
             };
             cookie?: never;
         };
@@ -3990,6 +4069,7 @@ export interface operations {
             403: components["responses"]["CsrfFailure"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
         };
     };
     disableIntegration: {
@@ -3997,7 +4077,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                kind: string;
+                id: string;
             };
             cookie?: never;
         };
@@ -4022,13 +4102,52 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                kind: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IntegrationSecret"];
+            };
+        };
+        responses: {
+            /** @description Integration state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Integration"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["CsrfFailure"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    deleteIntegrationSecret: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            400: components["responses"]["InvalidRequest"];
+            /** @description Integration state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Integration"];
+                };
+            };
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["CsrfFailure"];
             404: components["responses"]["NotFound"];

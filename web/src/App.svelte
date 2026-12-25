@@ -42,7 +42,8 @@
     view = 'login';
     error = locale === 'en' ? 'Sign in again and review the draft before submitting.' : 'Login kembali dan tinjau draf sebelum mengirim.';
   }
-  import SystemPage from './SystemPage.svelte';
+  // Loaded on first visit to Settings / Integrations / Notifications so the initial bundle stays within budget.
+  const loadSystemPage=()=>import('./SystemPage.svelte');
   import {getAppearance,type Appearance} from './lib/api/auth';
   function applyAppearance(value:Appearance) {
     theme=value.theme;
@@ -421,7 +422,7 @@
         <button class="btn primary" on:click={()=>navigate('projects')}>{locale==='en'?'Select a project':'Pilih proyek'}</button>
       {/if}
     {:else if activeRoute==='Integrations'||activeRoute==='Notifications'||activeRoute==='Settings'}
-      {#key activeRoute}<SystemPage {signOut} {passwordChanged} {navigate} route={routeFor(activeRoute)} {locale} {theme} {projects} registry={agentRegistry} {applyAppearance} reauth={()=>{clearProject();projects=[];view='login';}}/>{/key}
+      {#key activeRoute}{#await loadSystemPage() then {default:SystemPage}}<SystemPage {signOut} {passwordChanged} {navigate} route={routeFor(activeRoute)} {locale} {theme} {projects} registry={agentRegistry} {applyAppearance} reauth={()=>{clearProject();projects=[];view='login';}}/>{/await}{/key}
     {:else if activeRoute==='Execution Logs'||activeRoute==='Resource Monitor'}
       {#key [activeRoute,selectedProject?.id].join(':')}<Telemetry logs={activeRoute==='Execution Logs'} {locale} {projects} initial={selectedProject?.id}/>{/key}
     {:else if activeRoute==='Token & Cost Usage'}

@@ -11,6 +11,7 @@ workspace = true
 
 [dependencies]
 argon2 = "0.5"
+chacha20poly1305 = { version = "0.11", default-features = false, features = ["alloc"] }
 log = "0.4"
 rand = { version = "0.9", features = ["os_rng"] }
 rand_core = "0.9"

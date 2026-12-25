@@ -39,6 +39,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     if (response.status === 401 || response.status === 403) csrfToken = undefined;
     throw new AuthApiError(response.status, problem);
   }
+  if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
 }
 
@@ -94,11 +95,33 @@ export async function archiveProject(project: Project): Promise<Project> {
 export async function listAgentAdapters(): Promise<AgentRegistry> {
   return request<AgentRegistry>('/api/v1/agent-adapters');
 }
-export async function listIntegrations(): Promise<Integration[]> {
-  return (await request<components['schemas']['IntegrationList']>('/api/v1/integrations')).items;
+export type IntegrationKind = components['schemas']['IntegrationKind'];
+export type IntegrationList = components['schemas']['IntegrationList'];
+export type IntegrationConfig = Record<string, unknown>;
+export type IntegrationAction = 'connect' | 'test' | 'reconnect' | 'disable';
+export async function listIntegrations(): Promise<IntegrationList> {
+  return request<IntegrationList>('/api/v1/integrations');
 }
-export async function integrationAction(kind: string, action: 'connect' | 'test' | 'reconnect' | 'disable'): Promise<Integration> {
-  return request<Integration>(`/api/v1/integrations/${encodeURIComponent(kind)}/${action}`, { method: 'POST' });
+const igPath = (id: string, tail = '') => `/api/v1/integrations/${encodeURIComponent(id)}${tail}`;
+export async function integrationAction(id: string, action: IntegrationAction): Promise<Integration> {
+  return request<Integration>(igPath(id, `/${action}`), { method: 'POST' });
+}
+export async function createIntegration(input: { kind: string; name?: string; config?: IntegrationConfig; secret?: string }): Promise<Integration> {
+  return request<Integration>('/api/v1/integrations', { method: 'POST', body: JSON.stringify(input) });
+}
+export async function updateIntegration(id: string, input: { name?: string; config?: IntegrationConfig; config_revision: number }): Promise<Integration> {
+  return request<Integration>(igPath(id), { method: 'PATCH', body: JSON.stringify(input) });
+}
+export async function deleteIntegration(id: string): Promise<void> {
+  await request<void>(igPath(id), { method: 'DELETE' });
+}
+export async function rotateIntegrationSecret(id: string, secret: string, secretVersion?: number): Promise<Integration> {
+  return request<Integration>(igPath(id, '/rotate-secret'), {
+    method: 'POST', body: JSON.stringify(secretVersion === undefined ? { secret } : { secret, secret_version: secretVersion }),
+  });
+}
+export async function deleteIntegrationSecret(id: string): Promise<Integration> {
+  return request<Integration>(igPath(id, '/secret'), { method: 'DELETE' });
 }
 export async function getPrd(projectId: string): Promise<PrdDocument> { return request<PrdDocument>(`/api/v1/projects/${encodeURIComponent(projectId)}/prd`); }
 export async function listPrdVersions(projectId: string): Promise<PrdVersion[]> { return request<PrdVersion[]>(`/api/v1/projects/${encodeURIComponent(projectId)}/prd/versions`); }
