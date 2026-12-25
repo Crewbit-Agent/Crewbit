@@ -1,6 +1,7 @@
 <script lang="ts">
   import {onMount} from 'svelte';
   import Icon from './Icon.svelte';
+  import DialogClose from './DialogClose.svelte';
   import {AuthApiError,automationList,automationVersions,saveAutomation,hasSessionToken,
     type AutomationKind,type AutomationSummary,type AutomationRevision,type AgentRegistry,type Project} from './lib/api/auth';
   export let kind:AutomationKind;
@@ -279,7 +280,7 @@
   </div>
 </div>
 <dialog class="wide full-mobile" bind:this={dialog} aria-labelledby="automation-title" on:cancel={e=>{if(busy)e.preventDefault();}}>
-  <div class="dialog-head"><h2 id="automation-title">{base?.name??add}</h2></div>
+  <div class="dialog-head"><h2 id="automation-title">{base?.name??add}</h2><DialogClose {en} disabled={busy} /></div>
   <form on:submit|preventDefault={submit}>
     <div class="dialog-body"><div class="od-stack g16">
       <p>{en?'Local draft only. Execution is unavailable.':'Hanya draf lokal. Eksekusi tidak tersedia.'}</p>

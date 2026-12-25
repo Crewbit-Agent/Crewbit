@@ -1,6 +1,7 @@
 <script lang="ts">
   import {onMount,onDestroy,tick} from 'svelte';
   import Icon from './Icon.svelte';
+  import DialogClose from './DialogClose.svelte';
   import {roadmap,canWritePlan,AuthApiError,listRoadmapTasks,type Plan,type Phase,type PlanChange,type Project,type RoadmapTask,type PrdVersion} from './lib/api/auth';
 
   export let project:Project;
@@ -166,7 +167,7 @@
   </div>
 {/if}
 <dialog bind:this={dialog} class:wide={mode==='edit'} class:full-mobile={mode==='edit'} class:drawer={mode==='detail'} aria-labelledby="map-title" on:cancel={event=>{if(busy)event.preventDefault();}}>
-  <div class="dialog-head"><h2 id="map-title">{modalTitle}</h2><button class="ib" aria-label={en?'Close':'Tutup'} disabled={busy} on:click={()=>dialog.close()}><Icon name="x" size={19}/></button></div>
+  <div class="dialog-head"><h2 id="map-title">{modalTitle}</h2><DialogClose {en} disabled={busy} /></div>
   <div class="dialog-body">
     {#if error}<p role="alert">{error}</p>{/if}
     {#if mode==='edit'}

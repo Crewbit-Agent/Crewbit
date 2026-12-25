@@ -1,6 +1,7 @@
 <script lang="ts">
   import {onMount,onDestroy} from 'svelte';
   import Icon from './Icon.svelte';
+  import DialogClose from './DialogClose.svelte';
   import PrdMarkdown from './PrdMarkdown.svelte';
   import {AuthApiError,listWiki,saveWiki,wikiSearch,wikiVersions,hasSessionToken,type WikiVersion,type Project} from './lib/api/auth';
   export let project:Project;
@@ -167,7 +168,7 @@
   </div>
 {/if}
 <dialog bind:this={dialog} aria-labelledby="wiki-title" on:cancel={e=>{if(busy)e.preventDefault();}}>
-  <div class="dialog-head"><h2 id="wiki-title">{add}</h2></div>
+  <div class="dialog-head"><h2 id="wiki-title">{add}</h2><DialogClose {en} disabled={busy} /></div>
   <form on:submit|preventDefault={()=>submit(true)}>
     <div class="dialog-body"><div class="od-stack g16">
       {#if error}<p role="alert">{error}</p>{/if}
@@ -178,7 +179,7 @@
   </form>
 </dialog>
 <dialog bind:this={historyDialog} aria-labelledby="wiki-history-title" on:cancel={e=>{if(busy)e.preventDefault();}}>
-  <div class="dialog-head"><h2 id="wiki-history-title">{en?'Version history':'Riwayat versi'}</h2></div>
+  <div class="dialog-head"><h2 id="wiki-history-title">{en?'Version history':'Riwayat versi'}</h2><DialogClose {en} disabled={busy} /></div>
   <div class="dialog-body"><div class="od-stack g8">
     {#each versions as v (v.id)}
       <button type="button" class="menu-item" data-action="wikiVersion" disabled={dirty||busy} on:click={()=>show(v)}><span class="od-fill">v{v.version_no} · {v.digest.slice(0,10)}</span></button>

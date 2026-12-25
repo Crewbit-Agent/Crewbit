@@ -1,6 +1,7 @@
 <script lang="ts">
   import {onMount} from 'svelte';
   import Icon from './Icon.svelte';
+  import DialogClose from './DialogClose.svelte';
   import {listAgentAdapters,recoverySignals,type AgentRegistry,type RecoverySignal} from './lib/api/auth';
   export let health:boolean;
   export let locale:'en'|'id';
@@ -181,7 +182,7 @@
   </div>
 {/snippet}
 <dialog class="wide full-mobile" bind:this={dialog} aria-labelledby="signal-title">
-  <div class="dialog-head"><h2 id="signal-title">{selected?.id}</h2></div>
+  <div class="dialog-head"><h2 id="signal-title">{selected?.id}</h2><DialogClose {en} /></div>
   {#if selected}<div class="dialog-body"><dl><dt>Status</dt><dd>{labels[selected.status]}</dd><dt>{columns[4]}</dt><dd>{selected.attempts}/{selected.max_attempts}</dd><dt>{en?'Lease expiry':'Akhir masa sewa'}</dt><dd>{selected.lease_expires_at===null?'—':new Date(selected.lease_expires_at).toLocaleString(locale)}</dd></dl></div>{/if}
   <div class="dialog-foot"><button class="btn secondary" on:click={()=>dialog.close()}>{en?'Close':'Tutup'}</button></div>
 </dialog>

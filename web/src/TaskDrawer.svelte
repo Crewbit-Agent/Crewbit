@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import Icon from './Icon.svelte';
+  import DialogClose from './DialogClose.svelte';
   import type { Project, RoadmapTask } from './lib/api/auth';
 
   export let theme: 'dark' | 'light';
@@ -64,7 +65,7 @@
     <h2 id="create-title" tabindex="-1">{draft.original ? (en ? 'Edit task' : 'Edit tugas') : en ? 'New task' : 'Tugas baru'}</h2>
     <button type="button" class="ib" aria-label={en ? 'Switch theme' : 'Ganti tema'} on:click={toggleTheme}><Icon name={theme === 'dark' ? 'sun' : 'moon'} size={19} /></button>
     <button type="button" class="lang-direct" aria-label={en ? 'EN · Switch to Bahasa Indonesia' : 'ID · Ganti ke English'} on:click={toggleLocale}><Icon name="globe" size={16} />{locale.toUpperCase()}</button>
-    <button type="button" class="ib" aria-label={en ? 'Close' : 'Tutup'} disabled={busy} on:click={close}><Icon name="x" size={19} /></button>
+    <DialogClose {en} disabled={busy} />
   </div>
   <div class="dialog-body">
     <div class="form-error" role="alert" hidden={!warning && !error && taskState !== 'error'}>{warning || error || (en ? 'Tasks unavailable' : 'Tugas tidak tersedia')}</div>
