@@ -27,4 +27,8 @@ for kind in ("codex","claude_code","open_code","github"):
     s,v=call("POST","/api/v1/integrations",{"kind":kind,"config":{}},csrf)
     i=v["id"]; s,v=call("POST",f"/api/v1/integrations/{i}/connect",None,csrf)
     print(kind,{k:v.get(k) for k in("status","observed_version","error_code")},json.dumps({k:v["details"].get(k) for k in("installed","authentication","connectivity","capability","execution_ready","actor","attribution")}))
+    if kind=="github" and v.get("status")=="connected":
+        # Read-only listing as the owner's own `gh` session; nothing is created or modified.
+        sc,r=call("GET",f"/api/v1/integrations/{i}/github/repositories")
+        print("github repositories read:",sc,len(r.get("repositories",[])) if sc==200 else r.get("field_errors"))
 p.terminate()

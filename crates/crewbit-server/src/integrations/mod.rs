@@ -7,6 +7,7 @@
 //!   row revision and rate-limited per instance with exponential backoff. Nothing polls in the background.
 mod catalog;
 mod github;
+mod github_ops;
 mod infer;
 mod mcp;
 mod notifications;
@@ -246,6 +247,10 @@ pub fn routes(state: IntegrationRouteState) -> Router {
             post(verify_inference),
         )
         .route("/api/v1/integrations/{id}/tools/call", post(call_tool))
+        .route(
+            "/api/v1/integrations/{id}/github/{resource}",
+            get(github_read).post(github_write),
+        )
         .route("/api/v1/alerts", get(notifications_list))
         .route("/api/v1/alerts/read", post(notifications_read))
         .route("/api/v1/integrations/{id}/vault/sync", post(vault_sync))
@@ -1216,6 +1221,148 @@ async fn call_tool(
             &rid.0,
         ),
     }
+}
+
+/// Connected instance of `kind` with its decrypted credential, or the response to return.
+async fn live_input(
+    state: &IntegrationRouteState,
+    rid: &str,
+    id: &str,
+    kind: &str,
+) -> Result<probe::Input, Response> {
+    let Ok(mut c) = state.auth.pool().acquire().await else {
+        return Err(fail(ErrorCode::InternalError, rid));
+    };
+    let row = IntegrationRepository
+        .get(&mut c, id)
+        .await
+        .map_err(|e| map_error(&e, rid))?;
+    let Some(def) = find(&row.kind).filter(|d| d.kind == kind) else {
+        return Err(rejected("kind", "OPERATION_UNAVAILABLE", rid));
+    };
+    if row.enabled == 0 || row.status != "connected" {
+        return Err(rejected("kind", "OPERATION_UNAVAILABLE", rid));
+    }
+    let config: Value = serde_json::from_str(&row.config_json).unwrap_or(Value::Null);
+    let secret = match &row.secret_ref {
+        None if catalog::requires_secret(def, &config) => {
+            return Err(rejected("secret", "REQUIRED", rid));
+        }
+        None => None,
+        Some(sid) => {
+            let Ok(key) = MasterKey::load(&state.options.key_file) else {
+                return Err(vault_unavailable(rid));
+            };
+            match VaultRepository.open(&mut c, &key, sid).await {
+                Ok(s) => Some(s),
+                Err(_) => return Err(vault_unavailable(rid)),
+            }
+        }
+    };
+    Ok(probe::Input {
+        net: state.net.clone(),
+        kind: row.kind.clone(),
+        class: def.class,
+        config,
+        secret,
+        search_path: state.options.search_path.clone(),
+    })
+}
+
+fn ops_error(code: &'static str, rid: &str) -> Response {
+    let class = match code {
+        "NOT_FOUND" => ErrorCode::NotFound,
+        "RATE_LIMITED" => ErrorCode::TooManyRequests,
+        "UNKNOWN_RESOURCE"
+        | "INVALID_INPUT"
+        | "REPOSITORY_NOT_CONFIGURED"
+        | "UNSUPPORTED_FOR_APP"
+        | "VALIDATION_FAILED" => ErrorCode::InvalidRequest,
+        _ => ErrorCode::Conflict,
+    };
+    rejected_with(class, "github", code, rid)
+}
+
+/// Read-only GitHub resource listing (whitelisted) as the instance's authenticated actor.
+async fn github_read(
+    State(state): State<IntegrationRouteState>,
+    Extension(rid): Extension<RequestId>,
+    headers: HeaderMap,
+    Path((id, resource)): Path<(String, String)>,
+) -> Response {
+    if let Err(r) = guard(&state, &headers, &rid.0, false).await {
+        return r;
+    }
+    let input = match live_input(&state, &rid.0, &id, "github").await {
+        Ok(i) => i,
+        Err(r) => return r,
+    };
+    let Ok(permit) = state.gate.acquire().await else {
+        return fail(ErrorCode::InternalError, &rid.0);
+    };
+    let out = github_ops::read(&input, &resource).await;
+    drop(permit);
+    out.map_or_else(
+        |c| ops_error(c, &rid.0),
+        |v| (StatusCode::OK, Json(v)).into_response(),
+    )
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GithubWrite {
+    confirm: bool,
+    #[serde(flatten)]
+    fields: serde_json::Map<String, Value>,
+}
+/// Owner-confirmed GitHub write (create issue / branch / pull request) in the configured repository.
+async fn github_write(
+    State(state): State<IntegrationRouteState>,
+    Extension(rid): Extension<RequestId>,
+    headers: HeaderMap,
+    Path((id, resource)): Path<(String, String)>,
+    Json(input): Json<GithubWrite>,
+) -> Response {
+    if let Err(r) = guard(&state, &headers, &rid.0, true).await {
+        return r;
+    }
+    if !input.confirm {
+        return rejected("confirm", "REQUIRED", &rid.0);
+    }
+    let live = match live_input(&state, &rid.0, &id, "github").await {
+        Ok(i) => i,
+        Err(r) => return r,
+    };
+    let Ok(permit) = state.gate.acquire().await else {
+        return fail(ErrorCode::InternalError, &rid.0);
+    };
+    let out = github_ops::write(&live, &resource, &Value::Object(input.fields)).await;
+    drop(permit);
+    // Every repository write is audited (actor mode, action, repository); contents are not.
+    if out.is_ok()
+        && let Ok(mut c) = state.auth.pool().acquire().await
+    {
+        let _ = EventsRepository
+            .append_audit(
+                &mut c,
+                "owner",
+                &OWNER_ID.to_string(),
+                "integrations",
+                &format!("github.{resource}.create"),
+                Some(&id),
+                "ok",
+                Some(
+                    &json!({"repository": live.config["repository"], "mode": live.config["mode"]}),
+                ),
+                &rid.0,
+                now_ms(),
+            )
+            .await;
+    }
+    out.map_or_else(
+        |c| ops_error(c, &rid.0),
+        |v| (StatusCode::CREATED, Json(v)).into_response(),
+    )
 }
 
 type NoteRow = (

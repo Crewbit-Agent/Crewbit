@@ -86,6 +86,25 @@ pub(super) fn exec(
 ) -> Result<String, &'static str> {
     exec_in(binary, args, path, extra_env, Duration::from_secs(3), None)
 }
+/// Like `exec`, with a longer limit, a larger output cap and optional stdin (used for `gh api` calls).
+pub(super) fn exec_data(
+    binary: &str,
+    args: &[&str],
+    path: Option<&std::ffi::OsStr>,
+    extra_env: &[(&str, OsString)],
+    stdin: Option<Vec<u8>>,
+) -> Result<String, &'static str> {
+    run_cmd(
+        binary,
+        args,
+        path,
+        extra_env,
+        Duration::from_secs(30),
+        None,
+        stdin,
+        1024 * 1024,
+    )
+}
 fn exec_in(
     binary: &str,
     args: &[&str],
@@ -94,10 +113,27 @@ fn exec_in(
     limit: Duration,
     cwd: Option<&std::path::Path>,
 ) -> Result<String, &'static str> {
+    run_cmd(binary, args, path, extra_env, limit, cwd, None, 16 * 1024)
+}
+#[allow(clippy::too_many_arguments)]
+fn run_cmd(
+    binary: &str,
+    args: &[&str],
+    path: Option<&std::ffi::OsStr>,
+    extra_env: &[(&str, OsString)],
+    limit: Duration,
+    cwd: Option<&std::path::Path>,
+    stdin: Option<Vec<u8>>,
+    cap: u64,
+) -> Result<String, &'static str> {
     let mut cmd = Command::new(binary);
     cmd.args(args)
         .env_clear()
-        .stdin(Stdio::null())
+        .stdin(if stdin.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
     if let Some(dir) = cwd {
@@ -114,13 +150,17 @@ fn exec_in(
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err("BINARY_NOT_FOUND"),
         Err(_) => return Err("PROBE_FAILED"),
     };
+    if let (Some(data), Some(mut pipe)) = (stdin, child.stdin.take()) {
+        // Small, bounded request bodies only; the pipe is closed (dropped) right after writing.
+        let _ = std::io::Write::write_all(&mut pipe, &data);
+    }
     // Drain stdout on a thread so a chatty child can never block on a full pipe; the cap bounds memory.
     let mut stdout = child.stdout.take();
     let reader = std::thread::spawn(move || {
         let mut out = String::new();
         if let Some(s) = stdout.as_mut() {
             let mut buf = Vec::new();
-            let _ = s.by_ref().take(16 * 1024).read_to_end(&mut buf);
+            let _ = s.by_ref().take(cap).read_to_end(&mut buf);
             out = String::from_utf8_lossy(&buf).into_owned();
             let _ = std::io::copy(s, &mut std::io::sink());
         }
