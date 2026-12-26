@@ -103,6 +103,9 @@ export async function listIntegrations(): Promise<IntegrationList> {
   return request<IntegrationList>('/api/v1/integrations');
 }
 const igPath = (id: string, tail = '') => `/api/v1/integrations/${encodeURIComponent(id)}${tail}`;
+export async function getIntegration(id: string): Promise<Integration> {
+  return request<Integration>(igPath(id));
+}
 export async function integrationAction(id: string, action: IntegrationAction): Promise<Integration> {
   return request<Integration>(igPath(id, `/${action}`), { method: 'POST' });
 }
