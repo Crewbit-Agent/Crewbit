@@ -2,6 +2,7 @@
   // Workspace → Skills (#184): one registry of Built-in, Imported and Custom skills.
   import {onMount,onDestroy} from 'svelte';
   import Icon from './Icon.svelte';
+  import SkillIcon from './SkillIcon.svelte';
   import ConfirmDialog from './ConfirmDialog.svelte';
   import SkillAdd from './SkillAdd.svelte';
   import SkillEditor from './SkillEditor.svelte';
@@ -9,7 +10,7 @@
   import {AuthApiError,hasSessionToken} from './lib/api/auth';
   import {listSkills,skillCapabilities,setSkillEnabled,duplicateSkill,removeSkill,skillExportUrl,problemCode,
     type SkillSummary,type SkillList,type SkillCapabilities} from './lib/api/skills';
-  import {CATEGORY_ICON,categoryLabel,originLabel,skillMessage} from './lib/skills/skills';
+  import {categoryLabel,originLabel,skillMessage} from './lib/skills/skills';
   export let locale:'en'|'id';
   export let reauth:()=>void;
   $: en=locale==='en';
@@ -47,15 +48,14 @@
     catch(e){error=fail(e);}finally{busy=false;}
   }
   async function remove(s:SkillSummary){
-    menuFor='';if(!writable())return;
-    const ok=await confirm.ask({
-      title:en?'Remove skill?':'Hapus skill?',danger:true,confirm:en?'Remove skill':'Hapus skill',
-      lines:[en?'This permanently removes the skill and all of its revisions from this Crewbit. Exported copies are not affected.':'Ini menghapus permanen skill beserta semua revisinya dari Crewbit ini. Salinan yang sudah diekspor tidak terpengaruh.'],
-      rows:[[en?'Skill':'Skill',s.name],[en?'Origin':'Asal',originLabel(s.origin,en)]]});
-    if(!ok)return;
-    busy=true;
-    try{await removeSkill(s.id);await load();say(en?`Removed “${s.name}”.`:`“${s.name}” dihapus.`);}
-    catch(e){error=fail(e);}finally{busy=false;}
+    menuFor='';if(s.origin==='builtin'||!writable())return;
+    await confirm.ask({
+      title:en?'Delete Skill?':'Hapus Skill?',danger:true,confirm:en?'Delete Skill':'Hapus Skill',busyLabel:en?'Deleting…':'Menghapus…',
+      lines:[en?`Are you sure you want to delete "${s.name}"? This action cannot be undone.`:`Yakin ingin menghapus "${s.name}"? Tindakan ini tidak dapat dibatalkan.`],
+      action:async()=>{
+        try{await removeSkill(s.id);}catch(e){throw new Error(skillMessage(problemCode(e).code,en),{cause:e});}
+        await load();say(en?`Deleted “${s.name}”.`:`“${s.name}” dihapus.`);
+      }});
   }
   function exportSkill(s:SkillSummary){
     menuFor='';
@@ -111,8 +111,8 @@
             <article class="panel aw-card sk-card" class:sk-off={!s.enabled} data-skill-card={s.slug} data-skill-origin={s.origin} data-skill-enabled={s.enabled}>
               <div class="aw-card-main sk-card-main">
                 <span class="aw-card-top">
-                  <span class="tile-icon planned"><Icon name={CATEGORY_ICON[s.category]??'sparkles'} size={19}/></span>
-                  <span class="od-field od-fill g4"><strong class="od-clamp-2">{s.name}</strong><small>{categoryLabel(s.category,en)} · {originLabel(s.origin,en)}</small></span>
+                  <span class="sk-glyph-wrap"><SkillIcon slug={s.slug} category={s.category}/></span>
+                  <span class="od-field od-fill g4"><strong class="od-clamp-2">{s.name}</strong><small>{categoryLabel(s.category,en)}</small></span>
                   <span class="sk-menu-wrap">
                     <button type="button" class="ib compact" data-action="skMenu" data-skill-menu={s.id} aria-haspopup="menu" aria-expanded={menuFor===s.id} aria-label={(en?'Actions: ':'Aksi: ')+s.name} title={en?'Actions':'Aksi'} on:click={()=>menuFor=menuFor===s.id?'':s.id}><Icon name="ellipsis" size={18}/></button>
                     {#if menuFor===s.id}
@@ -121,7 +121,7 @@
                         {#if s.origin==='custom'}<button type="button" role="menuitem" class="menu-item" data-action="skEdit" on:click={()=>{menuFor='';if(writable())void editor.open(s);}}><Icon name="pencil" size={16}/><span>{en?'Edit':'Sunting'}</span></button>{/if}
                         <button type="button" role="menuitem" class="menu-item" data-action="skDuplicate" disabled={busy} on:click={()=>dup(s)}><Icon name="copy" size={16}/><span>{en?'Duplicate':'Duplikat'}</span></button>
                         <button type="button" role="menuitem" class="menu-item" data-action="skExport" on:click={()=>exportSkill(s)}><Icon name="download" size={16}/><span>{en?'Export':'Ekspor'}</span></button>
-                        {#if s.origin!=='builtin'}<hr/><button type="button" role="menuitem" class="menu-item sk-danger" data-action="skRemove" disabled={busy} on:click={()=>remove(s)}><Icon name="trash-2" size={16}/><span>{en?'Remove':'Hapus'}</span></button>{/if}
+                        <hr/>{#if s.origin==='builtin'}<button type="button" role="menuitem" class="menu-item sk-locked" data-action="skDelete" aria-disabled="true" aria-describedby={'sk-lock-'+s.id} title={en?'Built-in skills cannot be deleted.':'Skill bawaan tidak dapat dihapus.'}><Icon name="lock" size={16}/><span>{en?'Delete':'Hapus'}</span><span id={'sk-lock-'+s.id} class="sr-only">{en?'Built-in skills cannot be deleted.':'Skill bawaan tidak dapat dihapus.'}</span></button>{:else}<button type="button" role="menuitem" class="menu-item sk-danger" data-action="skDelete" disabled={busy} on:click={()=>remove(s)}><Icon name="trash-2" size={16}/><span>{en?'Delete':'Hapus'}</span></button>{/if}
                       </div>
                     {/if}
                   </span>
@@ -132,8 +132,7 @@
                 <span class="aw-card-meta">
                   <span class={'pill '+(s.origin==='builtin'?'neutral':s.origin==='imported'?'info':'planned')}>{originLabel(s.origin,en)}</span>
                   {#if s.has_scripts}<span class="pill warning" title={en?'Contains scripts that Crewbit never runs automatically':'Berisi skrip yang tidak pernah dijalankan otomatis'}><Icon name="terminal" size={13}/>{en?'scripts':'skrip'}</span>{/if}
-                  <span class="aw-fill"></span><small class="num">r{s.revision}</small>
-                </span>
+                                  </span>
               </div>
               <div class="aw-card-foot">
                 <span class="small" data-skill-state>{s.enabled?(en?'Enabled':'Aktif'):(en?'Disabled':'Nonaktif')}</span><span class="aw-fill"></span>
