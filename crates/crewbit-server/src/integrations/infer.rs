@@ -58,22 +58,17 @@ pub fn protocol(i: &Input) -> &str {
     }
 }
 
-/// Model to use: explicit request, the owner's default, then the first discovered or manual model.
-pub fn pick_model(i: &Input, requested: Option<&str>, discovered: &[String]) -> Option<String> {
+/// Model to use: the explicit request, else the owner's configured default. Never an arbitrary discovered or
+/// manual model: a billable request must name an unambiguous model.
+pub fn pick_model(i: &Input, requested: Option<&str>) -> Option<String> {
     requested
         .map(str::to_owned)
         .or_else(|| i.config["default_model"].as_str().map(str::to_owned))
-        .or_else(|| discovered.first().cloned())
-        .or_else(|| {
-            i.config["models"]
-                .as_array()
-                .and_then(|a| a.first())
-                .and_then(|m| m.as_str().map(str::to_owned))
-        })
-        .filter(|m| !m.trim().is_empty())
+        .map(|m| m.trim().to_owned())
+        .filter(|m| !m.is_empty())
 }
 
-fn endpoint(base: &str, proto: &str) -> String {
+pub(super) fn endpoint(base: &str, proto: &str) -> String {
     let base = base.trim_end_matches('/');
     match proto {
         "anthropic" if base.ends_with("/v1") => format!("{base}/messages"),
@@ -584,5 +579,36 @@ mod tests {
         assert!(b.get("max_tokens").is_none());
         // no reasoning or vendor parameters are ever added
         assert_eq!(b.as_object().unwrap().len(), 4);
+    }
+
+    #[test]
+    fn equivalent_base_urls_resolve_to_the_same_endpoints_without_doubling_v1() {
+        for base in [
+            "https://r.example",
+            "https://r.example/",
+            "https://r.example/v1",
+            "https://r.example/v1/",
+        ] {
+            assert_eq!(
+                endpoint(base, "anthropic"),
+                "https://r.example/v1/messages",
+                "{base}"
+            );
+            assert_eq!(
+                endpoint(base, "openai"),
+                "https://r.example/v1/chat/completions",
+                "{base}"
+            );
+        }
+        // gateway path prefixes are kept, never stripped
+        assert_eq!(
+            endpoint("https://r.example/anthropic", "anthropic"),
+            "https://r.example/anthropic/v1/messages"
+        );
+        assert_eq!(
+            endpoint("https://r.example/gw/v1/", "openai"),
+            "https://r.example/gw/v1/chat/completions"
+        );
+        assert!(!endpoint("https://r.example/v1/", "anthropic").contains("/v1/v1"));
     }
 }

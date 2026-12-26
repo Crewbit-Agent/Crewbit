@@ -230,18 +230,21 @@
   }
   let inferModel:Record<string,string>={};
   const modelsOf=(i:Integration):string[]=>{const m=(i.details as Record<string,unknown>|undefined)?.models;return Array.isArray(m)?m.filter((x):x is string=>typeof x==='string'):[];};
+  /** The one model a Verify inference would use: the explicit choice, else the configured default. Never a guess. */
+  const resolvedModel=(i:Integration,sel:Record<string,string>)=>(sel[i.id]||String(i.config?.default_model??'')).trim();
   async function verifyInference(i:Integration){
     if(!hasSessionToken()){reauth();return;}
     if(inferring[i.id]||(cooldown[i.id]??0)>0)return;
-    const model=inferModel[i.id]||(i.config?.default_model as string|undefined)||modelsOf(i)[0]||'';
+    const model=resolvedModel(i,inferModel);
+    if(!model)return;
     const proto=providerProtocol[i.kind]?.[en?0:1]??i.kind;
     if(!await ask({title:en?'Verify inference':'Verifikasi inferensi',
       lines:[en?'One real request will be sent to the provider and may consume API credits.':'Satu permintaan nyata akan dikirim ke provider dan dapat memakai kredit API.'],
-      rows:[[en?'Provider':'Provider',i.name||i.kind],[en?'Model':'Model',model||(en?'Default model':'Model default')],[en?'Protocol':'Protokol',proto]],
+      rows:[[en?'Provider':'Provider',i.name||i.kind],[en?'Model':'Model',model],[en?'Protocol':'Protokol',proto]],
       confirm:en?'Verify inference':'Verifikasi inferensi'}))return;
     inferring={...inferring,[i.id]:true};
     void run(async()=>{
-      try{swap(await verifyIntegrationInference(i.id,inferModel[i.id]?{model:inferModel[i.id]}:{}).catch(async e=>{await reload();throw e;}));}
+      try{swap(await verifyIntegrationInference(i.id,{model}).catch(async e=>{await reload();throw e;}));}
       finally{inferring={...inferring,[i.id]:false};}
     });
   }
@@ -664,7 +667,7 @@
           {/if}
           {#if item.group==='models'&&(inst.details?.models_total||modelsOf(inst).length)}
             <h3 class="ig-sec">{en?'Models':'Model'}</h3>
-            <p data-integration-models>{Number(inst.details?.models_total??modelsOf(inst).length).toLocaleString(locale)} {en?'models available':'model tersedia'}{inst.details?.models_truncated?(en?' (list capped)':' (daftar dibatasi)'):''}</p>
+            <p data-integration-models data-models-source={inst.details?.models_source??''}>{Number(inst.details?.models_total??modelsOf(inst).length).toLocaleString(locale)} {inst.details?.models_source==='manual'?(en?'manually entered models (not verified until inference succeeds)':'model diisi manual (belum terverifikasi sebelum inferensi berhasil)'):(en?'models discovered':'model ditemukan')}{inst.details?.models_truncated?(en?' (list capped)':' (daftar dibatasi)'):''}</p>
           {/if}
           {#if inst.error_code}<p role="status" class="notice danger" data-integration-error={inst.error_code}>{probeError(inst.error_code,en)} <span data-integration-retry>{retryText(cooldown[inst.id]??0,en)}</span></p>{/if}
           <details class="ig-diag" data-integration-diagnostics>
@@ -696,14 +699,15 @@
             {#if item.def?.inference_check&&inst.enabled&&inst.status==='connected'&&modelsOf(inst).length}
                           {#if Number(inst.details?.models_total??0)>50}
                             <input class="input" type="search" data-field="igModelSearch" maxlength="120" placeholder={en?'Search models':'Cari model'} aria-label={en?'Search models':'Cari model'} on:input={e=>searchModels(inst,e.currentTarget.value)}/>
-                            {#if modelHits[inst.id]}<small class="muted" data-integration-model-count>{modelHits[inst.id]?.models.length} / {modelHits[inst.id]?.matches} {en?'matches':'cocok'}</small>{/if}
+                            {#if modelHits[inst.id]}<small class="muted" data-integration-model-count>{modelHits[inst.id]?.models.length} / {modelHits[inst.id]?.matches} {en?'matches':'cocok'}</small>{#if modelHits[inst.id]?.models.length===0}<small class="err" role="status" data-integration-no-match>{en?'No models match. Clear the search to choose a model.':'Tidak ada model yang cocok. Hapus pencarian untuk memilih model.'}</small>{/if}{/if}
                           {/if}
                           <select class="input" data-field="igModel" aria-label={en?'Model for Verify inference':'Model untuk Verifikasi inferensi'} bind:value={inferModel[inst.id]}>
-                            <option value="">{en?'Default model':'Model default'}</option>
+                            <option value="">{inst.config?.default_model?(en?'Default: ':'Default: ')+String(inst.config.default_model):(en?'Select a model':'Pilih model')}</option>
                             {#each modelOptions(inst,modelHits,inferModel) as m (m)}<option value={m}>{m}</option>{/each}
                           </select>
                         {/if}
-            {#if item.def?.inference_check&&inst.enabled&&inst.status==='connected'}<button class="btn secondary compact" data-action="igInfer" data-value={inst.id} disabled={busy||!!inferring[inst.id]||(cooldown[inst.id]??0)>0} on:click={()=>verifyInference(inst)}>{#if inferring[inst.id]}<Icon name="loader-circle" size={14}/><span>{en?'Verifying...':'Memverifikasi...'}</span>{:else}<span>{en?'Verify inference':'Verifikasi inferensi'}{(cooldown[inst.id]??0)>0?` (${cooldown[inst.id]})`:''}</span>{/if}</button>{/if}
+            {#if item.def?.inference_check&&inst.enabled&&inst.status==='connected'&&!resolvedModel(inst,inferModel)}<small class="muted" data-integration-pick-model>{en?'Select a model to verify; no default model is configured.':'Pilih model untuk diverifikasi; tidak ada model default yang dikonfigurasi.'}</small>{/if}
+            {#if item.def?.inference_check&&inst.enabled&&inst.status==='connected'}<button class="btn secondary compact" data-action="igInfer" data-value={inst.id} disabled={busy||!!inferring[inst.id]||(cooldown[inst.id]??0)>0||!resolvedModel(inst,inferModel)} on:click={()=>verifyInference(inst)}>{#if inferring[inst.id]}<Icon name="loader-circle" size={14}/><span>{en?'Verifying...':'Memverifikasi...'}</span>{:else}<span>{en?'Verify inference':'Verifikasi inferensi'}{(cooldown[inst.id]??0)>0?` (${cooldown[inst.id]})`:''}</span>{/if}</button>{/if}
             {#if inst.kind==='obsidian'&&inst.enabled&&inst.status==='connected'}<button class="btn secondary compact" data-action="igVaultSync" data-value={inst.id} disabled={busy} on:click={()=>syncVault(inst)}><span>{en?'Sync vault':'Sinkronkan vault'}</span></button>{/if}
             {#if inst.kind==='github'&&inst.enabled&&inst.status==='connected'}
                           {#each ['repositories','issues','pulls','branches','workflows','runs','projects'] as r (r)}<button class="btn secondary compact" data-action="igGithub" data-value={inst.id+':'+r} disabled={busy} on:click={()=>browseGithub(inst,r)}><span>{r}</span></button>{/each}

@@ -127,8 +127,8 @@ Gate A = production implementation; Gate B = real live verification. Evidence id
 | Engines | Codex | COMPLETE | BLOCKED — EXTERNAL SERVICE (host login expired) | E2: real run reached Codex; it reported an unrefreshable token (401). Crewbit now shows `EXECUTION_AUTH_FAILED` and marks authentication *rejected* instead of a generic failure | Codex login on the host is expired | run `codex login` on the host, then one **Verify execution** |
 | Engines | Claude Code | COMPLETE | VERIFIED (execution) | E1: *Execution ready*, `execution_verified`, 2.1.346 | — | — |
 | Engines | HTTP Agent Adapter | COMPLETE | PARTIALLY VERIFIED | E3: reference adapter on loopback with a random 43-char token connected through the UI; capabilities `dispatch · cancel · status` read live. Its run delegates to real Codex and failed on the same expired login; the adapter relayed `runtime_auth_failed` and Crewbit showed `EXECUTION_AUTH_FAILED` (no fabricated output) | Codex login (above) | after `codex login`, one **Verify execution** on the adapter |
-| Brains | OpenAI-compatible API | COMPLETE | BLOCKED — CREDENTIALS REQUIRED | none | endpoint + key; billable inference needs authorisation | enter in UI; authorise one **Verify inference** |
-| Brains | Anthropic-compatible API | COMPLETE | BLOCKED — CREDENTIALS REQUIRED | none | same | same |
+| Brains | OpenAI-compatible API | COMPLETE | VERIFIED (discovery + one inference, model-specific) | B1: owner-run on Router Thokcer through the UI; non-secret persisted evidence confirmed read-only: *Connected*, authentication *verified*, connectivity *verified*, 1,670 models discovered, **only** `deepseek-v4.1-flash` verified by inference (response `OK`, 2,035 input / 13 output tokens, 2,005 ms, 2026-12-26 19:19:31 +07). Other models, including GLM, are **not** claimed verified. The high input-token count is added on the gateway/provider side: Crewbit sends one 22-character user message (asserted by the e2e test), so this is non-blocking | — | — |
+| Brains | Anthropic-compatible API | COMPLETE | BLOCKED — OWNER RUN REQUIRED | none yet. Wire protocol (`x-api-key`, `anthropic-version`, `/v1/models`, `/v1/messages`, content-block parsing, no `/v1/v1`) is proven only against a local loopback stand-in in automated tests; that is not live acceptance | owner enters key in UI and authorises one **Verify inference** on a chosen model | create instance (URL root or `/v1`; models/default model optional), select a model, confirm one inference |
 | Brains | Custom Provider | COMPLETE | BLOCKED — CREDENTIALS REQUIRED | none | same | same |
 | Tools | MCP Server | COMPLETE | BLOCKED — CREDENTIALS REQUIRED | none (no MCP endpoint supplied) | endpoint + token + one allow-listed non-destructive tool | enter in UI; authorise one tool call |
 | Knowledge | Local Markdown | COMPLETE | VERIFIED (create, search, update, restart persistence) | K1. Delete/archive does not exist in this release (buttons are disabled by design), so it is not claimed | scope decision if deletion is wanted | decide whether note deletion/archive is in scope |
@@ -140,9 +140,10 @@ Gate A = production implementation; Gate B = real live verification. Evidence id
 | Notifications | Email | COMPLETE | BLOCKED — CREDENTIALS REQUIRED | none | SMTP settings + recipient | same |
 | Notifications | Webhooks | COMPLETE | BLOCKED — CREDENTIALS REQUIRED | none | receiver URL + token | same |
 
-Totals: Gate A 17/17 COMPLETE. Gate B: VERIFIED 4 (OpenCode, Claude Code, Local Markdown, In-app), PARTIALLY VERIFIED
-3 (HTTP Agent Adapter, Obsidian, GitHub), BLOCKED 10 (Codex: host login; Hermes, three Brains, MCP, four channels:
-credentials). **T20 stays open; Gate B is not 17/17.**
+Totals: Gate A 17/17 COMPLETE. Gate B: VERIFIED 5 (OpenCode, Claude Code, OpenAI-compatible API, Local Markdown, In-app),
+PARTIALLY VERIFIED 3 (HTTP Agent Adapter, Obsidian, GitHub), BLOCKED/DEFERRED 9 (Codex: host login; Hermes, Anthropic-compatible
+API, Custom Provider, MCP, four channels: credentials or owner run). After a successful Anthropic-compatible inference the
+expected count is 6 / 3 / 8. **T20 stays open; Gate B is not 17/17.**
 
 ### Evidence
 
