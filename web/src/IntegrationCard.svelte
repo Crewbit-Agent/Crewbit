@@ -2,13 +2,14 @@
   // Compact Integration Card (T20, #22): type, aggregate state, one description and one row per configured
   // instance. Diagnostics, editing and verification actions live in Inspect.
   import Icon from './Icon.svelte';
-  import {compactState,unsupportedReason,type Tone} from './integrationCatalog';
+  import {compactState,unsupportedReason,type Tone,type Activity} from './integrationCatalog';
   import type {Integration} from './lib/api/auth';
   type Item={id:string;name:string;description:string;glyph:string;logo?:{kind:string;file:string};status:string;tone:Tone;instances:Integration[];setup:boolean;unsupported?:string};
   export let item:Item;
   export let en:boolean;
   export let busy:boolean;
   export let testing:Record<string,boolean>;
+  export let activity:Record<string,Activity>={};
   export let results:Record<string,{ok:boolean;rev:number}>;
   export let toggling:Record<string,boolean>;
   /** Whole seconds left of each instance's backend retry cooldown (0 = none). */
@@ -31,11 +32,11 @@
   <h3>{item.name}</h3>
   <p>{item.description}</p>
   {#each item.instances as inst (inst.id)}
-    {@const st=compactState(inst,en,!!testing[inst.id])}
+    {@const st=compactState(inst,en,activity[inst.id]||(testing[inst.id]?'test':''))}
     {@const mark=verdict(inst,results)}
     <div class="ig-inst" data-integration-instance={inst.id} data-integration-state={inst.status}>
       <div class="ig-row">
-        <span class="ig-line"><b>{inst.name||item.name}</b> · <span class={'ig-state '+st.tone} data-integration-status={st.key}>{#if st.key==='connecting'}<Icon name="loader-circle" size={14}/> {/if}{st.label}</span>{#if inst.has_secret}<span class="muted"> · {en?'credential stored (write-only)':'kredensial tersimpan (hanya tulis)'}</span>{/if}</span>
+        <span class="ig-line"><b>{inst.name||item.name}</b> · <span class={'ig-state '+st.tone} data-integration-status={st.key}>{#if st.key==='connecting'||st.key==='verifying'}<Icon name="loader-circle" size={14}/> {/if}{st.label}</span></span>
         <button type="button" role="switch" class="ig-switch" aria-checked={inst.enabled} aria-label={(en?'Enabled: ':'Aktif: ')+(inst.name||item.name)} data-action="igToggle" data-value={inst.id} disabled={busy||!!toggling[inst.id]} on:click={()=>onToggle(inst)}><span class="switch"></span></button>
       </div>
       <div class="od-cluster g8">
