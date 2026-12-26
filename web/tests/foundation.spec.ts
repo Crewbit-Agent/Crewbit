@@ -1349,9 +1349,9 @@ test('system: inbox persistence, manual registry and scoped appearance revision'
   await page.locator('#ig-search').fill('hermes');
   const inspect=page.locator('[data-action=igInspect][data-value=hermes]');
   await inspect.click();
-  await expect(cards).toContainText('MCP');
-  await inspect.click();
-  await expect(inspect).toHaveAttribute('aria-expanded','false');
+  await expect(page.locator('dialog.ig-inspect[open]')).toContainText('MCP');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('dialog.ig-inspect[open]')).toHaveCount(0);
   await expect(page.locator('#ig-results .sys-card')).toHaveCount(1);
   expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
   execFileSync('python3',['-c',`

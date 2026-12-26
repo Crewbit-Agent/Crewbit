@@ -105,6 +105,7 @@ const messages={
   mailbox:['Enter a valid e-mail address.','Masukkan alamat surel yang valid.'],
   host:['Enter a host name or IP address only.','Masukkan hanya nama host atau alamat IP.'],
   unauth:['Tick the local/private option first: unauthenticated access is only allowed for a private endpoint.','Centang opsi lokal/privat dahulu: akses tanpa autentikasi hanya diizinkan untuk endpoint privat.'],
+  unauthSecret:['A credential is stored or entered, so this endpoint cannot be marked unauthenticated. Untick this option, or remove the credential.','Kredensial tersimpan atau diisi, jadi endpoint ini tidak dapat ditandai tanpa autentikasi. Hilangkan centang ini, atau hapus kredensial.'],
   key:['Paste the complete PEM private key.','Tempel kunci privat PEM lengkap.'],
   webhook:['Enter the full webhook URL from Discord.','Masukkan URL webhook lengkap dari Discord.']
 } as const;
@@ -127,6 +128,7 @@ export function validate(kind:string,v:Values,en:boolean,hasSecret:boolean):Reco
     }
     if(f.type==='checkbox'){
       if(f.key==='allow_unauthenticated'&&raw===true&&v.allow_local!==true)err[f.key]=messages.unauth[i];
+      else if(f.key==='allow_unauthenticated'&&raw===true&&(hasSecret||(forms[kind]?.fields??[]).some(s=>s.target==='secret'&&typeof v[s.key]==='string'&&(v[s.key] as string).trim())))err[f.key]=messages.unauthSecret[i];
       continue;
     }
     if(f.required&&!text){err[f.key]=messages.required[i];continue;}

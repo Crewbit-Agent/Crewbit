@@ -9,11 +9,16 @@ import { project, signIn, snap } from './ui-regressions';
 // `codex` CLI; `opencode` and `claude` do not exist there. Registered from foundation.spec.ts.
 const card = (page: Page, name: string) => page.locator('#ig-results .sys-card').filter({ has: page.locator('h3', { hasText: new RegExp(`^${name}$`) }) });
 const pill = (page: Page, name: string) => card(page, name).locator('.pill');
-async function inspect(page: Page, name: string) {
-  const c = card(page, name);
-  if ((await c.locator('[data-action=igInspect]').getAttribute('aria-expanded')) !== 'true') await c.locator('[data-action=igInspect]').click();
-  return c;
+// Cards are compact: Set up, Inspect, Test, Remove and the switch are always visible.
+async function inspect(page: Page, name: string) { return card(page, name); }
+// Details and errors live in the Inspect dialog.
+async function openInspect(page: Page, name: string) {
+  await card(page, name).locator('[data-action=igInspect]').click();
+  const d = page.locator('dialog.ig-inspect[open]');
+  await expect(d).toBeVisible();
+  return d;
 }
+async function closeInspect(page: Page) { await page.keyboard.press('Escape'); await expect(page.locator('dialog.ig-inspect[open]')).toHaveCount(0); }
 // Lifecycle actions need the in-memory CSRF token, which only an interactive sign-in provides.
 async function freshLogin(page: Page) {
   await page.context().clearCookies();
@@ -93,7 +98,7 @@ export function registerIntegrationRuntimeTests() {
     const headers = { origin, 'X-CSRF-Token': (await login.json()).csrf_token };
     await expect(pill(page, 'OpenCode')).toHaveText(/Not configured/);
     expect((await page.request.post('/api/v1/integrations', { headers, data: { kind: 'open_code' } })).status()).toBe(201);
-    await expect(pill(page, 'OpenCode')).toHaveText(/Configured/, { timeout: 5000 });
+    await expect(pill(page, 'OpenCode')).toHaveText(/Disabled/, { timeout: 5000 });
     cleanStore();
   });
 
@@ -176,15 +181,20 @@ export function registerIntegrationRuntimeTests() {
       await expect(page.locator('dialog[open] input[type=password]')).toHaveCount(0); // a CLI uses its own login, no key
       await page.locator('[data-action=igSave]').click();
       await expect(page.locator('dialog[open]')).toHaveCount(0);
-      await expect(pill(page, name)).toHaveText(/Configured/);
-      await c.locator('[data-action=igConnect]').click();
-      await expect(c.locator('[data-integration-error=BINARY_NOT_FOUND]')).toContainText('not found');
+      await expect(pill(page, name)).toHaveText(/Disabled/); // saved, not yet switched on
+      await c.locator('[data-action=igToggle]').click();
       await expect(pill(page, name)).toHaveText(/Needs attention/);
-      await expect(c.locator('[data-action=igVerify]')).toHaveCount(0); // execution can only be checked on a verified runtime
+      await expect(c.locator('[data-integration-status]')).toHaveText(/Connection failed|Authentication failed/);
+      const d = await openInspect(page, name);
+      await expect(d.locator('[data-integration-error=BINARY_NOT_FOUND]')).toContainText('not found');
+      await expect(d.locator('[data-action=igVerify]')).toHaveCount(0); // execution can only be checked on a verified runtime
+      await closeInspect(page);
     }
     await snap(page, 'integrations-runtime-states');
     const c = await inspect(page, 'Codex');
-    await c.locator('[data-action=igDisable]').click();
+    await expect(c.locator('[data-action=igToggle]')).toHaveAttribute('aria-checked', 'true');
+    await c.locator('[data-action=igToggle]').click();
+    await expect(c.locator('[data-action=igToggle]')).toHaveAttribute('aria-checked', 'false');
     await expect(pill(page, 'Codex')).toHaveText(/Disabled/);
     await page.reload();
     await expect(pill(page, 'Codex')).toHaveText(/Disabled/);
@@ -210,16 +220,17 @@ export function registerIntegrationRuntimeTests() {
     await page.locator('#ig-form-path').fill(vault);
     await page.locator('[data-action=igSave]').click();
     await expect(page.locator('dialog[open]')).toHaveCount(0);
-    await c.locator('[data-action=igConnect]').click();
-    await expect(pill(page, 'Obsidian Vault')).toHaveText(/Healthy/);
-    await expect(c.locator('[data-integration-implementation]')).toContainText('Implementation: available');
-    await c.locator('[data-action=igVaultSync]').click();
-    await expect(c.locator('[data-integration-result]')).toContainText('Synced 2 notes: 2 new');
-    await c.locator('[data-field=igVaultQuery]').fill('zebrafish');
-    await c.locator('[data-action=igVaultSearch]').click();
-    await expect(c.locator('[data-integration-result]')).toContainText('Launch plan (plan.md)');
-    await expect(c.locator('[data-integration-result]')).not.toContainText('Other');
+    await c.locator('[data-action=igToggle]').click();
+    await expect(pill(page, 'Obsidian Vault')).toHaveText(/Connected/);
+    const d = await openInspect(page, 'Obsidian Vault');
+    await d.locator('[data-action=igVaultSync]').click();
+    await expect(d.locator('[data-integration-result]')).toContainText('Synced 2 notes: 2 new');
+    await d.locator('[data-field=igVaultQuery]').fill('zebrafish');
+    await d.locator('[data-action=igVaultSearch]').click();
+    await expect(d.locator('[data-integration-result]')).toContainText('Launch plan (plan.md)');
+    await expect(d.locator('[data-integration-result]')).not.toContainText('Other');
     await snap(page, 'integrations-vault');
+    await closeInspect(page);
     // The vault disappears: the real probe fails, and an alert is raised (no credential, no external send).
     rmSync(vault, { recursive: true, force: true });
     await c.locator('[data-action=igTest]').click();
@@ -299,36 +310,48 @@ export function registerIntegrationRuntimeTests() {
       await expect(c.locator('[data-integration-instance]')).toHaveCount(1);
       await expect(c).toContainText('credential stored');
       await expect(page.locator('body')).not.toContainText(KEY);
+      await expect(pill(page, 'OpenAI-compatible API')).toHaveText(/Disabled/);
       // a local endpoint is refused until explicitly allowed
-      await c.locator('[data-action=igConnect]').click();
-      await expect(c.locator('[data-integration-error=LOCAL_ENDPOINT_NOT_ALLOWED]')).toBeVisible();
+      await c.locator('[data-action=igToggle]').click();
+      await expect(pill(page, 'OpenAI-compatible API')).toHaveText(/Needs attention/);
+      let d = await openInspect(page, 'OpenAI-compatible API');
+      await expect(d.locator('[data-integration-error=LOCAL_ENDPOINT_NOT_ALLOWED]')).toBeVisible();
 
-      await c.locator('[data-action=igEdit]').click();
+      // configuration and credential replacement live in Inspect, never on the card
+      await d.locator('[data-action=igEdit]').click();
       await expect(title(page)).toHaveText('Edit OpenAI-compatible API');
       await expect(page.locator('#ig-form-secret')).toHaveValue('');
       await page.locator('#ig-form-allow-local').check();
       await page.locator('[data-action=igSave]').click();
-      await expect(page.locator('dialog[open]')).toHaveCount(0);
+      await expect(page.locator('dialog#ig-form[open], dialog[open]:has(#ig-form-title)')).toHaveCount(0);
+      await closeInspect(page);
       await c.locator('[data-action=igTest]').click();
-      // a real refused connection: never "Healthy", never authenticated
-      await expect(c.locator('[data-integration-error=ENDPOINT_UNREACHABLE]')).toBeVisible();
-      await expect(pill(page, 'OpenAI-compatible API')).not.toHaveText(/Healthy/);
+      // a real refused connection: never "Connected", never authenticated
+      await expect(c.locator('[data-integration-test=fail]')).toBeVisible();
+      await expect(pill(page, 'OpenAI-compatible API')).not.toHaveText(/Connected/);
+      d = await openInspect(page, 'OpenAI-compatible API');
+      await expect(d.locator('[data-integration-error=ENDPOINT_UNREACHABLE]')).toBeVisible();
 
       // rotate through the form: the credential is replaced, still write-only
-      await c.locator('[data-action=igEdit]').click();
+      await d.locator('[data-action=igEdit]').click();
       await page.locator('#ig-form-secret').fill(KEY2);
       await page.locator('[data-action=igSave]').click();
-      await expect(page.locator('dialog[open]')).toHaveCount(0);
+      await expect(page.locator('dialog[open]:has(#ig-form-title)')).toHaveCount(0);
+      await closeInspect(page);
       await expect(c).not.toContainText(KEY2);
+      // the failed Test mark is invalidated by the configuration change
+      await expect(c.locator('[data-integration-test]')).toHaveCount(0);
       const raw = await page.evaluate(async () => (await fetch('/api/v1/integrations')).text());
       expect(raw).not.toContain(KEY);
       expect(raw).not.toContain(KEY2);
 
-      await c.locator('[data-action=igDropSecret]').click();
-      await expect(c).not.toContainText('credential stored');
-      // credential removed: the instance cannot connect any more
-      await c.locator('[data-action=igTest]').click().catch(() => undefined);
-      await c.locator('[data-action=igDelete]').click();
+      // card controls are limited to switch, Test, Remove, Set up and Inspect
+      for (const gone of ['igConnect', 'igDisable', 'igReconnect', 'igDropSecret', 'igDelete', 'igEdit']) await expect(c.locator(`[data-action=${gone}]`)).toHaveCount(0);
+      page.once('dialog', (x) => x.dismiss());
+      await c.locator('[data-action=igRemove]').click();
+      await expect(c.locator('[data-integration-instance]')).toHaveCount(1); // dismissed: nothing removed
+      page.once('dialog', (x) => x.accept());
+      await c.locator('[data-action=igRemove]').click();
       await expect(c.locator('[data-integration-instance]')).toHaveCount(0);
       await expect(pill(page, 'OpenAI-compatible API')).toHaveText(/Not configured/);
     } finally {

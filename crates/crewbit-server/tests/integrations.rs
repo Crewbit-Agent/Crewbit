@@ -1227,3 +1227,46 @@ async fn github_write_body_reaches_domain_checks_and_supervised_accepts_a_reposi
         );
     }
 }
+
+// Regression (Router Thokcer): an endpoint cannot be marked unauthenticated while a credential is stored.
+#[tokio::test]
+async fn unauthenticated_flag_and_credential_are_mutually_exclusive() {
+    let h = harness().await;
+    let cfg =
+        json!({"base_url":"http://127.0.0.1:1","allow_local":true,"allow_unauthenticated":true});
+    let (s, v) = h
+        .ok(
+            "POST",
+            "/api/v1/integrations",
+            Some(json!({"kind":"openai","name":"R","config":cfg,"secret":"sk-test-not-real"})),
+        )
+        .await;
+    assert_eq!(
+        (s, fail_code(&v)),
+        (
+            StatusCode::BAD_REQUEST,
+            Some("UNAUTHENTICATED_WITH_CREDENTIAL")
+        )
+    );
+    // a stored credential blocks switching the flag on later
+    let id = make(
+        &h,
+        json!({"kind":"openai","name":"R2","config":{"base_url":"http://127.0.0.1:1","allow_local":true},"secret":"sk-test-not-real"}),
+    )
+    .await;
+    let row = h.get(&format!("/api/v1/integrations/{id}")).await;
+    let (s, v) = h
+        .ok(
+            "PATCH",
+            &format!("/api/v1/integrations/{id}"),
+            Some(json!({"config_revision":row["config_revision"],"config":cfg})),
+        )
+        .await;
+    assert_eq!(
+        (s, fail_code(&v)),
+        (
+            StatusCode::BAD_REQUEST,
+            Some("UNAUTHENTICATED_WITH_CREDENTIAL")
+        )
+    );
+}

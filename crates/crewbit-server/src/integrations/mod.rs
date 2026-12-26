@@ -497,6 +497,16 @@ async fn patch(
         },
         None => row.config_json.clone(),
     };
+    if row.secret_ref.is_some()
+        && catalog::may_be_unauthenticated(def.class)
+        && serde_json::from_str::<Value>(&config).is_ok_and(|v| v["allow_unauthenticated"] == true)
+    {
+        return rejected(
+            "allow_unauthenticated",
+            "UNAUTHENTICATED_WITH_CREDENTIAL",
+            &rid.0,
+        );
+    }
     let name = match input.name.as_deref().map(clean_name) {
         Some(None) => return rejected("name", "INVALID_VALUE", &rid.0),
         Some(Some(n)) => n,

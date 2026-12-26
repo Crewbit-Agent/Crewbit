@@ -53,7 +53,7 @@ test('Claude Code state comes only from the registry; providers never get a conn
   const absent=integrationCatalog({manual_mode:true,supported:[],configured:[]},true).find(m=>m.id==='claude_code')!;
   expect(absent.status).toBe('Status unavailable');
   const ok=integrationCatalog({manual_mode:false,supported:[cc],configured:[{...cc,enabled:true,health:'healthy'}]},false).find(m=>m.id==='claude_code')!;
-  expect(ok.status).toBe('Sehat');
+  expect(ok.status).toBe('Terhubung');
   const models=integrationCatalog({manual_mode:false,supported:[cc],configured:[{...cc,enabled:true,health:'healthy'}]},true).filter(m=>m.group==='models');
   expect(models.every(m=>!m.adapter&&!m.connection&&m.status==='Status unavailable')).toBe(true);
 });
@@ -89,13 +89,13 @@ test('a detected CLI is never Healthy; only network or vault verification is (T2
   const cli=integrationCatalog(undefined,true,[inst({})],[kind('codex')]).find(m=>m.id==='codex')!;
   expect(cli).toMatchObject({status:'Detected',healthy:false,attention:false,configured:true,setup:false});
   const net=integrationCatalog(undefined,true,[inst({kind:'openai',status:'connected'})],[kind('openai',{multiple:true})]).find(m=>m.id==='openai')!;
-  expect(net).toMatchObject({status:'Healthy',healthy:true,setup:true});
+  expect(net).toMatchObject({status:'Connected',healthy:true,setup:true});
   const bad=integrationCatalog(undefined,true,[inst({kind:'openai',status:'connected'}),inst({id:'y',kind:'openai',status:'unavailable'})],[kind('openai',{multiple:true})]).find(m=>m.id==='openai')!;
   expect(bad).toMatchObject({status:'Needs attention',healthy:false,attention:true});
   const off=integrationCatalog(undefined,true,[inst({enabled:false,status:'disabled',last_probe_at:5})],[kind('codex')]).find(m=>m.id==='codex')!;
   expect(off.status).toBe('Disabled');
   const saved=integrationCatalog(undefined,true,[inst({enabled:false,status:'disabled'})],[kind('codex')]).find(m=>m.id==='codex')!;
-  expect(saved.status).toBe('Configured');
+  expect(saved.status).toBe('Disabled');
 });
 
 test('setup follows server capabilities; every catalog kind is now implemented (T20)',()=>{
@@ -119,7 +119,8 @@ test('lifecycle labels separate installed, connected, failed and execution-ready
   expect(l({status:'unavailable',error_code:'ENDPOINT_UNREACHABLE'})).toBe('Connection failed');
   expect(l({status:'unknown'})).toBe('Unverified');
   const ready=integrationCatalog(undefined,true,[inst({status:'connected',details:{execution_ready:true} as never})],[kind('codex')]).find(m=>m.id==='codex')!;
-  expect(ready.status).toBe('Execution ready');
+  // execution readiness is an Inspect detail; the card only reports the aggregate connection state
+  expect(ready.status).toBe('Connected');
   expect(integrationCatalog(undefined,true).find(m=>m.id==='markdown')!.status).toBe('Built in');
 });
 
@@ -132,4 +133,28 @@ test('security, delivery and attribution lines never overstate what was verified
   expect(deliveryLine(inst({details:{last_delivery:{ok:false,at:1,error:'DELIVERY_FAILED'}}} as unknown as Partial<Integration>),true)).toContain('failed');
   expect(deliveryLine(inst({}),true)).toBe('');
   expect(attributionLine(inst({details:{attribution:{state:'pending',opted_in:true}}} as unknown as Partial<Integration>),true)).toBe('Co-author attribution: opted in · official identity pending maintainer verification');
+});
+
+import {aggregateState,compactState,authMethod,tierRows} from './integrationCatalog';
+test('card and instance states come from real instances; disabled never counts as failed (T20 cards)',()=>{
+  const i=(o:Partial<Integration>)=>inst(o);
+  expect(aggregateState([],true).label).toBe('Not configured');
+  expect(aggregateState([i({enabled:false,status:'disabled'})],true).label).toBe('Disabled');
+  expect(aggregateState([i({enabled:false,status:'disabled'}),i({enabled:true,status:'connected'})],true).label).toBe('Connected');
+  expect(aggregateState([i({enabled:true,status:'connected'}),i({enabled:true,status:'unavailable'})],true).label).toBe('Needs attention');
+  expect(aggregateState([i({enabled:false,status:'disabled'}),i({enabled:true,status:'unavailable'})],true).label).toBe('Needs attention');
+  expect(aggregateState([i({enabled:true,status:'unknown'})],true).label).toBe('Not verified');
+  expect(aggregateState([i({enabled:true,status:'detected'})],true).label).toBe('Detected');
+  const c=(o:Partial<Integration>,t=false)=>compactState(i(o),true,t);
+  expect(c({enabled:true,status:'connected'}).label).toBe('Connected');
+  expect(c({enabled:true,status:'unavailable',error_code:'ENDPOINT_RESPONSE_TIMEOUT'})).toMatchObject({label:'Connection failed',tone:'danger'});
+  expect(c({enabled:true,status:'unavailable',error_code:'AUTH_FAILED'}).label).toBe('Authentication failed');
+  expect(c({enabled:true,status:'unavailable',error_code:'EXECUTION_AUTH_FAILED'}).label).toBe('Authentication failed');
+  expect(c({enabled:false,status:'disabled'}).label).toBe('Disabled');
+  expect(c({enabled:true,status:'unknown'}).label).toBe('Not verified');
+  expect(c({enabled:true,status:'connected'},true).label).toBe('Connecting');
+  // never claims a credential or "unauthenticated" without the facts
+  expect(authMethod({kind:'openai',config:{allow_unauthenticated:true},has_secret:true} as never,true)).toBe('Stored credential');
+  expect(authMethod({kind:'openai',config:{allow_unauthenticated:true},has_secret:false} as never,true)).toContain('private');
+  expect(tierRows({details:{authentication:'verified',execution_ready:false}} as never,true)).toEqual([['Authentication','Verified'],['Execution ready','No']]);
 });

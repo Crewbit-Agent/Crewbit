@@ -538,6 +538,16 @@ pub(super) fn refs<'a>(h: &'a [(&'static str, String)]) -> Vec<(&'a str, &'a str
 }
 
 #[allow(clippy::too_many_lines)]
+/// Model-list path for a base URL: the version segment is never doubled (`…/v1` → `/models`, `…` → `/v1/models`).
+/// The configured base has no trailing slash (normalised on save).
+fn models_path(base: &str) -> &'static str {
+    if base.ends_with("/v1") {
+        "/models"
+    } else {
+        "/v1/models"
+    }
+}
+
 async fn provider(i: &Input) -> Outcome {
     let base = i.config["base_url"].as_str().unwrap_or("");
     let allow = i.policy();
@@ -556,35 +566,22 @@ async fn provider(i: &Input) -> Outcome {
         if let Some(s) = &i.secret {
             h.push(("x-api-key", s.clone()));
         }
-        (
-            if base.ends_with("/v1") {
-                "/models"
-            } else {
-                "/v1/models"
-            },
-            h,
-        )
+        (models_path(base), h)
     } else {
-        (
-            if base.ends_with("/v1") {
-                "/models"
-            } else {
-                "/v1/models"
-            },
-            bearer(i.secret.as_deref()),
-        )
+        (models_path(base), bearer(i.secret.as_deref()))
     };
     headers.push(("Accept", "application/json".to_owned()));
     let has_key = i.secret.is_some();
     // Model discovery only: a GET of the model list, never an inference request.
     let res = i
         .net
-        .request(
+        .request_limited(
             "GET",
             &format!("{base}{path}"),
             &refs(&headers),
             None,
             allow,
+            outbound::Limits::DISCOVERY,
         )
         .await;
     let mut d = tiers(
@@ -985,5 +982,30 @@ async fn webhook(i: &Input) -> Outcome {
             tiers(json!(true), "none", "verified", "unverified"),
         ),
         Err(e) => out_err(e, "none"),
+    }
+}
+
+#[cfg(test)]
+mod models_path_tests {
+    use super::models_path;
+
+    #[test]
+    fn the_version_segment_is_never_doubled() {
+        assert_eq!(
+            format!(
+                "{}{}",
+                "https://router.example/v1",
+                models_path("https://router.example/v1")
+            ),
+            "https://router.example/v1/models"
+        );
+        assert_eq!(
+            format!(
+                "{}{}",
+                "https://router.example",
+                models_path("https://router.example")
+            ),
+            "https://router.example/v1/models"
+        );
     }
 }
