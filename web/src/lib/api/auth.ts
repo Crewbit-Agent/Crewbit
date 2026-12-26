@@ -112,6 +112,9 @@ export async function createIntegration(input: { kind: string; name?: string; co
 export async function updateIntegration(id: string, input: { name?: string; config?: IntegrationConfig; config_revision: number }): Promise<Integration> {
   return request<Integration>(igPath(id), { method: 'PATCH', body: JSON.stringify(input) });
 }
+export async function searchIntegrationModels(id: string, q: string): Promise<{ models: string[]; matches: number; total: number; truncated: boolean }> {
+  return request<{ models: string[]; matches: number; total: number; truncated: boolean }>(igPath(id, `/models?q=${encodeURIComponent(q)}&limit=50`));
+}
 export async function deleteIntegration(id: string): Promise<void> {
   await request<void>(igPath(id), { method: 'DELETE' });
 }

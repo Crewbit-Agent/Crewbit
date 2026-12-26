@@ -20,6 +20,7 @@ use tokio_rustls::rustls::pki_types::{CertificateDer, ServerName};
 use tokio_rustls::rustls::{self, ClientConfig, RootCertStore};
 
 pub const MAX_RESPONSE: usize = 256 * 1024;
+pub const DISCOVERY_MAX_BODY: usize = 8 * 1024 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Per-request bounds.
@@ -40,14 +41,18 @@ impl Limits {
     };
     /// Model discovery: gateways and routers aggregate several upstream catalogues and may need many seconds
     /// before the first byte (measured 4.3 s for an authenticated `/models`). Still a read-only GET.
+    ///
+    /// A router that aggregates many upstream providers (aliases, combos) returns a large catalogue; 256 KiB was
+    /// too small for such a legitimate answer (`RESPONSE_TOO_LARGE`). The bound is 8 MiB, read incrementally (the
+    /// buffer grows with the bytes received; nothing is reserved up front) and never exceeded.
     pub const DISCOVERY: Self = Self {
         timeout: Duration::from_secs(30),
-        max_body: MAX_RESPONSE,
+        max_body: DISCOVERY_MAX_BODY,
     };
-    /// Model inference: up to 90 s and 1 MiB of response (streams are buffered within this bound).
+    /// Model inference: up to 90 s and 4 MiB of response (streams are buffered within this bound).
     pub const INFERENCE: Self = Self {
         timeout: Duration::from_secs(90),
-        max_body: 1024 * 1024,
+        max_body: 4 * 1024 * 1024,
     };
 }
 
@@ -431,6 +436,10 @@ async fn talk<S: AsyncRead + AsyncWrite + Unpin>(
         if raw.len() > max_body + 16 * 1024 {
             return Err(OutError::TooLarge);
         }
+        // A declared length over the bound is rejected as soon as the head is in, before reading the body.
+        if declared_length(&raw).is_some_and(|n| n > max_body) {
+            return Err(OutError::TooLarge);
+        }
         if response_complete(&raw) {
             break;
         }
@@ -439,6 +448,18 @@ async fn talk<S: AsyncRead + AsyncWrite + Unpin>(
         return Err(OutError::TooLarge);
     }
     parse_response(&raw)
+}
+
+/// `Content-Length` of a reply whose head is complete.
+fn declared_length(raw: &[u8]) -> Option<usize> {
+    let split = head_end(raw)?;
+    std::str::from_utf8(&raw[..split])
+        .ok()?
+        .lines()
+        .skip(1)
+        .filter_map(|l| l.split_once(':'))
+        .find(|(k, _)| k.trim().eq_ignore_ascii_case("content-length"))
+        .and_then(|(_, v)| v.trim().parse().ok())
 }
 
 fn head_end(raw: &[u8]) -> Option<usize> {
@@ -799,6 +820,59 @@ pub mod tests {
         // a reply without framing still ends when the peer closes
         let p = serve_timed(vec![(MS(0), b"HTTP/1.1 200 OK\r\n\r\nraw")], SECS(0)).await;
         assert_eq!(get(p, roomy).await.unwrap().body, b"raw");
+    }
+
+    #[tokio::test]
+    async fn discovery_reads_large_catalogues_but_every_bound_still_holds() {
+        const { assert!(DISCOVERY_MAX_BODY >= 8 * 1024 * 1024 && DISCOVERY_MAX_BODY > MAX_RESPONSE) };
+        let c = plain();
+        let get = |p: u16, limits: Limits| {
+            let url = format!("http://127.0.0.1:{p}/");
+            let c = &c;
+            async move {
+                c.request_limited("GET", &url, &[], None, LOCAL, limits)
+                    .await
+            }
+        };
+        // a ~1.5 MiB catalogue is far over the old 256 KiB bound and well inside the discovery bound
+        let body = vec![b'x'; 1_500_000];
+        let framed: &'static [u8] = Box::leak(
+            [
+                format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", body.len()).as_bytes(),
+                &body,
+            ]
+            .concat()
+            .into_boxed_slice(),
+        );
+        let p = serve(framed).await;
+        assert_eq!(
+            get(p, Limits::DISCOVERY).await.unwrap().body.len(),
+            1_500_000
+        );
+        let p = serve(framed).await;
+        assert_eq!(get(p, Limits::PROBE).await.unwrap_err(), OutError::TooLarge);
+        // a declared length over the bound is refused from the head alone, without waiting for the body
+        let started = tokio::time::Instant::now();
+        let p = serve_timed(
+            vec![(
+                MS(0),
+                b"HTTP/1.1 200 OK\r\nContent-Length: 999999999\r\n\r\n{",
+            )],
+            SECS(5),
+        )
+        .await;
+        assert_eq!(
+            get(p, Limits::DISCOVERY).await.unwrap_err(),
+            OutError::TooLarge
+        );
+        assert!(started.elapsed() < SECS(2));
+        // an undeclared body is cut off at the bound as it is read
+        let small = Limits {
+            timeout: SECS(5),
+            max_body: 100_000,
+        };
+        let p = serve(framed).await;
+        assert_eq!(get(p, small).await.unwrap_err(), OutError::TooLarge);
     }
 
     /// A throw-away private CA plus a server certificate issued by it, for the 127.0.0.1 IP SAN (or `name`).

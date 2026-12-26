@@ -27,7 +27,7 @@ short prompt, a few hundred tokens); **msg** = one visible message in the owner'
 1. Work only through the Crewbit UI (Settings → Integrations). *Connect* / *Test* never send messages or run agent
    tasks; only *Verify execution* and *Send test notification* do, and both ask for confirmation.
 2. Timeouts: HTTP(S) checks 5 s, SMTP 15 s, CLI probes 3 s, smoke tasks 120 s. A timeout is a failed check, not a pass.
-3. Failed checks back off (5 s doubling to 300 s); wait for the shown retry time instead of repeating.
+3. Failed checks back off (5 s doubling to 300 s); wait for the live countdown in Inspect (Test is disabled until it ends) instead of repeating.
 4. HTTPS always verifies the certificate chain and host name. A private CA needs `CREWBIT_EXTRA_CA_FILE` (see
    `DEPLOYMENT.md`); never work around a certificate error.
 5. Use the minimum permissions listed. Revoke or delete the test credential afterwards and use *Remove credential*

@@ -80,7 +80,7 @@ test('brand logo registry: known ids, local sanitized SVG files, generic fallbac
 });
 
 import type {Integration,IntegrationKind} from './lib/api/auth';
-import {backoffText,probeError,stateLabel} from './integrationCatalog';
+import {backoffText,probeError,stateLabel,retryText} from './integrationCatalog';
 const inst=(o:Partial<Integration>):Integration=>({id:'x',kind:'codex',name:'x',enabled:true,status:'detected',observed_version:null,error_code:null,last_probe_at:null,
   config_revision:1,capabilities:[],config:{},details:{},has_secret:false,secret_version:null,retry_after_ms:null,...o} as Integration);
 const kind=(k:string,o:Partial<IntegrationKind>={}):IntegrationKind=>({kind:k,supported:true,unsupported_reason:null,multiple:false,secret:false,execution_check:false,delivery_check:false,inference_check:false,...o});
@@ -157,4 +157,14 @@ test('card and instance states come from real instances; disabled never counts a
   expect(authMethod({kind:'openai',config:{allow_unauthenticated:true},has_secret:true} as never,true)).toBe('Stored credential');
   expect(authMethod({kind:'openai',config:{allow_unauthenticated:true},has_secret:false} as never,true)).toContain('private');
   expect(tierRows({details:{authentication:'verified',execution_ready:false}} as never,true)).toEqual([['Authentication','Verified'],['Execution ready','No']]);
+});
+
+test('retry text counts down in whole seconds and then says ready; size errors are not connection failures',()=>{
+  expect([40,39,1].map(n=>retryText(n,true))).toEqual(['Retry available in 40s.','Retry available in 39s.','Retry available in 1s.']);
+  expect(retryText(0,true)).toBe('Ready to retry.');
+  expect(retryText(0,false)).toBe('Siap dicoba lagi.');
+  const c=(o:object)=>compactState({status:'unavailable',enabled:true,details:{},error_code:null,...o} as never,true);
+  expect(c({error_code:'RESPONSE_TOO_LARGE'})).toMatchObject({label:'Discovery failed',tone:'danger'});
+  expect(c({error_code:'ENDPOINT_TLS_TIMEOUT'}).label).toBe('Connection failed');
+  expect(probeError('RESPONSE_TOO_LARGE',true)).toContain('not a connection failure');
 });

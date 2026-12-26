@@ -548,6 +548,47 @@ fn models_path(base: &str) -> &'static str {
     }
 }
 
+/// Upper bound of identifiers kept per instance (the rest are counted, flagged and still searchable upstream).
+const MAX_STORED_MODELS: usize = 5000;
+/// Longest identifier kept verbatim; longer ones are counted in `models_skipped`, never truncated.
+const MAX_MODEL_ID: usize = 200;
+
+#[derive(serde::Deserialize)]
+struct Catalogue {
+    data: Option<Vec<CatalogueEntry>>,
+}
+#[derive(serde::Deserialize)]
+struct CatalogueEntry {
+    id: Option<Value>,
+}
+struct ModelCatalogue {
+    ids: Vec<String>,
+    total: usize,
+    skipped: usize,
+}
+impl ModelCatalogue {
+    fn from_entries(entries: Vec<CatalogueEntry>) -> Self {
+        let (mut ids, mut total, mut skipped) = (Vec::new(), 0, 0);
+        for e in entries {
+            match e.id {
+                Some(Value::String(id)) if !id.is_empty() && id.len() <= MAX_MODEL_ID => {
+                    total += 1;
+                    if ids.len() < MAX_STORED_MODELS {
+                        ids.push(id);
+                    }
+                }
+                _ => skipped += 1,
+            }
+        }
+        Self {
+            ids,
+            total,
+            skipped,
+        }
+    }
+}
+
+#[allow(clippy::too_many_lines)]
 async fn provider(i: &Input) -> Outcome {
     let base = i.config["base_url"].as_str().unwrap_or("");
     let allow = i.policy();
@@ -594,33 +635,48 @@ async fn provider(i: &Input) -> Outcome {
     d["inference_verified"] = json!(false);
     d["manual_models"] = json!(manual);
     match res {
-        Err(e) => out_err(e, if has_key { "unverified" } else { "none" }),
+        Err(e) => {
+            let mut o = out_err(e, if has_key { "unverified" } else { "none" });
+            if matches!(e, OutError::TooLarge) {
+                // The endpoint answered; only the size bound was hit. Say which bound and which operation.
+                o.details["connectivity"] = json!("verified");
+                o.details["operation"] = json!("model_discovery");
+                o.details["response_limit_bytes"] = json!(outbound::Limits::DISCOVERY.max_body);
+                o.details["response_exceeded"] = json!(true);
+            }
+            o
+        }
         Ok(r) if r.status == 401 || r.status == 403 => {
             d["authentication"] = json!("rejected");
             failed("AUTH_FAILED", d)
         }
         Ok(r) if r.status == 200 => {
-            let v: Value = serde_json::from_slice(&r.body).unwrap_or(Value::Null);
-            let ids: Vec<String> = v["data"].as_array().map_or_else(Vec::new, |a| {
-                a.iter()
-                    .filter_map(|m| {
-                        m["id"]
-                            .as_str()
-                            .filter(|s| s.len() <= 120)
-                            .map(str::to_owned)
-                    })
-                    .take(200)
-                    .collect()
-            });
-            if v["data"].is_null() {
+            // Typed, bounded parse: only `data[].id` is read (everything else in a large catalogue is skipped,
+            // never persisted). Identifiers are kept exactly; nothing is silently dropped.
+            let Ok(Catalogue {
+                data: Some(entries),
+            }) = serde_json::from_slice::<Catalogue>(&r.body)
+            else {
+                d["operation"] = json!("model_discovery");
                 return failed("BAD_RESPONSE", d);
+            };
+            let catalogue = ModelCatalogue::from_entries(entries);
+            d["models_total"] = json!(catalogue.total);
+            if catalogue.skipped > 0 {
+                d["models_skipped"] = json!(catalogue.skipped);
             }
+            if catalogue.total > catalogue.ids.len() {
+                d["models_truncated"] = json!(true);
+            }
+            let ids = catalogue.ids;
             if has_key {
                 d["authentication"] = json!("verified");
             }
             d["capability"] = json!("discovery_only");
             d["models_discovered"] = json!(ids.len());
             d["models"] = json!(ids.iter().take(50).collect::<Vec<_>>());
+            // Transient: the caller moves the full list into `integration_models` before `details_json` is stored.
+            d["models_all"] = json!(ids);
             Outcome {
                 status: "connected",
                 version: None,

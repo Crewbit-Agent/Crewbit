@@ -1,6 +1,6 @@
 <script lang="ts">
   import {onMount} from 'svelte';
-  import {compactState,endpointOf,authMethod,tierRows,groups,integrationCatalog,providerProtocol,probeError,backoffText,securityState,deliveryLine,attributionLine,inferenceLine,implementationLine,probeError as errText} from './integrationCatalog';
+  import {compactState,endpointOf,authMethod,tierRows,groups,integrationCatalog,providerProtocol,probeError,retryText,securityState,deliveryLine,attributionLine,inferenceLine,implementationLine,probeError as errText} from './integrationCatalog';
   import IntegrationDialogs from './IntegrationDialogs.svelte';
   import IntegrationCard from './IntegrationCard.svelte';
   import DialogClose from './DialogClose.svelte';
@@ -9,7 +9,7 @@
   export let signOut:()=>Promise<void>;
   export let passwordChanged:()=>void;
   import Icon from './Icon.svelte';
-  import {AuthApiError,hasSessionToken,changeNotice,getAppearance,getInbox,saveAppearance,listIntegrations,integrationAction,deleteIntegration,verifyIntegrationExecution,sendIntegrationTest,verifyIntegrationInference,callIntegrationTool,syncIntegrationVault,searchIntegrationVault,readGithubResource,writeGithubResource,listAlerts,markAlertsRead,type Alert,subscribeIntegrationEvents,
+  import {AuthApiError,hasSessionToken,changeNotice,getAppearance,getInbox,saveAppearance,listIntegrations,integrationAction,searchIntegrationModels,deleteIntegration,verifyIntegrationExecution,sendIntegrationTest,verifyIntegrationInference,callIntegrationTool,syncIntegrationVault,searchIntegrationVault,readGithubResource,writeGithubResource,listAlerts,markAlertsRead,type Alert,subscribeIntegrationEvents,
     type AgentRegistry,type Integration,type IntegrationKind,type Appearance,type Notice,type NoticeChange,type Project} from './lib/api/auth';
   export let navigate:(key:string)=>void;
   export let route:string;
@@ -120,12 +120,32 @@
       else if(!integrations){saved=await getAppearance()??saved;}
       ready=true;
     });
-    return ()=>{mounted=false;live();if(refresh)clearTimeout(refresh);};
+    return ()=>{mounted=false;live();if(refresh)clearTimeout(refresh);if(clock){clearInterval(clock);clock=undefined;}if(modelTimer)clearTimeout(modelTimer);};
   });
   async function reload(){
     const list=await listIntegrations().catch(()=>({kinds:[],items:[]}));
     states=list.items;kinds=list.kinds;
   }
+  // Retry cooldowns: the server sends the remaining time (`retry_after_ms`, immune to clock skew); the deadline is
+  // fixed once per received object on the monotonic clock, so Inspect, re-renders and other instances never reset
+  // it, and a page reload re-reads the persisted `next_retry_at`. One shared 1 s clock runs only while a cooldown is visible.
+  const deadlines=new WeakMap<object,number>();
+  let nowMs=performance.now(), clock:ReturnType<typeof setInterval>|undefined;
+  const deadlineOf=(i:Integration)=>{let d=deadlines.get(i);if(d===undefined){d=performance.now()+(i.retry_after_ms??0);deadlines.set(i,d);}return d;};
+  $: cooldown=Object.fromEntries(states.map(i=>[i.id,Math.max(0,Math.ceil((deadlineOf(i)-nowMs)/1000))]));
+  $: needClock=Object.values(cooldown).some(s=>s>0);
+  function syncClock(need:boolean){
+    if(need&&!clock){nowMs=performance.now();clock=setInterval(()=>{nowMs=performance.now();},1000);}
+    else if(!need&&clock){clearInterval(clock);clock=undefined;}
+  }
+  $: syncClock(needClock);
+  // Large catalogues: the list carries 50 ids; the picker searches the full bounded catalogue on the server.
+  let modelHits:Record<string,{models:string[];matches:number;total:number}>={}, modelTimer:ReturnType<typeof setTimeout>|undefined;
+  function searchModels(i:Integration,q:string){
+    if(modelTimer)clearTimeout(modelTimer);
+    modelTimer=setTimeout(()=>{void searchIntegrationModels(i.id,q.trim()).then(r=>{modelHits={...modelHits,[i.id]:r};}).catch(()=>undefined);},250);
+  }
+  const modelOptions=(i:Integration,hits:typeof modelHits,sel:Record<string,string>)=>{const h=hits[i.id]?.models??modelsOf(i);const s=sel[i.id];return s&&!h.includes(s)?[s,...h]:h;};
   let dlg:IntegrationDialogs;
   let inspectDlg:HTMLDialogElement, inspectId='';
   let testing:Record<string,boolean>={}, toggling:Record<string,boolean>={}, testResults:Record<string,{ok:boolean;rev:number}>={};
@@ -386,7 +406,7 @@
           <div class="sys-group-head"><h2 id={'ig-group-'+group.id}>{group.name}</h2><span class="count">{group.cards.length}</span></div>
           <div class="sys-grid">
             {#each group.cards as item (item.id)}
-              <IntegrationCard {item} {en} {busy} {testing} {toggling} results={testResults}
+              <IntegrationCard {item} {en} {busy} {testing} {toggling} {cooldown} results={testResults}
                 onSetup={id=>dlg.open(id)} onInspect={openInspect} onTest={testInstance} onToggle={toggleInstance} onRemove={removeInstance}/>
             {/each}
           </div>
@@ -599,7 +619,8 @@
             {#if modelsOf(inst).length}<dt>{en?'Models':'Model'}</dt><dd data-integration-models>{modelsOf(inst).slice(0,20).join(' · ')}</dd>{/if}
             {#if inst.capabilities.length}<dt>{en?'Capabilities':'Kapabilitas'}</dt><dd data-integration-capabilities>{inst.capabilities.slice(0,20).join(' · ')}</dd>{/if}
           </dl>
-          {#if inst.error_code}<p role="status" class="notice danger" data-integration-error={inst.error_code}>{probeError(inst.error_code,en)} {backoffText(inst.retry_after_ms,en)}</p>{/if}
+          {#if inst.error_code}<p role="status" class="notice danger" data-integration-error={inst.error_code}>{probeError(inst.error_code,en)} <span data-integration-retry>{retryText(cooldown[inst.id]??0,en)}</span></p>
+          {#if inst.error_code==='RESPONSE_TOO_LARGE'&&inst.details?.response_limit_bytes}<p class="muted" data-integration-diagnostic>{en?'Operation':'Operasi'}: {inst.details.operation} · {en?'limit':'batas'}: {Math.round(Number(inst.details.response_limit_bytes)/1048576)} MiB · {en?'the response exceeded it':'respons melampauinya'}</p>{/if}{/if}
           {#if inst.status==='detected'}<p class="muted">{en?'Installed only. Authentication, capability and execution readiness are not verified.':'Hanya terpasang. Autentikasi, kapabilitas, dan kesiapan eksekusi belum diverifikasi.'}</p>{/if}
           {#if securityState(inst,en).text}<p class="muted" data-integration-security={securityState(inst,en).key}>{securityState(inst,en).text}</p>{/if}
           {#if deliveryLine(inst,en)}<p class="muted" data-integration-delivery>{deliveryLine(inst,en)}</p>{/if}
@@ -617,9 +638,13 @@
           <div class="od-cluster g8">
             {#if item.def?.execution_check&&inst.enabled&&(inst.status==='connected'||inst.status==='detected')}<button class="btn secondary compact" data-action="igVerify" data-value={inst.id} disabled={busy} on:click={()=>verifyExecution(inst)}><span>{en?'Verify execution':'Verifikasi eksekusi'}</span></button>{/if}
             {#if item.def?.inference_check&&inst.enabled&&inst.status==='connected'&&modelsOf(inst).length}
+                          {#if Number(inst.details?.models_total??0)>50}
+                            <input class="input" type="search" data-field="igModelSearch" maxlength="120" placeholder={en?'Search models':'Cari model'} aria-label={en?'Search models':'Cari model'} on:input={e=>searchModels(inst,e.currentTarget.value)}/>
+                            <small class="muted" data-integration-model-count>{modelHits[inst.id]?`${modelHits[inst.id]?.models.length} / ${modelHits[inst.id]?.matches} ${en?'matches':'cocok'} · `:''}{inst.details?.models_total} {en?'models':'model'}{inst.details?.models_truncated?(en?' (list capped)':' (daftar dibatasi)'):''}</small>
+                          {/if}
                           <select class="input" data-field="igModel" aria-label={en?'Model for Verify inference':'Model untuk Verifikasi inferensi'} bind:value={inferModel[inst.id]}>
                             <option value="">{en?'Default model':'Model default'}</option>
-                            {#each modelsOf(inst) as m (m)}<option value={m}>{m}</option>{/each}
+                            {#each modelOptions(inst,modelHits,inferModel) as m (m)}<option value={m}>{m}</option>{/each}
                           </select>
                         {/if}
             {#if item.def?.inference_check&&inst.enabled&&inst.status==='connected'}<button class="btn secondary compact" data-action="igInfer" data-value={inst.id} disabled={busy} on:click={()=>verifyInference(inst)}><span>{en?'Verify inference':'Verifikasi inferensi'}</span></button>{/if}

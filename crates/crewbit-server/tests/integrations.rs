@@ -1281,3 +1281,90 @@ async fn unauthenticated_flag_and_credential_are_mutually_exclusive() {
         )
     );
 }
+
+/// A real loopback HTTP server that answers every request with `reply` (a complete HTTP/1.1 response).
+async fn serve_forever(reply: Vec<u8>) -> String {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = l.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut s, _)) = l.accept().await else {
+                return;
+            };
+            let reply = reply.clone();
+            tokio::spawn(async move {
+                let mut buf = [0u8; 4096];
+                let _ = s.read(&mut buf).await;
+                let _ = s.write_all(&reply).await;
+                let _ = s.shutdown().await;
+            });
+        }
+    });
+    format!("http://127.0.0.1:{port}/v1")
+}
+
+#[tokio::test]
+async fn large_model_catalogues_are_discovered_searchable_and_bounded() {
+    let h = harness().await;
+    // 6000 models with the extra metadata routers attach: ~1 MiB, far over the old 256 KiB response limit.
+    let data: Vec<Value> = (0..6000)
+        .map(|n| json!({"id": format!("provider{}/model-{n}", n % 40), "object": "model", "owned_by": "router",
+            "meta": {"description": "x".repeat(120), "tags": ["chat", "tools"]}}))
+        .collect();
+    let body = serde_json::to_vec(&json!({"object": "list", "data": data})).unwrap();
+    assert!(body.len() > 900_000);
+    let reply = [
+        format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+            body.len()
+        )
+        .into_bytes(),
+        body,
+    ]
+    .concat();
+    let url = serve_forever(reply).await;
+    let id = make(&h, gateway(&url, Some(SECRET))).await;
+    let v = connect(&h, &id).await;
+    assert_eq!(v["status"], "connected", "{v}");
+    assert_eq!(v["details"]["models_total"], 6000);
+    assert_eq!(v["details"]["models_truncated"], true);
+    assert_eq!(v["details"]["authentication"], "verified");
+    // list responses stay light; the full bounded catalogue is searchable
+    let listed = h.get(&format!("/api/v1/integrations/{id}")).await;
+    assert_eq!(listed["details"]["models"].as_array().unwrap().len(), 50);
+    let r = h
+        .get(&format!(
+            "/api/v1/integrations/{id}/models?q=PROVIDER7/model-4&limit=5"
+        ))
+        .await;
+    let names: Vec<&str> = r["models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(
+        names.contains(&"provider7/model-47") && names.contains(&"provider7/model-407"),
+        "{r}"
+    );
+    assert!(names.len() <= 5);
+    assert_eq!(r["total"], 6000);
+    assert!(!r.to_string().contains(SECRET));
+}
+
+#[tokio::test]
+async fn an_oversized_discovery_reply_is_bounded_and_not_reported_as_a_connection_failure() {
+    let h = harness().await;
+    // Declared length 64 MiB: refused from the head, nothing is buffered.
+    let url = serve_forever(b"HTTP/1.1 200 OK\r\nContent-Length: 67108864\r\n\r\n{".to_vec()).await;
+    let id = make(&h, gateway(&url, Some(SECRET))).await;
+    let v = connect(&h, &id).await;
+    assert_eq!(v["status"], "unavailable");
+    assert_eq!(v["error_code"], "RESPONSE_TOO_LARGE");
+    let d = &v["details"];
+    assert_eq!(d["connectivity"], "verified", "{d}");
+    assert_eq!(d["operation"], "model_discovery");
+    assert_eq!(d["response_limit_bytes"], 8 * 1024 * 1024);
+    assert_eq!(d["response_exceeded"], true);
+}
