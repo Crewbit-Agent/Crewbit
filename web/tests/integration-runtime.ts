@@ -87,6 +87,21 @@ export function registerIntegrationRuntimeTests() {
     await page.locator('#ig-form-allow-local').check();
     await expect(page.locator('#ig-form-allow-unauthenticated')).toBeEnabled();
     await page.keyboard.press('Escape');
+
+    // Anthropic-compatible: a rejected checkbox is explained under that checkbox, focused, values preserved
+    const a = await inspect(page, 'Anthropic-compatible API');
+    await a.locator('[data-action=igSetup]').click();
+    await page.locator('#ig-form-name').fill('Anthropic');
+    await page.locator('#ig-form-base-url').fill('https://router.example.com/v1');
+    await page.locator('#ig-form-allow-local').check();
+    await page.locator('#ig-form-allow-unauthenticated').check();
+    await page.locator('#ig-form-secret').fill('not-a-real-key');
+    await page.locator('[data-action=igSave]').click();
+    await expect(page.locator('[data-ig-form-error]')).toHaveAttribute('data-ig-error-source', 'client');
+    await expect(page.locator('[data-ig-field-error=allow_unauthenticated]')).toBeVisible();
+    await expect(page.locator('#ig-form-allow-unauthenticated')).toBeFocused();
+    await expect(page.locator('#ig-form-base-url')).toHaveValue('https://router.example.com/v1');
+    await page.keyboard.press('Escape');
     for (const name of ['Telegram', 'Discord', 'Email', 'Webhooks', 'GitHub App']) {
       const k = await inspect(page, name);
       await k.locator('[data-action=igSetup]').click();
@@ -512,9 +527,14 @@ export function registerIntegrationRuntimeTests() {
       const d = await openInspect(page, 'OpenAI-compatible API');
       // Inspect: grouped, counts instead of lists, diagnostics collapsed
       await expect(d.locator('h3.ig-sec')).toHaveText(['Configuration', 'Verification', 'Models']);
-      await expect(d.locator('[data-integration-models]')).toHaveText('2 models available');
+      await expect(d.locator('[data-integration-models]')).toHaveText('2 models discovered');
       await expect(d.locator('details[data-integration-diagnostics]')).not.toHaveAttribute('open', '');
+      // No default model is configured: nothing may be verified until a model is chosen explicitly
+      await expect(d.locator('[data-action=igInfer]')).toBeDisabled();
+      await expect(d.locator('[data-integration-pick-model]')).toBeVisible();
+      await expect(d.locator('[data-field=igModel] option').first()).toHaveText('Select a model');
       await d.locator('[data-field=igModel]').selectOption('reasoner-1');
+      await expect(d.locator('[data-action=igInfer]')).toBeEnabled();
 
       // Cancel sends nothing
       await d.locator('[data-action=igInfer]').click();

@@ -932,13 +932,7 @@ async fn run_with(
             model: None,
             stream: false,
         });
-        let discovered: Vec<String> = previous["models"].as_array().map_or_else(Vec::new, |a| {
-            a.iter()
-                .filter_map(|m| m.as_str().map(str::to_owned))
-                .collect()
-        });
-        let model_used =
-            infer::pick_model(&input, opts.model.as_deref(), &discovered).unwrap_or_default();
+        let model_used = infer::pick_model(&input, opts.model.as_deref()).unwrap_or_default();
         let result = if model_used.is_empty() {
             Err(("NO_MODEL_SELECTED", None, None))
         } else {

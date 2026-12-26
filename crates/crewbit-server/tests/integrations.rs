@@ -1520,3 +1520,156 @@ async fn invalid_and_provider_error_replies_have_their_own_codes_and_never_verif
         assert_eq!(v["details"]["inference_ready"], false);
     }
 }
+
+/// Real loopback Anthropic-style provider: records every request head, answers `GET /v1/models` and
+/// `POST /v1/messages` (content blocks), and 404s anything else.
+async fn anthropic_provider() -> (u16, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = l.local_addr().unwrap().port();
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = seen.clone();
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut s, _)) = l.accept().await else {
+                return;
+            };
+            let log = log.clone();
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 65536];
+                let mut req = String::new();
+                loop {
+                    let n = s.read(&mut buf).await.unwrap_or(0);
+                    if n == 0 {
+                        break;
+                    }
+                    req.push_str(&String::from_utf8_lossy(&buf[..n]));
+                    if req.starts_with("GET") || req.trim_end().ends_with('}') {
+                        break;
+                    }
+                }
+                log.lock().unwrap().push(req.clone());
+                let line = req.lines().next().unwrap_or("");
+                let (status, body) = if line.starts_with("GET /v1/models ") {
+                    (
+                        "200 OK",
+                        r#"{"data":[{"type":"model","id":"claude-x"},{"type":"model","id":"claude-y"}],"has_more":false}"#,
+                    )
+                } else if line.starts_with("POST /v1/messages ") {
+                    (
+                        "200 OK",
+                        r#"{"id":"m","type":"message","role":"assistant","model":"claude-x","content":[{"type":"thinking","thinking":"..."},{"type":"text","text":"OK"}],"stop_reason":"end_turn","usage":{"input_tokens":11,"output_tokens":7}}"#,
+                    )
+                } else {
+                    ("404 Not Found", r#"{"error":"not found"}"#)
+                };
+                let out = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = s.write_all(out.as_bytes()).await;
+                let _ = s.shutdown().await;
+            });
+        }
+    });
+    (port, seen)
+}
+
+#[tokio::test]
+async fn anthropic_brain_saves_without_models_normalizes_urls_and_speaks_the_messages_protocol() {
+    let h = harness().await;
+    let (port, seen) = anthropic_provider().await;
+    for (n, base) in [
+        format!("http://127.0.0.1:{port}"),
+        format!("http://127.0.0.1:{port}/v1/"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        // no manual models, no default model: both are optional
+        let id = make(
+            &h,
+            json!({"kind":"anthropic","name":format!("Anthropic {n}"),"config":{"base_url":base,"allow_local":true,"models":[]},"secret":SECRET}),
+        )
+        .await;
+        let v = connect(&h, &id).await;
+        assert_eq!(v["status"], "connected", "{base}: {v}");
+        assert_eq!(v["details"]["protocol"], "anthropic");
+        assert_eq!(v["details"]["models_source"], "discovered");
+        assert_eq!(v["details"]["models_total"], 2);
+        // no model chosen and no default: nothing is sent, nothing is guessed
+        let before = seen.lock().unwrap().len();
+        let v = infer_raw(&h, &id, None).await;
+        assert_eq!(v["error_code"], "NO_MODEL_SELECTED", "{v}");
+        assert_eq!(
+            seen.lock().unwrap().len(),
+            before,
+            "no request without an explicit model"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+        let v = infer_raw(&h, &id, Some("claude-x")).await;
+        assert_eq!(v["error_code"], Value::Null, "{v}");
+        assert_eq!(v["details"]["inference"]["response"], "OK");
+        assert_eq!(v["details"]["inference"]["model"], "claude-x");
+        assert_eq!(v["details"]["inference"]["input_tokens"], 11);
+        assert_eq!(
+            v["details"]["inference"]["diagnostics"]["reasoning_present"],
+            true
+        );
+    }
+    let reqs = seen.lock().unwrap().clone();
+    assert!(
+        reqs.iter().all(|r| !r.contains("/v1/v1")),
+        "no duplicated version path"
+    );
+    let msg = reqs
+        .iter()
+        .find(|r| r.starts_with("POST /v1/messages"))
+        .unwrap()
+        .to_ascii_lowercase();
+    assert!(
+        msg.contains(&format!("x-api-key: {}", SECRET.to_ascii_lowercase()))
+            && msg.contains("anthropic-version: 2023-06-01")
+    );
+    assert!(
+        !msg.contains("authorization:"),
+        "Anthropic requests never use a Bearer header"
+    );
+    assert!(msg.contains("\"max_tokens\":512") && msg.contains("reply with exactly ok."));
+}
+
+async fn infer_raw(h: &Harness, id: &str, model: Option<&str>) -> Value {
+    let mut b = json!({"confirm": true});
+    if let Some(m) = model {
+        b["model"] = json!(m);
+    }
+    h.ok(
+        "POST",
+        &format!("/api/v1/integrations/{id}/verify-inference"),
+        Some(b),
+    )
+    .await
+    .1
+}
+
+#[tokio::test]
+async fn providers_without_model_discovery_accept_manual_models_and_say_so() {
+    let h = harness().await;
+    // a real server that has no /v1/models at all
+    let (port, _) = anthropic_provider().await;
+    let id = make(
+        &h,
+        json!({"kind":"custom-model","name":"Manual","config":{"base_url":format!("http://127.0.0.1:{port}/nowhere"),"allow_local":true,"protocol":"anthropic","models":["claude-x"]},"secret":SECRET}),
+    )
+    .await;
+    let v = connect(&h, &id).await;
+    assert_eq!(v["status"], "connected", "{v}");
+    assert_eq!(v["details"]["capability"], "manual_models");
+    assert_eq!(v["details"]["models_source"], "manual");
+    assert_eq!(v["details"]["models"], json!(["claude-x"]));
+    assert_ne!(
+        v["details"]["inference_ready"],
+        json!(true),
+        "manual models are never verified without inference"
+    );
+}

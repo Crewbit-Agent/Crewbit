@@ -56,9 +56,9 @@ fill the fields → Save → switch on → Test → Inspect → (action button) 
 A saved configuration is not a connection; a connection is not execution or delivery.
 
 **Brains (OpenAI-compatible, Anthropic-compatible, Custom Provider).** Set up → enter name, **Base URL** (OpenAI:
-include `/v1`; Anthropic: server root), **API key**; tick *Allow a local or private-network endpoint* only for a
+include `/v1`; Anthropic: server root or ending in `/v1` — both forms are normalised, `/v1/models` and `/v1/messages` are never doubled), **API key**; tick *Allow a local or private-network endpoint* only for a
 self-hosted gateway (such as Router Thokcer on your network); add models (required for Custom Provider) and an optional
-**Default model**. Save → switch on / **Test** (lists models; no inference) → **Inspect → Verify inference** and confirm (one request of
+**Default model**. Models and Default model are optional: models are auto-discovered, and when discovery is unsupported Crewbit says so and keeps your manual list (labelled *manual*, never verified until inference succeeds). Verify inference only ever uses the model you select or the configured default; with neither it stays disabled. Save → switch on / **Test** (lists models; no inference) → **Inspect → Verify inference** and confirm (one request of
 at most 512 output tokens so reasoning models can reach a final answer; may be billed). A Crewbit confirmation modal names the provider, model and protocol first; nothing is sent until you confirm. HTTP 200 is not success: usable final text is required, reasoning alone is not. A failed attempt keeps Connection/Authentication/model discovery as verified, is shown as one red message with its code, and its safe diagnostics (finish reason, token counts, whether reasoning or content were present, never their text) are under *Diagnostics*; the verified model is recorded per model. Success: *Inference ready · model · tokens · latency*; tokens come from the
 provider response, never estimated. If a failure shows `AUTH_FAILED`/`RATE_LIMITED`/`NO_MODEL_SELECTED`, fix the key,
 wait, or pick a model in Inspect. Reconnect = **Test** again; remove = **Remove** (deletes this instance and its credential).

@@ -540,7 +540,7 @@ pub(super) fn refs<'a>(h: &'a [(&'static str, String)]) -> Vec<(&'a str, &'a str
 #[allow(clippy::too_many_lines)]
 /// Model-list path for a base URL: the version segment is never doubled (`…/v1` → `/models`, `…` → `/v1/models`).
 /// The configured base has no trailing slash (normalised on save).
-fn models_path(base: &str) -> &'static str {
+pub(super) fn models_path(base: &str) -> &'static str {
     if base.ends_with("/v1") {
         "/models"
     } else {
@@ -675,6 +675,7 @@ async fn provider(i: &Input) -> Outcome {
             d["capability"] = json!("discovery_only");
             d["models_discovered"] = json!(ids.len());
             d["models"] = json!(ids.iter().take(50).collect::<Vec<_>>());
+            d["models_source"] = json!("discovered");
             // Transient: the caller moves the full list into `integration_models` before `details_json` is stored.
             d["models_all"] = json!(ids);
             Outcome {
@@ -691,6 +692,9 @@ async fn provider(i: &Input) -> Outcome {
             } else {
                 d["capability"] = json!("manual_models");
                 d["discovery"] = json!("unsupported");
+                d["models_source"] = json!("manual");
+                d["models"] = json!(manual.iter().take(50).collect::<Vec<_>>());
+                d["models_total"] = json!(manual.len());
                 Outcome {
                     status: "connected",
                     version: None,
@@ -1062,6 +1066,24 @@ mod models_path_tests {
                 models_path("https://router.example")
             ),
             "https://router.example/v1/models"
+        );
+    }
+
+    #[test]
+    fn model_discovery_path_never_doubles_v1_for_equivalent_base_urls() {
+        for base in ["https://r.example", "https://r.example/v1"] {
+            // the saved base has no trailing slash (normalised on save)
+            assert_eq!(
+                format!("{base}{}", models_path(base)),
+                "https://r.example/v1/models"
+            );
+        }
+        assert_eq!(
+            format!(
+                "https://r.example/anthropic{}",
+                models_path("https://r.example/anthropic")
+            ),
+            "https://r.example/anthropic/v1/models"
         );
     }
 }

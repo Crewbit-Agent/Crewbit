@@ -3,6 +3,7 @@
   // button; a card opens its own dedicated dialog directly, so the integration type is never editable inside a form.
   import Icon from './Icon.svelte';
   import DialogClose from './DialogClose.svelte';
+  import {tick} from 'svelte';
   import {forms,initialValues,validate,payload,secretRequired,visible,type FieldDef,type Values} from './integrationForms';
   import {probeError,unsupportedReason} from './integrationCatalog';
   import {AuthApiError,createIntegration,updateIntegration,rotateIntegrationSecret,type Integration} from './lib/api/auth';
@@ -32,9 +33,15 @@
   export function open(id:string,inst?:Integration){
     if(!signedIn()){reauth();return;}
     // Always start from this integration's own values; nothing from a previous dialog survives.
-    kind=id;existing=inst;values=initialValues(id,inst);errors={};formError='';reveal={};busy=false;
+    kind=id;existing=inst;values=initialValues(id,inst);errors={};formError='';errorSource='';reveal={};busy=false;
     chooser?.close();
     dialog.showModal();
+  }
+  let errorSource:'client'|'server'|''='';
+  /** Move focus to the first field flagged invalid so keyboard and screen-reader users land on the problem. */
+  async function focusFirstInvalid(){
+    await tick();
+    dialog?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
   }
   function wipe(){values={};reveal={};}
   function message(e:unknown){
@@ -45,7 +52,13 @@
       if(fe.some(f=>f.code==='SECRET_STORE_UNAVAILABLE'))return probeError('SECRET_STORE_UNAVAILABLE',en);
       if(e.status===409)return probeError('STALE_REVISION',en);
       if(e.status===401||e.status===403)return en?'Sign in again to save.':'Masuk kembali untuk menyimpan.';
-      if(fe.length)return en?'Check the highlighted fields.':'Periksa kolom yang ditandai.';
+      if(fe.length){
+        // Fields this form does not render would otherwise fail silently: name them in the banner.
+        const shown=new Set((def?.fields??[]).map(x=>x.key));
+        const extra=fe.filter(f=>!shown.has(f.field)).map(f=>f.field+' — '+(probeError(f.code,en)||f.code));
+        errorSource='server';
+        return (en?'The server rejected some fields.':'Server menolak beberapa kolom.')+(extra.length?' '+extra.join('; ')+'.':'');
+      }
     }
     return en?'Request failed. Reload to check the current state.':'Permintaan gagal. Muat ulang untuk memeriksa status.';
   }
@@ -53,8 +66,8 @@
     if(busy)return;
     if(!signedIn()){dialog.close();reauth();return;}
     errors=validate(kind,values,en,hasSecret);
-    if(Object.keys(errors).length){formError=en?'Check the highlighted fields.':'Periksa kolom yang ditandai.';return;}
-    busy=true;formError='';
+    if(Object.keys(errors).length){errorSource='client';formError=en?'Check the highlighted fields.':'Periksa kolom yang ditandai.';focusFirstInvalid();return;}
+    busy=true;formError='';errorSource='';
     try{
       const p=payload(kind,values);
       let next:Integration;
@@ -64,10 +77,10 @@
       }else next=await createIntegration({kind,name:p.name,config:p.config,secret:p.secret});
       saved(next);
       wipe();dialog.close();
-    }catch(e){formError=message(e);await reload();}
+    }catch(e){formError=message(e);await reload();focusFirstInvalid();}
     finally{for(const f of def?.fields??[])if(f.target==='secret'&&values[f.key])values[f.key]='';busy=false;}
   }
-  function onClose(){wipe();errors={};formError='';existing=undefined;}
+  function onClose(){wipe();errors={};formError='';errorSource='';existing=undefined;}
   const id=(f:FieldDef)=>'ig-form-'+f.key.replace(/_/g,'-');
 </script>
 
@@ -96,15 +109,16 @@
   </div>
   <form on:submit|preventDefault={submit} autocomplete="off" novalidate>
     <div class="dialog-body"><div class="od-stack g16">
-      {#if formError}<p class="notice danger" role="alert" data-ig-form-error>{formError}</p>{/if}
+      {#if formError}<p class="notice danger" role="alert" data-ig-form-error data-ig-error-source={errorSource}>{formError}</p>{/if}
       {#if def?.intro}<p class="muted">{tr(def.intro,en)}</p>{/if}
       {#each (def?.fields??[]).filter(x=>visible(x,values)) as f (kind+':'+f.key)}
         {@const bad=errors[f.key]}
         {@const mandatory=f.target==='secret'?needsSecret&&!hasSecret:!!f.required}
         {#if f.type==='checkbox'}
           <div class="od-field field ig-check">
-            <label class="od-row g8"><input id={id(f)} type="checkbox" disabled={busy||(!!f.enabledBy&&values[f.enabledBy]!==true)} bind:checked={values[f.key] as boolean}/><span>{tr(f.label,en)}</span></label>
+            <label class="od-row g8"><input id={id(f)} type="checkbox" disabled={busy||(!!f.enabledBy&&values[f.enabledBy]!==true)} bind:checked={values[f.key] as boolean} aria-invalid={!!bad} aria-describedby={bad?id(f)+'-err':undefined}/><span>{tr(f.label,en)}</span></label>
             {#if f.hint}<small>{tr(f.hint,en)}</small>{/if}
+            {#if bad}<small class="err" id={id(f)+'-err'} role="alert" data-ig-field-error={f.key}>{bad}</small>{/if}
           </div>
         {:else}
           <div class="od-field field">

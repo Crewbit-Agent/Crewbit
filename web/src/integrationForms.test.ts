@@ -92,3 +92,16 @@ test('an endpoint cannot be both unauthenticated and carry a credential (T20 Rou
   expect(validate('openai',{...v,secret:''},true,false).allow_unauthenticated).toBeUndefined();
   expect(validate('openai',{...v,allow_unauthenticated:false},true,false).allow_unauthenticated).toBeUndefined();
 });
+
+test('Anthropic-compatible setup saves with only a URL and a key: models and default model are optional, and the URL hint covers both forms',()=>{
+  const base={name:'Anthropic',base_url:'https://router.example.com/v1',allow_local:true,secret:'k',models:'',default_model:''};
+  expect(validate('anthropic',base as never,true,false)).toEqual({});
+  expect(payload('anthropic',{...initialValues('anthropic'),...base} as never).config.models).toEqual([]);
+  const hint=forms.anthropic!.fields.find(f=>f.key==='base_url')!.hint!.join(' ');
+  expect(hint).toContain('/v1/messages');
+});
+test('a ticked unauthenticated option with a credential yields a visible field error on that checkbox, not a silent failure',()=>{
+  const e=validate('anthropic',{...initialValues('anthropic'),name:'A',base_url:'https://r.example/v1',allow_local:true,allow_unauthenticated:true,secret:'k'} as never,true,false);
+  expect(Object.keys(e)).toEqual(['allow_unauthenticated']);
+  expect(e.allow_unauthenticated).toMatch(/credential/i);
+});
