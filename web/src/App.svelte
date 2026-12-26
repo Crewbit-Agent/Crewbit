@@ -429,8 +429,10 @@
       {#key selectedProject?.id}<Usage {locale} {projects} initial={selectedProject?.id}/>{/key}
     {:else if activeRoute==='Agent Health'||activeRoute==='Recovery Center'}
       {#key activeRoute}<Monitoring health={activeRoute==='Agent Health'} {locale} {navigate}/>{/key}
-    {:else if activeRoute==='Agents'||activeRoute==='Skills'||activeRoute==='Workflows'}
-      {#key activeRoute}<Automation kind={activeRoute==='Agents'?'agents':activeRoute==='Skills'?'skills':'workflows'} {locale} {projects} registry={agentRegistry} reauth={()=>{clearProject();projects=[];view='login';}}/>{/key}
+    {:else if activeRoute==='Skills'}
+      {#await import('./Skills.svelte') then {default:Skills}}<Skills {locale} reauth={()=>{clearProject();projects=[];view='login';}}/>{/await}
+    {:else if activeRoute==='Agents'||activeRoute==='Workflows'}
+      {#key activeRoute}<Automation kind={activeRoute==='Agents'?'agents':'workflows'} {locale} {projects} registry={agentRegistry} reauth={()=>{clearProject();projects=[];view='login';}}/>{/key}
     {:else if activeRoute === 'Project History' || activeRoute === 'Template Library'}
       {#key activeRoute}<Catalog archive={activeRoute==='Project History'} {locale} {navigate} reauth={()=>{clearProject();projects=[];view='login';}}/>{/key}
     {:else if activeRoute === 'Knowledge Base'}

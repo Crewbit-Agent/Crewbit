@@ -5,6 +5,7 @@ import {registerUiRegressionTests, openProjects} from './ui-regressions';
 import {registerFixedNavTests} from './fixed-nav';
 import {registerGlobalHeaderTests} from './global-header';
 import {registerWorkspaceSelectorTests} from './workspace-selector';
+import {registerSkillTests} from './skills';
 import {registerBreadcrumbTests} from './breadcrumb';
 import {registerBottomNavTests} from './bottom-nav';
 import {registerIntegrationTests} from './integrations';
@@ -947,7 +948,7 @@ test('catalog: immutable drafts, pin CAS and archived project coverage',async({p
 
 test('automation: manual drafts, isolated revisions and no activation',async({page,request,baseURL})=>{
   const {origin,headers}=await libraryFixture(page,baseURL!,'automation');
-  const kinds=['agents','skills','workflows'];
+  const kinds=['agents','workflows'];
   const input={name:'Map',content:'Plan',category:'custom'};
   for(const kind of kinds){
     const url='/api/v1/'+kind;
@@ -966,12 +967,6 @@ test('automation: manual drafts, isolated revisions and no activation',async({pa
       await (await import('./compare-shell')).compareShell(page,false,kind);
     }
   }
-  await page.goto('/#/skills');
-  await expect(page.locator('.aw-page .empty h3')).toHaveText(/No skills yet|Belum ada skill/);
-  await expect(page.locator('.aw-page .empty')).toContainText(/import SKILL.md|impor SKILL.md/);
-  await expect(page.locator('.aw-page .empty [data-action=skImport]')).toBeDisabled();
-  await expect(page.locator('#sk-scope')).toBeEnabled();
-  await expect(page.locator('#sk-sort option:checked')).toHaveText(/Last activity|Aktivitas terakhir/);
   await page.goto('/#/workflows');
   await expect(page.locator('.aw-page .empty h3')).toHaveText(/No results|Tidak ada hasil/);
   await expect(page.locator('#wf-trigger')).toBeEnabled();
@@ -983,10 +978,10 @@ test('automation: manual drafts, isolated revisions and no activation',async({pa
   await page.locator('#auth-login-password').fill(ownerSecret);
   await page.locator('[data-auth-submit]').click();
   const modal=page.locator('dialog[open]');
-  for(const [i,kind] of kinds.entries()){
-    await page.setViewportSize({width:i===1?390:1440,height:900});
+  for(const kind of kinds){
+    await page.setViewportSize({width:kind==='workflows'?390:1440,height:900});
     await page.evaluate(k=>{location.hash='#/'+k;},kind);
-    const prefix=['ag','sk','wf'][i]!;
+    const prefix=kind==='agents'?'ag':'wf';
     await page.locator('[data-action='+prefix+'New]').click();
     await modal.locator('#field-name').fill(kind+' atlas');
     await modal.locator('#field-content').fill('Review\nPlan');
@@ -1303,6 +1298,7 @@ registerUiRegressionTests();
 registerFixedNavTests();
 registerGlobalHeaderTests();
 registerWorkspaceSelectorTests();
+registerSkillTests();
 registerBreadcrumbTests();
 registerBottomNavTests();
 registerIntegrationTests();

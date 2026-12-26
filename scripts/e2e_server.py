@@ -18,6 +18,9 @@ if hint := os.environ.get("CREWBIT_E2E_HINT"):
 # installed (no fake executables, no simulated runtimes). Real runtimes are verified live (LIVE_VERIFICATION.md).
 bin_dir = Path(data_dir) / "bin"
 bin_dir.mkdir()
+# Authorised server-side folder for the Skill local-folder import test (empty; the test creates its fixtures here).
+skill_dir = Path(data_dir) / "skill-imports"
+skill_dir.mkdir()
 os.execve(binary, [str(binary)], {
     "CREWBIT_BOOTSTRAP_ENABLED": "true",
     "CREWBIT_PUBLIC_ORIGIN": "http://127.0.0.1:18080",
@@ -28,4 +31,5 @@ os.execve(binary, [str(binary)], {
     "CREWBIT_DATABASE_PATH": str(Path(data_dir) / "crewbit.sqlite"),
     # Throwaway credential-store key (T20); created 0600 on first stored credential.
     "CREWBIT_MASTER_KEY_FILE": str(Path(data_dir) / "master.key"),
+    "CREWBIT_SKILL_IMPORT_DIRS": str(skill_dir),
 })

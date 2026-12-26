@@ -1,0 +1,35 @@
+/* Skill Registry (#184). Additive, existing tokens only; opendesign/*.css stays untouched. */
+.sk-page .page-heading p{margin:0;max-width:62ch}
+.sk-card{position:relative}
+.sk-card-main{display:flex;flex-direction:column;gap:12px;min-width:0}
+.sk-open{display:block;width:100%;padding:0;border:0;background:none;color:inherit;text-align:start;cursor:pointer;font:inherit}
+.sk-open:focus-visible{outline:2px solid var(--primary);outline-offset:3px;border-radius:8px}
+.od-clamp-3{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.sk-menu-wrap{position:relative;flex:none}
+.sk-menu{position:absolute;inset-block-start:calc(100% + 4px);inset-inline-end:0;z-index:30;min-width:190px;padding:6px;display:flex;flex-direction:column;gap:2px;background:var(--surface);border:1px solid var(--border);border-radius:14px;box-shadow:var(--shadow)}
+.sk-menu hr{margin:4px 2px}
+.sk-menu .menu-item{padding:8px 10px;font-size:var(--sm)}
+.sk-menu .sk-danger{color:var(--danger)}
+.sk-notice{margin:0 0 12px;padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:color-mix(in srgb,var(--success) 10%,var(--surface))}
+.sk-error{margin:0;color:var(--danger);overflow-wrap:anywhere}
+.sk-warn{display:flex;align-items:flex-start;gap:10px;margin:0;padding:10px 12px;border:1px solid var(--line);border-radius:12px;font-size:var(--sm);overflow-wrap:anywhere}
+.sk-warn>.od-icon{flex:none;margin-top:2px}
+.sk-methods{display:flex;flex-direction:column;gap:10px}
+.sk-method{display:flex;align-items:center;gap:14px;width:100%;padding:12px 14px;border:1px solid var(--border);border-radius:14px;background:var(--surface);color:inherit;text-align:start;cursor:pointer;font:inherit}
+.sk-method>.od-field{flex:1;min-width:0}
+.sk-method:hover{border-color:var(--input);background:color-mix(in srgb,var(--surface) 92%,var(--primary))}
+.sk-method:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.sk-facts{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:8px 16px;margin:0}
+.sk-facts dt{color:var(--muted)}
+.sk-facts dd{margin:0;overflow-wrap:anywhere}
+.sk-files{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;max-height:220px;overflow:auto}
+.sk-files li{display:flex;align-items:center;gap:8px;min-width:0}
+.sk-files li>small{margin-inline-start:auto;color:var(--muted)}
+.sk-preview{max-height:320px;overflow:auto;padding:12px;border:1px solid var(--line);border-radius:12px}
+.sk-raw,.sk-preview pre{margin:0;max-height:320px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:var(--sm)}
+.sk-mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:var(--sm)}
+.sk-dialog .dialog-body{max-height:min(70dvh,640px);overflow:auto}
+.sk-candidate{justify-content:flex-start;max-width:100%}
+@media(max-width:560px){.sk-facts{grid-template-columns:minmax(0,1fr)}.sk-facts dt{margin-top:6px}}
+.sk-page .muted,.sk-dialog .muted,.sk-method small,.sk-method .od-icon{color:var(--secondary)}
+small.sk-error,p.sk-error{color:var(--danger)}

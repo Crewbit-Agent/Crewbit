@@ -43,6 +43,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return (await response.json()) as T;
 }
 
+/** Shared request helper (session cookie, CSRF, problem+json errors) for feature API modules. */
+export const apiRequest = request;
+
 export async function getAuthStatus(): Promise<AuthStatus> {
   return request<AuthStatus>('/api/v1/auth/status');
 }

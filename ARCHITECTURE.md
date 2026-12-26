@@ -125,6 +125,9 @@ Selected: `tokio-rustls 0.26` (`default-features=false`, features `ring`,`tls12`
 
 States are never inferred upward: `detected` (installed) < `connected` (credential or CLI session verified) < `execution_ready` (a smoke task succeeded and the configuration is unchanged). Task dispatch, scheduling, cancellation and checkpoint coordination are owned by later approved tasks (agent registry/workflows T17–T18, release/regression T23); T20 delivers the verified adapter surface they will consume and does not simulate them.
 
+## Skill Registry (#184)
+One registry (`skills`, `skill_revisions`, `skill_files`) for Built-in, Imported and Custom skills in the open Agent Skills package format; logic lives in `crewbit-store` (`skill_package.rs` parsing/validation/ZIP export, `repo/skills.rs` lifecycle/seed/resolve, embedded `builtin-skills/`), HTTP and importers in `crewbit-server` (`documents/skills.rs`, `documents/skill_import.rs`). Content is stored in SQLite as immutable revisions (no managed filesystem paths, no extraction), built-ins are installed idempotently at store open, and the registry is Engine-agnostic: `SkillRepository::resolve` is the internal retrieval contract for future execution adapters (see SKILLS.md). No Engine skill injection is implemented or claimed. Importers need no new dependency (outbound client, hand-written frontmatter parser, stored-ZIP writer).
+
 ## Product vocabulary vs technical terms
 The UI says Crew / Crew Member (agents), Engine (agent harness or runtime), Brain (provider + model), Skills, Tools (MCP) and Knowledge; this document and the code keep `agent`, `runtime`, `provider`, `model`, `integration`. The mapping, the integration categories and the rationale are in [TERMINOLOGY.md](TERMINOLOGY.md). In the capability matrix above, "runtime" rows are Engines, "LLM providers" are Brains, and MCP is a Tool. The Crewbit Orchestrator remains Crewbit's own; Engines only execute assigned work and Hermes stays optional.
 

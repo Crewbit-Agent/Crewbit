@@ -112,6 +112,16 @@ impl StoreOptions {
                 source,
             })?;
 
+        // Built-in Skills are installed idempotently at every start (no network, no duplicates).
+        crate::repo::SkillRepository::seed(&pool)
+            .await
+            .map_err(|e| {
+                StoreError::Config(format!(
+                    "skill registry initialisation failed: {}",
+                    e.code()
+                ))
+            })?;
+
         Ok(pool)
     }
 }

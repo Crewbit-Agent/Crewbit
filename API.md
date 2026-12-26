@@ -45,7 +45,7 @@ Notation GET/POST/PATCH/DELETE; actions explicit POST. Project paths P=/projects
 | Knowledge | GET/POST /knowledge/notes; GET/PATCH /:id/draft; POST /:id/validate,/sync,/resolve-conflict,/restore; GET /:id/versions; GET /knowledge/search?q=&project_id=; GET/PATCH /knowledge/preferences; POST /knowledge/vault/validate, /preview-sync, /sync, /disconnect; GET /knowledge/vault/status |
 | Project history | GET /history, /history/:project_id; POST /:project_id/extract,/reuse,/restore |
 | Agents | GET/POST /agents; GET/PATCH/DELETE /:id; POST /:id/clone,/enable,/disable,/start,/pause,/resume,/stop,/restart,/reassign; GET /:id/runs,/health; GET/POST /agent-adapters; GET/PATCH /agent-adapters/:id; POST /agent-adapters/:id/probe, /enable, /disable |
-| Skills | GET/POST /skills; GET/PATCH/DELETE /:id; POST /import, /:id/validate,/enable,/disable,/rollback,/clone; GET /:id/versions,/export |
+| Skills (#184) | GET/POST /skills (search: q, origin, category, enabled); GET/PATCH/DELETE /:id (PATCH Custom only, base_revision required; DELETE Custom/Imported only); POST /:id/enabled,/duplicate; GET /:id/export (ZIP), /:id/files?path=; GET /skills/capabilities; POST /skills/imports/preview; POST /skills/imports/:token/confirm; DELETE /skills/imports/:token. See SKILLS.md |
 | Workflows | GET/POST /workflows; GET/PATCH/DELETE /:id; POST /:id/validate,/dry-run,/run,/enable,/disable,/rollback; GET /:id/runs,/versions; POST /runs/:rid/pause,/resume,/cancel,/approve |
 | Health | GET /health/agents, /health/providers, /health/incidents; GET public minimal /healthz (no info); /readyz internal |
 | Recovery | GET /recovery/incidents, /:id; POST /:id/retry,/resume,/restore-checkpoint,/reassign,/escalate,/resolve |
@@ -231,14 +231,17 @@ or nonempty projects with all tasks done and completed, with live local counts
 including connection-fenced release observations. Counts are not archive snapshots.
 
 ### Automation authoring slice
-Owner-only GET/POST /api/v1/{agents,skills,workflows}, PATCH /:id and GET
+Owner-only GET/POST /api/v1/{agents,workflows}, PATCH /:id and GET
 /:id/versions operate on local inert drafts only (200 latest summaries,
 50 latest revisions per draft). Writes require CSRF. Supply name (1–100
 characters), category and content (up to 30000 bytes); PATCH also requires
 row_version, with stale or wrong-kind writes rejected as 409. Agents use
-custom instructions, skills global Markdown, and manual workflows a linear
+custom instructions and manual workflows a linear
 outline of 1–32 nonempty lines of up to 200 characters. These records are
 not runtime identities, validated skills, executable DAGs or authorizations.
+
+### Skill Registry (#184)
+Owner-only, CSRF on writes. `skills` replaces the earlier inert skill drafts (those are migrated once as Custom skills). Errors use the shared problem format with stable field codes, e.g. `SKILL_NAME_TAKEN`, `SKILL_NAME_RESERVED`, `SKILL_PROTECTED` (Built-in removal), `SKILL_READ_ONLY` (editing Built-in/Imported), `SKILL_REVISION_CONFLICT`, `UNSAFE_PATH`, `UNSAFE_ENTRY`, `FRONTMATTER_*`, `PATH_NOT_ALLOWED`, `SOURCE_*`, and the outbound codes (`ENDPOINT_BLOCKED`, `REDIRECT_NOT_FOLLOWED`, ...). Import is two-step: `imports/preview` fetches and validates (nothing is stored except a 15-minute in-memory review token, max 8), `imports/:token/confirm` installs exactly the reviewed content. `GET /skills` returns metadata only; content is read per skill or per file.
 
 ### Local monitoring
 Owner-only GET /api/v1/recovery/incidents returns at most 200 current job

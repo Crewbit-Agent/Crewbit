@@ -2151,118 +2151,6 @@
         ]
       }
     },
-    "/api/v1/skills": {
-      "get": {
-        "summary": "Owner-only inert skills drafts",
-        "responses": {
-          "200": {
-            "description": "Local drafts",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/AutomationSummary"
-                  }
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "summary": "Owner-only inert skills drafts",
-        "responses": {
-          "201": {
-            "description": "Local drafts",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AutomationSummary"
-                }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AutomationCreate"
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/skills/{id}": {
-      "patch": {
-        "summary": "Owner-only inert skills drafts",
-        "responses": {
-          "200": {
-            "description": "Local drafts",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AutomationSummary"
-                }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AutomationEdit"
-              }
-            }
-          }
-        },
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "in": "path"
-          }
-        ]
-      }
-    },
-    "/api/v1/skills/{id}/versions": {
-      "get": {
-        "summary": "Owner-only inert skills drafts",
-        "responses": {
-          "200": {
-            "description": "Local drafts",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/AutomationRevision"
-                  }
-                }
-              }
-            }
-          }
-        },
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "in": "path"
-          }
-        ]
-      }
-    },
     "/api/v1/workflows": {
       "get": {
         "summary": "Owner-only inert workflows drafts",
@@ -4359,6 +4247,416 @@
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    },
+    "/api/v1/skills": {
+      "get": {
+        "summary": "Owner-only Skill Registry: search and list (metadata only)",
+        "parameters": [
+          {
+            "name": "q",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "in": "query"
+          },
+          {
+            "name": "origin",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "in": "query"
+          },
+          {
+            "name": "category",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "in": "query"
+          },
+          {
+            "name": "enabled",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            },
+            "in": "query"
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Skills and registry counts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillList"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Owner-only Skill Registry: create a Custom skill",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkillFields"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillSummary"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/skills/capabilities": {
+      "get": {
+        "summary": "Owner-only Skill Registry: import capabilities and limits",
+        "responses": {
+          "200": {
+            "description": "Capabilities",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillCapabilities"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/skills/{id}": {
+      "get": {
+        "summary": "Owner-only Skill Registry: inspect one skill",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Skill with SKILL.md, files and revisions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillDetail"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "summary": "Owner-only Skill Registry: edit a Custom skill (new revision)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkillFields"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillSummary"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Owner-only Skill Registry: remove a Custom or Imported skill",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          }
+        }
+      }
+    },
+    "/api/v1/skills/{id}/enabled": {
+      "post": {
+        "summary": "Owner-only Skill Registry: enable or disable",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkillEnabled"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillSummary"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/skills/{id}/duplicate": {
+      "post": {
+        "summary": "Owner-only Skill Registry: duplicate into a Custom skill",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkillDuplicate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillSummary"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/skills/{id}/export": {
+      "get": {
+        "summary": "Owner-only Skill Registry: export as a standard skill folder ZIP",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ZIP archive",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/skills/{id}/files": {
+      "get": {
+        "summary": "Owner-only Skill Registry: read one supporting file (lazy)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "path"
+          },
+          {
+            "name": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "query"
+          },
+          {
+            "name": "revision",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "File",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillFile"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/skills/imports/preview": {
+      "post": {
+        "summary": "Owner-only Skill Registry: fetch and validate a skill for owner review (nothing is installed)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkillImportRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Import review",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillImportReview"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/skills/imports/{token}/confirm": {
+      "post": {
+        "summary": "Owner-only Skill Registry: install a reviewed import",
+        "parameters": [
+          {
+            "name": "token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkillImportConfirm"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Installed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillInstalled"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/skills/imports/{token}": {
+      "delete": {
+        "summary": "Owner-only Skill Registry: cancel a staged import",
+        "parameters": [
+          {
+            "name": "token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Cancelled"
           }
         }
       }
@@ -7075,6 +7373,670 @@
           },
           "resolved": {
             "type": "boolean"
+          }
+        }
+      },
+      "SkillSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "description",
+          "category",
+          "origin",
+          "enabled",
+          "revision",
+          "digest",
+          "has_scripts",
+          "file_count",
+          "total_bytes",
+          "created_at",
+          "updated_at",
+          "source_kind",
+          "source_ref",
+          "source_revision"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "string",
+            "enum": [
+              "builtin",
+              "imported",
+              "custom"
+            ]
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "revision": {
+            "type": "integer"
+          },
+          "digest": {
+            "type": "string"
+          },
+          "has_scripts": {
+            "type": "boolean"
+          },
+          "file_count": {
+            "type": "integer"
+          },
+          "total_bytes": {
+            "type": "integer"
+          },
+          "source_kind": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source_ref": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source_revision": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": "integer"
+          },
+          "updated_at": {
+            "type": "integer"
+          }
+        }
+      },
+      "SkillFileInfo": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "size",
+          "sha256",
+          "is_script"
+        ],
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "is_script": {
+            "type": "boolean"
+          }
+        }
+      },
+      "SkillRevisionInfo": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "revision",
+          "digest",
+          "created_at"
+        ],
+        "properties": {
+          "revision": {
+            "type": "integer"
+          },
+          "digest": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "integer"
+          }
+        }
+      },
+      "SkillDetail": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "description",
+          "category",
+          "origin",
+          "enabled",
+          "revision",
+          "digest",
+          "has_scripts",
+          "file_count",
+          "total_bytes",
+          "created_at",
+          "updated_at",
+          "source_kind",
+          "source_ref",
+          "source_revision",
+          "skill_md",
+          "files",
+          "revisions"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "string",
+            "enum": [
+              "builtin",
+              "imported",
+              "custom"
+            ]
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "revision": {
+            "type": "integer"
+          },
+          "digest": {
+            "type": "string"
+          },
+          "has_scripts": {
+            "type": "boolean"
+          },
+          "file_count": {
+            "type": "integer"
+          },
+          "total_bytes": {
+            "type": "integer"
+          },
+          "source_kind": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source_ref": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source_revision": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": "integer"
+          },
+          "updated_at": {
+            "type": "integer"
+          },
+          "skill_md": {
+            "type": "string"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkillFileInfo"
+            }
+          },
+          "revisions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkillRevisionInfo"
+            }
+          }
+        }
+      },
+      "SkillCounts": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "total",
+          "builtin",
+          "imported",
+          "custom",
+          "enabled"
+        ],
+        "properties": {
+          "total": {
+            "type": "integer"
+          },
+          "builtin": {
+            "type": "integer"
+          },
+          "imported": {
+            "type": "integer"
+          },
+          "custom": {
+            "type": "integer"
+          },
+          "enabled": {
+            "type": "integer"
+          }
+        }
+      },
+      "SkillList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "counts",
+          "categories"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkillSummary"
+            }
+          },
+          "counts": {
+            "$ref": "#/components/schemas/SkillCounts"
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "SkillFields": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "description",
+          "category",
+          "instructions"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "instructions": {
+            "type": "string"
+          },
+          "base_revision": {
+            "type": "integer"
+          }
+        }
+      },
+      "SkillEnabled": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        }
+      },
+      "SkillDuplicate": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "SkillFile": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "size",
+          "binary",
+          "text"
+        ],
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer"
+          },
+          "binary": {
+            "type": "boolean"
+          },
+          "text": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "SkillCapabilities": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "import",
+          "limits"
+        ],
+        "properties": {
+          "import": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "github",
+              "url",
+              "upload",
+              "local",
+              "local_roots"
+            ],
+            "properties": {
+              "github": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": "boolean"
+              },
+              "upload": {
+                "type": "boolean"
+              },
+              "local": {
+                "type": "boolean"
+              },
+              "local_roots": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "limits": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "max_skill_md_bytes",
+              "max_file_bytes",
+              "max_files",
+              "max_total_bytes"
+            ],
+            "properties": {
+              "max_skill_md_bytes": {
+                "type": "integer"
+              },
+              "max_file_bytes": {
+                "type": "integer"
+              },
+              "max_files": {
+                "type": "integer"
+              },
+              "max_total_bytes": {
+                "type": "integer"
+              }
+            }
+          }
+        }
+      },
+      "SkillImportRequest": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "url"
+            ],
+            "properties": {
+              "kind": {
+                "enum": [
+                  "github",
+                  "url"
+                ]
+              },
+              "url": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "files"
+            ],
+            "properties": {
+              "kind": {
+                "const": "upload"
+              },
+              "files": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "path",
+                    "content_base64"
+                  ],
+                  "properties": {
+                    "path": {
+                      "type": "string"
+                    },
+                    "content_base64": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "path"
+            ],
+            "properties": {
+              "kind": {
+                "const": "local"
+              },
+              "path": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "SkillImportReview": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "token",
+          "slug",
+          "name",
+          "description",
+          "category",
+          "source_kind",
+          "source_ref",
+          "source_revision",
+          "digest",
+          "files",
+          "total_bytes",
+          "has_scripts",
+          "warnings",
+          "instructions_preview",
+          "existing"
+        ],
+        "properties": {
+          "token": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "source_kind": {
+            "type": "string"
+          },
+          "source_ref": {
+            "type": "string"
+          },
+          "source_revision": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "digest": {
+            "type": "string"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "path",
+                "size",
+                "is_script",
+                "binary"
+              ],
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "size": {
+                  "type": "integer"
+                },
+                "is_script": {
+                  "type": "boolean"
+                },
+                "binary": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "total_bytes": {
+            "type": "integer"
+          },
+          "has_scripts": {
+            "type": "boolean"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "instructions_preview": {
+            "type": "string"
+          },
+          "existing": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "origin",
+                  "same_content"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "origin": {
+                    "type": "string"
+                  },
+                  "same_content": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      "SkillImportConfirm": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "replace": {
+            "type": "boolean"
+          }
+        }
+      },
+      "SkillInstalled": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "skill",
+          "outcome"
+        ],
+        "properties": {
+          "skill": {
+            "$ref": "#/components/schemas/SkillSummary"
+          },
+          "outcome": {
+            "enum": [
+              "created",
+              "updated",
+              "unchanged"
+            ]
           }
         }
       }

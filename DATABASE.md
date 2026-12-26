@@ -53,9 +53,11 @@ Notation PK=id unless stated; FK references indicated; UQ unique; columns listed
 | agent_adapters | id, kind, transport, config_json (nonsecret), secret_ref nullable, enabled, config_revision, observed_version, capability_json, health, last_probe_at, safe_error_code |
 | agents | id, name, role, adapter_type, adapter_id FK agent_adapters (nullable if unconfigured), model_config_json, instruction, enabled, max_concurrency, capability_json, identity_id, last_heartbeat, last_progress |
 | agent_projects | agent_id, project_id, PK pair |
-| skills | id, name, scope, status, current_version_id |
-| skill_versions | id, skill_id, version_no, markdown, digest, permission_json, dependency_json, validated_at; UQ(skill_id,version_no), immutable |
-| agent_skills | agent_id, skill_id, version_id, PK pair |
+| skills (#184, migration 0021) | id, slug UQ, origin(builtin/imported/custom), category, enabled, current_revision, builtin_version, source_kind, source_ref (no secrets, no full local paths), created_at, updated_at |
+| skill_revisions (#184) | skill_id, revision, title, description, skill_md (verbatim), digest (SHA-256 of package), has_scripts, file_count, total_bytes, source_revision, created_at; PK(skill_id,revision), immutable (UPDATE trigger), cascade-deleted with the skill |
+| skill_files (#184) | skill_id, revision, path, size, sha256, is_script, content BLOB; PK(skill_id,revision,path), immutable, bounded (≤64 files, ≤256 KiB each, ≤2 MiB per package) |
+| skill_legacy_migrations (#184) | draft_id, skill_id: one-time carry-over of old `automation_drafts` skills |
+| crew_member_skills (planned, Functional Crew Management; see SKILLS.md) | crew_member_id, skill_id REFERENCES skills ON DELETE RESTRICT, PK pair; replaces the earlier `agent_skills` plan |
 | workflows | id, name, scope_project_id, current_version_id, enabled, trigger_config_json |
 | workflow_versions | id, workflow_id, version_no, graph_json, digest; UQ(workflow_id,version_no), immutable |
 | workflow_runs | id, workflow_version_id, project_id, task_id nullable, state, correlation_id, started_at, ended_at |

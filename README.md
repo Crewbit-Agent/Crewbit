@@ -274,5 +274,8 @@ On first startup, the local runner enables the existing secure owner setup flow;
 
 Use `make dev-hot` only when Svelte HMR is explicitly needed; it starts the backend and Vite on the configured frontend port. `make dev-backend` and `make dev-frontend` remain standalone commands. Agent worktrees should set `CREWBIT_RUNTIME_DIR`, `CREWBIT_BACKEND_PORT`, and `CREWBIT_FRONTEND_PORT` to isolate runtime state and ports.
 
+## Skills
+Workspace → **Skills** is a local Skill Registry: 20 Built-in skills (Planning, Design & Architecture, Development, Quality & Security, Operations, Knowledge), plus Imported (GitHub, https URL, upload, authorised server folder) and Custom skills, all as open Agent Skills (`SKILL.md`) packages stored in SQLite with immutable revisions. Imports are reviewed before saving and scripts are never executed. See [SKILLS.md](SKILLS.md) for the catalog, user guide, security boundaries and the Crew assignment contract.
+
 ## Terminology
 User-facing vocabulary (Crew, Crew Member, Engine, Brain, Skills, Tools, Knowledge) is defined in [TERMINOLOGY.md](TERMINOLOGY.md); technical identifiers in code, API and database are unchanged.
