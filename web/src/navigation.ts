@@ -3,6 +3,9 @@ export const groups = [
   { "key": "workspace", "home": "overview", "icon": "layout-dashboard", "label": ["Workspace", "Ruang Kerja"], items: [
     {"route": "overview", "label": ["Overview", "Ringkasan"], "icon": "layout-dashboard"},
     {"route": "projects", "label": ["Projects", "Proyek"], "icon": "folder-closed"},
+    {"route": "agents", "label": ["Crew", "Crew"], "icon": "bot"},
+    {"route": "skills", "label": ["Skills", "Skill"], "icon": "sparkles"},
+    {"route": "workflows", "label": ["Workflows", "Alur Kerja"], "icon": "workflow"},
   ] },
   { "key": "development", "home": "kanban", "icon": "kanban", "label": ["Development", "Pengembangan"], items: [
     {"route": "prd", "label": ["PRD Studio", "Studio PRD"], "icon": "file-text"},
@@ -23,11 +26,6 @@ export const groups = [
     {"route": "templates", "label": ["Template Library", "Pustaka Template"], "icon": "layout-grid"},
     {"route": "knowledge", "label": ["Knowledge Base", "Basis Pengetahuan"], "icon": "book-open"},
     {"route": "history", "label": ["Project History", "Riwayat Proyek"], "icon": "history"},
-  ] },
-  { "key": "automation", "home": "agents", "icon": "workflow", "label": ["Automation", "Otomasi"], items: [
-    {"route": "agents", "label": ["Crew", "Crew"], "icon": "bot"},
-    {"route": "skills", "label": ["Skills", "Skill"], "icon": "sparkles"},
-    {"route": "workflows", "label": ["Workflows", "Alur Kerja"], "icon": "workflow"},
   ] },
   { "key": "monitoring", "home": "health", "icon": "activity", "label": ["Monitoring", "Pemantauan"], items: [
     {"route": "health", "label": ["Crew Health", "Kesehatan Crew"], "icon": "heart-pulse"},

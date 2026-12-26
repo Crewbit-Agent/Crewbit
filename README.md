@@ -83,14 +83,14 @@ Crewbit is designed around 27 integrated modules across seven workspace categori
 
 | Category | Modules |
 |---|---|
-| Workspace | Overview, Projects |
+| Workspace | Overview, Projects, Crew, Skills, Workflows |
 | Development | PRD Studio, Prototype Studio, Kanban, Roadmap, Wiki Codebase |
 | Source Control | Repository, Issues, Branches, Pull Requests, CI/CD, Releases |
 | Knowledge | Template Library, Knowledge Base, Project History |
-| Automation | Agent Management, Skill Management, Workflow Management |
-| Monitoring | Agent Health, Recovery Center, Execution Logs, Token & Cost Usage, Resource Monitor |
+| Monitoring | Crew Health, Recovery Center, Execution Logs, Token & Cost Usage, Resource Monitor |
 | System | Integrations, Notifications, Settings |
 
+**Navigation hierarchy.** The primary bar is always `Workspace | Development | Source Control | Knowledge | More`. *More* holds only **Monitoring** and **System** and stays visible (highlighted) while either is active; there is no Automation section (Crew, Skills and Workflows are Workspace modules; their routes `#/agents`, `#/skills`, `#/workflows` are unchanged). At >840 px the primary bar and the section's secondary tabs are shown, breadcrumbs are hidden, and Theme/Language live in the header (at ≤1020 px they move into the avatar menu because the header can no longer fit them). At ≤840 px the primary bar becomes a floating translucent bottom bar (safe-area aware, labels collapse while scrolling and return after 300 ms idle, no motion with `prefers-reduced-motion`), the header shows Search, Notifications and the avatar (last), and breadcrumbs are visible. Source: `web/src/navigation.ts`, `Shell.svelte`, `BottomNav.svelte`. Product terms: Crew (who), Engine (how), Brain (intelligence), Skills, Tools, Knowledge; integration names such as Hermes Agent, OpenCode, Codex and Claude Code keep their official names.
 ## Agent Ecosystem
 
 Crewbit is designed to support multiple AI agent runtimes through modular adapters.
