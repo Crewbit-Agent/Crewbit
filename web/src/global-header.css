@@ -6,12 +6,12 @@
  * the single responsive source of truth. */
 #shell .tools :is(.cmd-btn,.bell){display:inline-flex}
 @media(max-width:430px){#shell .tools .user{display:inline-flex}} /* shell.css hides the avatar here; it must stay the last action */
-@media(min-width:1021px){#shell .tools .divider{display:block}}
-@media(min-width:841px) and (max-width:1120px){#shell .tools .divider{margin-inline:2px}}
-/* Below 1020px the five fixed nav items plus the full action group (with Indonesian labels) no
- * longer fit, so Theme/Language move into the avatar menu; the shell measures this state. */
+@media(min-width:1261px){#shell .tools .divider{display:block}}
+/* Up to 1260px the six fixed nav items plus the full action group (with Indonesian labels) no
+ * longer fit (measured: they overlap up to ~1260px, leaving headroom for wider platform fonts), so Theme/Language move into the
+ * avatar menu; the shell measures this state. */
+@media(max-width:1260px){#shell .tools :is(.quick,.divider){display:none}}
 @media(max-width:1020px){
- #shell .tools :is(.quick,.divider){display:none}
  #shell .tools :is(.cmd-btn,.bell,.user){min-width:40px;min-height:40px;justify-content:center}
 }
 /* With the hamburger gone the palette is the compact route navigator: let the sheet body scroll

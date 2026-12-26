@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { openRoute, project, signIn, snap } from './ui-regressions';
 
 // Adaptive floating bottom navigation (#140). Registered from foundation.spec.ts.
-const FULL = ['Workspace', 'Development', 'Source Control', 'Knowledge', 'More'];
+const FULL = ['Workspace', 'Integrations', 'Knowledge', 'Development', 'Monitoring', 'More'];
 const state = (page: Page) => page.locator('.bottom-nav').getAttribute('data-state');
 const wheel = async (page: Page, dy: number, steps = 1, gap = 60) => {
   await page.mouse.move(200, 300);
@@ -39,7 +39,7 @@ export function registerBottomNavTests() {
       if (!compact) continue;
       // exactly five items, fixed order, full accessible names, short visible labels, nothing promoted
       expect(await page.locator('.bottom-nav .bn-item').evaluateAll(n => n.map(e => e.getAttribute('aria-label')))).toEqual(FULL);
-      expect((await page.locator('.bottom-nav .bn-label').allInnerTexts()).map(t => t.trim())).toEqual(['Workspace', 'Development', 'Source', 'Knowledge', 'More']);
+      expect((await page.locator('.bottom-nav .bn-label').allInnerTexts()).map(t => t.trim())).toEqual(['Workspace', 'Integrations', 'Knowledge', 'Development', 'Monitoring', 'More']);
       await expect(page.locator('.bottom-nav .bn-item svg.od-icon > *')).toHaveCount(await page.locator('.bottom-nav .bn-item svg.od-icon > *').count());
       for (const icon of await page.locator('.bottom-nav .bn-item svg.od-icon').all()) expect(await icon.locator('> *').count()).toBeGreaterThan(0);
       await expect(page.locator('.bottom-nav [aria-current]')).toHaveCount(1);
@@ -68,8 +68,8 @@ export function registerBottomNavTests() {
     await signIn(page, origin);
     const id = await project(page, origin, 'bn-active');
     await page.setViewportSize({ width: 390, height: 844 });
-    const cases: [string, string][] = [['overview', 'workspace'], ['kanban', 'development'], ['repository', 'source'], ['templates', 'knowledge'],
-      ['agents', 'workspace'], ['skills', 'workspace'], ['workflows', 'workspace'], ['health', 'more'], ['integrations', 'more'], ['settings', 'more']];
+    const cases: [string, string][] = [['overview', 'workspace'], ['kanban', 'development'], ['repository', 'more'], ['pull-requests', 'more'], ['templates', 'knowledge'],
+      ['agents', 'workspace'], ['skills', 'workspace'], ['workflows', 'workspace'], ['health', 'monitoring'], ['integrations', 'integrations'], ['notifications', 'integrations'], ['settings', 'more']];
     for (const [route, key] of cases) {
       await openRoute(page, id, route);
       expect(await page.locator('.bottom-nav [aria-current]').getAttribute('data-value')).toBe(key);
@@ -82,17 +82,17 @@ export function registerBottomNavTests() {
     await page.reload();
     await expect(page.locator('.bottom-nav [aria-current]')).toHaveAttribute('data-value', 'knowledge');
     await page.goBack();
-    await expect(page.locator('.bottom-nav [aria-current]')).toHaveAttribute('data-value', 'more');
+    await expect(page.locator('.bottom-nav [aria-current]')).toHaveAttribute('data-value', 'monitoring');
     await page.goForward();
     await expect(page.locator('.bottom-nav [aria-current]')).toHaveAttribute('data-value', 'knowledge');
     await openRoute(page, id, 'kanban');
     await page.locator('.project-picker').click();
     await page.locator('.popover .menu-item', { hasText: 'bn-active' }).first().click();
-    expect(await page.locator('.bottom-nav .bn-item').count()).toBe(5);
+    expect(await page.locator('.bottom-nav .bn-item').count()).toBe(6);
     // primary items navigate and the secondary nav follows
-    await page.locator('.bottom-nav [data-value=source]').click();
-    await expect(page.locator('.bottom-nav [aria-current]')).toHaveAttribute('data-value', 'source');
-    await expect(page.locator('.under-line .context-tabs button').first()).toHaveText(/Repository/);
+    await page.locator('.bottom-nav [data-value=monitoring]').click();
+    await expect(page.locator('.bottom-nav [aria-current]')).toHaveAttribute('data-value', 'monitoring');
+    await expect(page.locator('.under-line .context-tabs button').first()).toHaveText(/Crew Health/);
   });
 
   test('bottom nav: More opens upward with every overflow section, keyboard and dismissal', async ({ page, baseURL }) => {
@@ -101,14 +101,14 @@ export function registerBottomNavTests() {
     const id = await project(page, origin, 'bn-more');
     for (const [width, height] of [[390, 844], [320, 640], [768, 1024], [740, 360]] as const) {
       await page.setViewportSize({ width, height });
-      await openRoute(page, id, 'integrations');
+      await openRoute(page, id, 'settings');
       const more = page.locator('.bottom-nav [data-value=more]');
       await more.click();
       const pop = page.locator('.pop-more');
       await expect(pop).toBeVisible();
       await page.waitForTimeout(250);
-      await expect(pop.locator('.menu-item')).toHaveText([/Monitoring/, /System/]);
-      await expect(pop.locator('.menu-item.chosen')).toHaveText(/System/);
+      await expect(pop.locator('.menu-item')).toHaveText([/Source Control/, /Settings/]);
+      await expect(pop.locator('.menu-item.chosen')).toHaveText(/Settings/);
       const nav = await geometry(page);
       const p = (await pop.boundingBox())!;
       expect(p.y + p.height, `${width}px opens upward`).toBeLessThanOrEqual(nav.t);
@@ -118,10 +118,10 @@ export function registerBottomNavTests() {
       await expect(page.locator('.bottom-nav')).toHaveAttribute('data-state', 'expanded');
       if (width === 390) await snap(page, 'bn-more-open-390');
       // select closes and navigates; the bar is unchanged
-      await pop.locator('.menu-item', { hasText: 'Monitoring' }).click();
+      await pop.locator('.menu-item', { hasText: 'Source Control' }).click();
       await expect(pop).toBeHidden();
-      await expect(page).toHaveURL(/#\/health/);
-      expect(await page.locator('.bottom-nav .bn-item').count()).toBe(5);
+      await expect(page).toHaveURL(/#\/(p\/[^/]+\/)?repository/);
+      expect(await page.locator('.bottom-nav .bn-item').count()).toBe(6);
       await expect(page.locator('.bottom-nav [aria-current]')).toHaveAttribute('data-value', 'more');
       // Escape closes and restores focus to More
       await more.click();
@@ -168,7 +168,7 @@ export function registerBottomNavTests() {
     expect(collapsed.h).toBeLessThan(expanded.h);
     expect(Math.abs((collapsed.l + collapsed.r) / 2 - collapsed.vw / 2)).toBeLessThan(1); // still centered
     expect(await page.locator('.bottom-nav .bn-label').first().evaluate(e => getComputedStyle(e).opacity)).toBe('0');
-    expect(await page.locator('.bottom-nav .bn-item').count()).toBe(5);
+    expect(await page.locator('.bottom-nav .bn-item').count()).toBe(6);
     await expect(page.locator('.bottom-nav [aria-current]')).toHaveAttribute('data-value', 'workspace');
     for (const item of await page.locator('.bottom-nav .bn-item').all()) {
       const b = (await item.boundingBox())!;
@@ -313,7 +313,7 @@ export function registerBottomNavTests() {
       await page.evaluate(t => { document.documentElement.dataset.theme = t; }, theme);
       for (const [w, h, name] of [[390, 844, 'phone'], [768, 1024, 'tablet'], [740, 360, 'landscape']] as const) {
         await page.setViewportSize({ width: w, height: h });
-        await openRoute(page, id, 'integrations');
+        await openRoute(page, id, 'settings');
         await expect(page.locator('.bottom-nav [aria-current]')).toHaveAttribute('data-value', 'more');
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
         await page.waitForTimeout(450); // let theme colour transitions settle before capturing
@@ -324,8 +324,8 @@ export function registerBottomNavTests() {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.locator('#shell .user').click();
     await page.locator('.pop-prefs .segments').nth(1).locator('button', { hasText: 'Bahasa Indonesia' }).click();
-    await expect.poll(() => page.locator('.bottom-nav .bn-item').evaluateAll(n => n.map(e => e.getAttribute('aria-label')))).toEqual(['Ruang Kerja', 'Pengembangan', 'Kontrol Versi', 'Pengetahuan', 'Lainnya']);
-    expect((await page.locator('.bottom-nav .bn-label').allInnerTexts()).map(t => t.trim())).toEqual(['Ruang', 'Pengembangan', 'Versi', 'Pengetahuan', 'Lainnya']);
+    await expect.poll(() => page.locator('.bottom-nav .bn-item').evaluateAll(n => n.map(e => e.getAttribute('aria-label')))).toEqual(['Ruang Kerja', 'Integrasi', 'Pengetahuan', 'Pengembangan', 'Pemantauan', 'Lainnya']);
+    expect((await page.locator('.bottom-nav .bn-label').allInnerTexts()).map(t => t.trim())).toEqual(['Ruang', 'Integrasi', 'Pengetahuan', 'Pengembangan', 'Pemantauan', 'Lainnya']);
     for (const w of [390, 360, 320]) {
       await page.setViewportSize({ width: w, height: 800 });
       expect(await page.locator('.bottom-nav .bn-label > span').evaluateAll(n => n.every(e => e.scrollWidth <= e.clientWidth + 1)), `ID ${w}px labels`).toBe(true);
