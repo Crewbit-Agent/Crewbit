@@ -77,7 +77,7 @@ export function registerFixedNavTests() {
     expect(page.url()).toBe(before); // opening More never changes the route
   });
 
-  test('six primary items fit and stay usable at 1440/1024/840/768/390/320 in both themes and languages, with no overflow (#173)', async ({ page, baseURL }) => {
+  test('six primary items fit and stay usable at 1440/1280/1261/1024/840/768/390/360/351/320 in both themes and languages, with no overflow (#173)', async ({ page, baseURL }) => {
     test.setTimeout(240_000);
     const origin = new URL(baseURL!).origin;
     await signIn(page, origin);
@@ -88,7 +88,7 @@ export function registerFixedNavTests() {
       const names = locale === 'en' ? FIXED_EN : FIXED_ID;
       for (const theme of ['dark', 'light'] as const) {
         await page.evaluate(t => { document.documentElement.dataset.theme = t; }, theme);
-        for (const [width, height] of [[1440, 900], [1024, 768], [840, 900], [768, 1024], [390, 844], [360, 800], [351, 800], [320, 640]] as const) {
+        for (const [width, height] of [[1440, 900], [1280, 900], [1261, 900], [1024, 768], [840, 900], [768, 1024], [390, 844], [360, 800], [351, 800], [320, 640]] as const) {
           await page.setViewportSize({ width, height });
           for (const route of width > 840 ? ['overview', 'integrations', 'settings'] : ['overview', 'integrations', 'templates', 'kanban', 'health', 'settings']) {
             await openRoute(page, id, route);

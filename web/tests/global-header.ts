@@ -3,7 +3,7 @@ import { openRoute, project, signIn, snap } from './ui-regressions';
 
 // Owner-approved global header refinement (#140). Registered from foundation.spec.ts.
 const matrix = [
-  [1920, 900], [1440, 900], [1280, 800], [1201, 800], [1200, 800], [1121, 800], [1120, 800], [1024, 768], [1021, 800], [1020, 800],
+  [1920, 900], [1440, 900], [1280, 800], [1261, 800], [1260, 800], [1121, 800], [1120, 800], [1024, 768], [1021, 800], [1020, 800],
   [841, 800], [840, 800], [768, 1024], [767, 800], [430, 932], [390, 844], [360, 740], [844, 390],
 ] as const;
 
@@ -68,7 +68,7 @@ export function registerGlobalHeaderTests() {
           await openRoute(page, id, 'integrations');
           const items = await tools(page);
           const order = items.map(i => i.cls);
-          const wide = width > 1200;
+          const wide = width > 1260;
           expect(order, `${width}px`).toEqual(wide ? ['search', 'bell', 'divider', 'quick', 'user'] : ['search', 'bell', 'user']);
           expect(await quickVisible(page)).toBe(wide);
           // avatar is the rightmost action and everything stays in the viewport without overlap
@@ -101,7 +101,7 @@ export function registerGlobalHeaderTests() {
     const origin = new URL(baseURL!).origin;
     await signIn(page, origin);
     const id = await project(page, origin, 'hdr-avatar');
-    for (const width of [1920, 1440, 1280, 1201, 1200, 1024, 1021, 1020, 768, 430, 390, 360]) {
+    for (const width of [1920, 1440, 1280, 1261, 1260, 1024, 1021, 1020, 768, 430, 390, 360]) {
       await page.setViewportSize({ width, height: 900 });
       await openRoute(page, id, 'overview');
       const wide = await quickVisible(page);

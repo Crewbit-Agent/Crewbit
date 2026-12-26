@@ -9,12 +9,12 @@
 }
 /* Six items (Workspace | Integrations | Knowledge | Development | Monitoring | More) must fit the header at
  * every width the nav is shown, in English and Indonesian. Measured against rendered layouts: with the
- * Theme/Language group visible the six items overlap the tools between ~1021 and 1200px, so that group
- * moves into the avatar menu at <=1200px (global-header.css; the shell measures it). Below that point the
+ * Theme/Language group visible the six items overlap the tools up to ~1260px (with headroom for wider platform fonts), so that group
+ * moves into the avatar menu at <=1260px (global-header.css; the shell measures it). Below that point the
  * remaining space is generous, and only the narrowest tablet step (<=900px) needs tighter padding.
  * Same source-sheet steps as before (1399/1260); no new layout mode. */
 @media(min-width:841px) and (max-width:1399px){#shell .primary-nav .category{padding-inline:13px}}
-@media(min-width:841px) and (max-width:1260px){#shell .primary-nav .category{padding-inline:12px;font-size:12.5px}}
-@media(min-width:841px) and (max-width:1200px){#shell .primary-nav .category{font-size:var(--sm)}}
+@media(min-width:1261px) and (max-width:1320px){#shell .primary-nav .category{padding-inline:10px;font-size:12.5px}}
+@media(min-width:841px) and (max-width:1260px){#shell .primary-nav .category{padding-inline:12px}}
 @media(min-width:841px) and (max-width:1020px){#shell .primary-nav .category{padding-inline:8px;font-size:12.5px}}
 @media(min-width:841px) and (max-width:900px){#shell .primary-nav .category{padding-inline:5px;font-size:12px}}
