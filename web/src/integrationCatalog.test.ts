@@ -135,7 +135,7 @@ test('security, delivery and attribution lines never overstate what was verified
   expect(attributionLine(inst({details:{attribution:{state:'pending',opted_in:true}}} as unknown as Partial<Integration>),true)).toBe('Co-author attribution: opted in · official identity pending maintainer verification');
 });
 
-import {aggregateState,compactState,authMethod,tierRows} from './integrationCatalog';
+import {aggregateState,compactState,engineNote,authMethod,tierRows} from './integrationCatalog';
 test('card and instance states come from real instances; disabled never counts as failed (T20 cards)',()=>{
   const i=(o:Partial<Integration>)=>inst(o);
   expect(aggregateState([],true).label).toBe('Not configured');
@@ -152,7 +152,7 @@ test('card and instance states come from real instances; disabled never counts a
   expect(c({enabled:true,status:'unavailable',error_code:'EXECUTION_AUTH_FAILED'}).label).toBe('Authentication failed');
   expect(c({enabled:false,status:'disabled'}).label).toBe('Disabled');
   expect(c({enabled:true,status:'unknown'}).label).toBe('Not verified');
-  expect(c({enabled:true,status:'connected'},true).label).toBe('Connecting');
+  expect(c({enabled:true,status:'connected'},true).label).toBe('Connecting...');
   // never claims a credential or "unauthenticated" without the facts
   expect(authMethod({kind:'openai',config:{allow_unauthenticated:true},has_secret:true} as never,true)).toBe('Stored credential');
   expect(authMethod({kind:'openai',config:{allow_unauthenticated:true},has_secret:false} as never,true)).toContain('private');
@@ -167,4 +167,20 @@ test('retry text counts down in whole seconds and then says ready; size errors a
   expect(c({error_code:'RESPONSE_TOO_LARGE'})).toMatchObject({label:'Discovery failed',tone:'danger'});
   expect(c({error_code:'ENDPOINT_TLS_TIMEOUT'}).label).toBe('Connection failed');
   expect(probeError('RESPONSE_TOO_LARGE',true)).toContain('not a connection failure');
+});
+
+test('card activity labels are per operation, bilingual and never mention credentials',()=>{
+  const base={enabled:true,status:'connected',error_code:null,details:{}} as never;
+  expect(compactState(base,true,'test').label).toBe('Connecting...');
+  expect(compactState(base,true,'inference').label).toBe('Verifying inference...');
+  expect(compactState(base,false,'execution').label).toBe('Memverifikasi eksekusi...');
+  expect(compactState(base,true,'').label).toBe('Connected');
+  for(const a of ['test','inference','execution'] as const)expect(compactState(base,true,a).label).not.toMatch(/credential/i);
+});
+test('OpenCode stays Detected with an honest note; verified or other engines get none',()=>{
+  const eg=(o:object)=>o as unknown as Parameters<typeof engineNote>[0];
+  const d={kind:'open_code',status:'detected',details:{authentication:'unverified',execution_ready:false}};
+  expect(engineNote(eg(d),true)).toMatch(/no non-billable status command/);
+  expect(engineNote(eg({...d,details:{authentication:'unverified',execution_ready:true}}),true)).toBe('');
+  expect(engineNote(eg({kind:'codex',status:'connected',details:{authentication:'verified'}}),true)).toBe('');
 });

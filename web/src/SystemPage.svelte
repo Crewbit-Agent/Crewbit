@@ -1,7 +1,7 @@
 <script lang="ts">
   import {onMount} from 'svelte';
   import ConfirmDialog from './ConfirmDialog.svelte';
-  import {compactState,endpointOf,authMethod,tierRows,groups,integrationCatalog,providerProtocol,probeError,retryText,securityState,deliveryLine,attributionLine,inferenceLine,implementationLine,probeError as errText} from './integrationCatalog';
+  import {compactState,engineNote,type Activity,endpointOf,authMethod,tierRows,groups,integrationCatalog,providerProtocol,probeError,retryText,securityState,deliveryLine,attributionLine,inferenceLine,implementationLine,probeError as errText} from './integrationCatalog';
   import IntegrationDialogs from './IntegrationDialogs.svelte';
   import IntegrationCard from './IntegrationCard.svelte';
   import DialogClose from './DialogClose.svelte';
@@ -188,9 +188,10 @@
     return rows;
   }
   let dlg:IntegrationDialogs, confirmDlg:ConfirmDialog;
-  let inferring:Record<string,boolean>={};
+  let inferring:Record<string,boolean>={}, executing:Record<string,boolean>={};
   const ask=(o:Parameters<ConfirmDialog['ask']>[0])=>confirmDlg.ask(o);
   let inspectDlg:HTMLDialogElement, inspectId='';
+  $: activity=Object.fromEntries(states.map(x=>[x.id,(testing[x.id]?'test':inferring[x.id]?'inference':executing[x.id]?'execution':'') as Activity]));
   let testing:Record<string,boolean>={}, toggling:Record<string,boolean>={}, testResults:Record<string,{ok:boolean;rev:number}>={};
   $: inspectItem=items.find(m=>m.id===selected);
   $: inspectInst=inspectItem?(inspectItem.instances.find(x=>x.id===inspectId)??inspectItem.instances[0]):undefined;
@@ -229,9 +230,12 @@
   async function verifyExecution(i:Integration){
     if(!hasSessionToken()){reauth();return;}
     if(!await ask({title:en?'Verify execution':'Verifikasi eksekusi',lines:[en?'This sends one short test prompt to the Engine. It may use your subscription or API quota.':'Ini mengirim satu prompt uji singkat ke Engine dan dapat memakai kuota langganan atau API Anda.'],rows:[[en?'Engine':'Engine',i.name||i.kind]],confirm:en?'Verify execution':'Verifikasi eksekusi'}))return;
+    executing={...executing,[i.id]:true};
     void act(i.id,async()=>{
-      const next=await verifyIntegrationExecution(i.id).catch(async e=>{await reload();throw e;});
-      swap(next);
+      try{
+        const next=await verifyIntegrationExecution(i.id).catch(async e=>{await reload();throw e;});
+        swap(next);
+      }finally{executing={...executing,[i.id]:false};}
     });
   }
   async function sendTest(i:Integration){
@@ -465,7 +469,7 @@
           <div class="sys-group-head"><h2 id={'ig-group-'+group.id}>{group.name}</h2><span class="count">{group.cards.length}</span></div>
           <div class="sys-grid">
             {#each group.cards as item (item.id)}
-              <IntegrationCard {item} {en} {busy} {testing} {toggling} {cooldown} results={testResults}
+              <IntegrationCard {item} {en} {busy} {testing} {activity} {toggling} {cooldown} results={testResults}
                 onSetup={id=>dlg.open(id)} onInspect={openInspect} onTest={testInstance} onToggle={toggleInstance} onRemove={removeInstance}/>
             {/each}
           </div>
@@ -681,6 +685,7 @@
             {#if inst.observed_version}<dt>{en?'Version':'Versi'}</dt><dd>{inst.observed_version}</dd>{/if}
             {#if inst.last_probe_at}<dt>{en?'Last verified':'Terakhir diverifikasi'}</dt><dd>{new Date(inst.last_probe_at).toLocaleString(locale)}</dd>{/if}
           </dl>
+          {#if engineNote(inst,en)}<p class="notice" role="status" data-integration-engine-note>{engineNote(inst,en)}</p>{/if}
           {#if inferStale(inst)}
             <p class="notice" role="status" data-integration-inference-stale>{en?`Verified earlier for ${inferStale(inst)?.model} (${new Date(Number(inferStale(inst)?.at)).toLocaleString(locale)}), but the endpoint or credential has changed since. Verify inference again for the current setup.`:`Pernah diverifikasi untuk ${inferStale(inst)?.model} (${new Date(Number(inferStale(inst)?.at)).toLocaleString(locale)}), tetapi endpoint atau kredensial sudah berubah. Verifikasi inferensi lagi untuk pengaturan saat ini.`}</p>
           {/if}

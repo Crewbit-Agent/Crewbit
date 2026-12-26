@@ -112,3 +112,13 @@ Only what is still missing; enter everything through the UI.
 6. **Notifications**: a Telegram bot token + chat ID, a Discord webhook URL, SMTP settings + recipient, and a webhook
    receiver URL + token, each with permission to send exactly one labelled test message.
 7. **Obsidian**: a server-visible vault path to run the read-only check on your real vault.
+
+## Engine status semantics (#178)
+
+| Word | Meaning | Evidence |
+|---|---|---|
+| **Detected** | the Engine exists (binary/version found) | local detection only |
+| **Connected** | the applicable connection **and** authentication checks succeeded | Codex: `codex login status`; Claude Code: `claude auth status`; Hermes and HTTP Agent Adapter: authenticated network call |
+| **Execution ready** | a real, owner-confirmed execution succeeded for this configuration | **Verify execution** (may use quota) |
+
+Authentication verification and execution verification are separate. **OpenCode** (v2.5.1) has no non-billable status command: `opencode auth list` only lists *stored* credentials and `opencode models` only lists a catalog, and neither proves a working login, so Crewbit does not claim Connected from them and does not read your OpenCode configuration. OpenCode therefore stays **Detected** (authentication *unverified*) until you run **Verify execution**, which then shows *Execution ready*. Card status rows show only the operation state (`Connecting...`, `Verifying inference...`, `Verifying execution...`, `Connected`, `Connection failed`); credential information appears only in Inspect → Configuration (write-only).

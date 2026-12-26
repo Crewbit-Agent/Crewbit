@@ -85,8 +85,13 @@ const DISCOVERY_CODES=['RESPONSE_TOO_LARGE','BAD_RESPONSE','DISCOVERY_UNSUPPORTE
 const AUTH_CODES=['AUTH_FAILED','AUTH_REQUIRED','EXECUTION_AUTH_FAILED'];
 export type Tone='success'|'danger'|'neutral'|'muted';
 /** Compact, honest state of one configured instance (card rows). Saved configuration alone is never "Connected". */
-export function compactState(i:Pick<Integration,'status'|'error_code'|'enabled'|'details'>,en:boolean,testing=false):{key:string;label:string;tone:Tone}{
-  if(testing)return {key:'connecting',label:en?'Connecting':'Menghubungkan',tone:'neutral'};
+/** The one operation currently running on THIS instance (never shared between instances). */
+export type Activity='test'|'inference'|'execution'|'';
+export function compactState(i:Pick<Integration,'status'|'error_code'|'enabled'|'details'>,en:boolean,activity:Activity|boolean=''):{key:string;label:string;tone:Tone}{
+  const op=activity===true?'test':activity;
+  if(op==='test')return {key:'connecting',label:en?'Connecting...':'Menghubungkan...',tone:'neutral'};
+  if(op==='inference')return {key:'verifying',label:en?'Verifying inference...':'Memverifikasi inferensi...',tone:'neutral'};
+  if(op==='execution')return {key:'verifying',label:en?'Verifying execution...':'Memverifikasi eksekusi...',tone:'neutral'};
   if(!i.enabled||i.status==='disabled')return {key:'disabled',label:en?'Disabled':'Nonaktif',tone:'muted'};
   if(i.status==='unavailable'){
     const rejected=(i.details as Record<string,unknown>|undefined)?.authentication==='rejected';
@@ -280,4 +285,13 @@ export function tierRows(i:Pick<Integration,'details'>,en:boolean,skip:readonly 
   const d=(i.details??{}) as Record<string,unknown>;
   const label:Record<string,readonly [string,string]>={installed:['Installed','Terpasang'],authentication:['Authentication','Autentikasi'],connectivity:['Connectivity','Konektivitas'],capability:['Capability','Kapabilitas'],execution_ready:['Execution ready','Siap eksekusi']};
   return tierOrder.filter(t=>t in d&&!skip.includes(t)).map(t=>[label[t]![en?0:1],(WORDS[String(d[t])]??[String(d[t]),String(d[t])])[en?0:1]] as [string,string]);
+}
+
+/** Honest explanation for an Engine that exists but whose login cannot be checked without running a real task. */
+export function engineNote(i:Pick<Integration,'kind'|'status'|'details'>,en:boolean):string{
+  const d=(i.details??{}) as Record<string,unknown>;
+  if(i.kind==='open_code'&&i.status==='detected'&&d.authentication==='unverified'&&d.execution_ready!==true)
+    return en?'OpenCode is installed (Detected). Its login cannot be checked without running a real task, because it has no non-billable status command (stored credentials or a model list do not prove a working login). Use Verify execution (asks for confirmation; may use your quota) to confirm it.'
+      :'OpenCode terpasang (Terdeteksi). Loginnya tidak dapat diperiksa tanpa menjalankan tugas nyata karena tidak ada perintah status yang tidak berbayar (kredensial tersimpan atau daftar model tidak membuktikan login berfungsi). Gunakan Verifikasi eksekusi (meminta konfirmasi; dapat memakai kuota Anda) untuk memastikannya.';
+  return '';
 }

@@ -326,7 +326,7 @@ export function registerIntegrationRuntimeTests() {
       await page.locator('[data-action=igSave]').click();
       await expect(page.locator('dialog[open]')).toHaveCount(0);
       await expect(c.locator('[data-integration-instance]')).toHaveCount(1);
-      await expect(c).toContainText('credential stored');
+      await expect(c).not.toContainText('credential stored'); // credential metadata lives only in Inspect → Configuration
       await expect(page.locator('body')).not.toContainText(KEY);
       await expect(pill(page, 'OpenAI-compatible API')).toHaveText(/Disabled/);
       // a local endpoint is refused until explicitly allowed
@@ -523,6 +523,9 @@ export function registerIntegrationRuntimeTests() {
       await test(ids[0]!).click();
       await expect(test(ids[0]!)).toContainText('Testing...');
       await expect(test(ids[0]!)).toBeDisabled();
+      const row = (id: string) => page.locator(`[data-integration-instance="${id}"] .ig-line`);
+      await expect(row(ids[0]!)).toHaveText(/^Alpha · Connecting\.\.\.$/); // no credential metadata in the status row
+      for (const [k, name] of [[1, 'Beta'], [2, 'Gamma']] as const) await expect(row(ids[k]!)).toHaveText(`${name} · Connected`);
       // unrelated instances and global controls stay fully usable while A runs
       for (const id of ids.slice(1)) { await expect(test(id)).toBeEnabled(); await expect(test(id)).not.toContainText('Testing'); await expect(sw(id)).toBeEnabled(); }
       await expect(page.locator('[data-action=igSetup]').first()).toBeEnabled();
