@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
+import { createServer } from 'node:http';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -349,11 +350,11 @@ export function registerIntegrationRuntimeTests() {
 
       // card controls are limited to switch, Test, Remove, Set up and Inspect
       for (const gone of ['igConnect', 'igDisable', 'igReconnect', 'igDropSecret', 'igDelete', 'igEdit']) await expect(c.locator(`[data-action=${gone}]`)).toHaveCount(0);
-      page.once('dialog', (x) => x.dismiss());
       await c.locator('[data-action=igRemove]').click();
-      await expect(c.locator('[data-integration-instance]')).toHaveCount(1); // dismissed: nothing removed
-      page.once('dialog', (x) => x.accept());
+      await page.locator('dialog.confirm-dialog[open] [data-action=confirmCancel]').click();
+      await expect(c.locator('[data-integration-instance]')).toHaveCount(1); // cancelled: nothing removed
       await c.locator('[data-action=igRemove]').click();
+      await page.locator('dialog.confirm-dialog[open] [data-action=confirmOk]').click();
       await expect(c.locator('[data-integration-instance]')).toHaveCount(0);
       await expect(pill(page, 'OpenAI-compatible API')).toHaveText(/Not configured/);
     } finally {
@@ -467,6 +468,107 @@ export function registerIntegrationRuntimeTests() {
       await closeInspect(page);
       expect(posts).toEqual([]);
     } finally {
+      cleanStore();
+    }
+  });
+
+  test('integrations: Verify inference uses the Crewbit confirmation modal, reports real outcomes and keeps connection state (no native dialogs)', async ({ page, baseURL }) => {
+    test.setTimeout(120_000);
+    const origin = new URL(baseURL!).origin;
+    await signIn(page, origin);
+    await project(page, origin, 'ig-infer-ui');
+    // A real loopback HTTP provider (not an external service): models, then scripted completions. The first
+    // completion exhausts a reasoning model's budget; the later one answers.
+    const sent: string[] = [];
+    let n = 0;
+    const server = createServer((req, res) => {
+      let body = '';
+      req.on('data', (c) => { body += c; });
+      req.on('end', () => {
+        res.setHeader('Content-Type', 'application/json');
+        if (req.method === 'GET') { res.end(JSON.stringify({ data: [{ id: 'reasoner-1' }, { id: 'plain-1' }] })); return; }
+        sent.push(body);
+        n += 1;
+        setTimeout(() => res.end(JSON.stringify(n === 1
+          ? { model: 'reasoner-1', choices: [{ message: { content: null, reasoning_content: 'private' }, finish_reason: 'length' }], usage: { prompt_tokens: 9, completion_tokens: 512, completion_tokens_details: { reasoning_tokens: 512 } } }
+          : { model: 'plain-1', choices: [{ message: { content: 'OK' }, finish_reason: 'stop' }], usage: { prompt_tokens: 9, completion_tokens: 2 } })), 700);
+      });
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const port = (server.address() as { port: number }).port;
+    const login = await page.request.post('/api/v1/auth/login', { headers: { origin }, data: { password: process.env.CREWBIT_E2E_OWNER! } });
+    const headers = { origin, 'X-CSRF-Token': (await login.json()).csrf_token };
+    const created = await page.request.post('/api/v1/integrations', { headers, data: { kind: 'openai', name: 'Local provider', config: { base_url: `http://127.0.0.1:${port}/v1`, allow_local: true }, secret: KEY } });
+    expect(created.status()).toBe(201);
+    const id = (await created.json()).id as string;
+    try {
+      const native: string[] = [];
+      await freshLogin(page);
+      page.on('dialog', (d) => { native.push(d.message()); void d.dismiss(); });
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto('/#/integrations');
+      await page.locator(`[data-action=igToggle][data-value="${id}"]`).click();
+      await expect(pill(page, 'OpenAI-compatible API')).toHaveText(/Connected/);
+      const d = await openInspect(page, 'OpenAI-compatible API');
+      // Inspect: grouped, counts instead of lists, diagnostics collapsed
+      await expect(d.locator('h3.ig-sec')).toHaveText(['Configuration', 'Verification', 'Models']);
+      await expect(d.locator('[data-integration-models]')).toHaveText('2 models available');
+      await expect(d.locator('details[data-integration-diagnostics]')).not.toHaveAttribute('open', '');
+      await d.locator('[data-field=igModel]').selectOption('reasoner-1');
+
+      // Cancel sends nothing
+      await d.locator('[data-action=igInfer]').click();
+      const modal = page.locator('dialog.confirm-dialog[open]');
+      await expect(modal).toContainText('may consume API credits');
+      await expect(modal.locator('[data-confirm-row=Provider]')).toHaveText('Local provider');
+      await expect(modal.locator('[data-confirm-row=Model]')).toHaveText('reasoner-1');
+      await expect(modal.locator('[data-confirm-row=Protocol]')).toContainText('OpenAI');
+      await snap(page, 'ig-confirm-infer');
+      await modal.locator('[data-action=confirmCancel]').click();
+      await expect(modal).toHaveCount(0);
+      expect(sent).toEqual([]);
+
+      // Confirm: loading state, no duplicate submission, then a specific failure that keeps the connection
+      await d.locator('[data-action=igInfer]').click();
+      await modal.locator('[data-action=confirmOk]').click();
+      await expect(d.locator('[data-action=igInfer]')).toContainText('Verifying...');
+      await expect(d.locator('[data-action=igInfer]')).toBeDisabled();
+      await expect(d.locator('[data-integration-error=INFERENCE_OUTPUT_LIMIT_REACHED]')).toBeVisible();
+      expect(sent).toHaveLength(1);
+      const body = JSON.parse(sent[0]!);
+      expect(body).toMatchObject({ model: 'reasoner-1', max_tokens: 512 });
+      expect(body.messages[0].content).toBe('Reply with exactly OK.');
+      await expect(d.locator('[data-integration-status=connected]')).toBeVisible();
+      await expect(d.locator('[data-integration-inference-state=unverified]')).toBeVisible();
+      await expect(d.locator('[data-action=igInfer]')).toBeDisabled(); // backend cooldown applies
+      await expect(d.locator('[data-action=igInfer]')).toContainText(/\(\d+\)/);
+      await d.locator('details[data-integration-diagnostics] summary').click();
+      await expect(d.locator('details[data-integration-diagnostics]')).toContainText('length');
+      await expect(d.locator('details[data-integration-diagnostics]')).not.toContainText('private');
+      await snap(page, 'ig-infer-failed');
+
+      // After the cooldown, another model verifies for real and only that model is marked verified
+      await expect(d.locator('[data-action=igInfer]')).toBeEnabled({ timeout: 20_000 });
+      await d.locator('[data-field=igModel]').selectOption('plain-1');
+      await d.locator('[data-action=igInfer]').click();
+      await modal.locator('[data-action=confirmOk]').click();
+      await expect(d.locator('[data-integration-inference]')).toContainText('Inference verified');
+      await expect(d.locator('[data-integration-inference]')).toContainText('plain-1');
+      await expect(d.locator('[data-integration-inference]')).toContainText('OK');
+      await expect(d.locator('[data-integration-inference-state=verified]')).toContainText('plain-1');
+      await snap(page, 'ig-infer-verified');
+      expect(native).toEqual([]);
+      expect(sent).toHaveLength(2);
+      await closeInspect(page);
+
+      // Remove also uses the modal
+      await card(page, 'OpenAI-compatible API').locator('[data-action=igRemove]').click();
+      await expect(modal).toContainText('Nothing external is deleted');
+      await modal.locator('[data-action=confirmOk]').click();
+      await expect(card(page, 'OpenAI-compatible API').locator('[data-integration-instance]')).toHaveCount(0);
+      expect(native).toEqual([]);
+    } finally {
+      server.close();
       cleanStore();
     }
   });

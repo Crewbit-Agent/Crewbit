@@ -88,7 +88,7 @@ short prompt, a few hundred tokens); **msg** = one visible message in the owner'
 
 | Integration | Action (UI button → endpoint) | Cost | Expected result |
 |---|---|---|---|
-| LLM providers | *Verify inference* → `POST /integrations/{id}/verify-inference` (optional `model`, `stream`) | quota/billing: one request of ≤16 output tokens | status card shows `Inference ready · model · tokens · latency`; failures show `AUTH_FAILED`, `RATE_LIMITED`, `NO_MODEL_SELECTED`, `PROVIDER_ERROR`… |
+| LLM providers | *Verify inference* → `POST /integrations/{id}/verify-inference` (optional `model`, `stream`) | quota/billing: one request of ≤512 output tokens (`Reply with exactly OK.`) | status card shows `Inference ready · model · tokens · latency`; failures show `AUTH_FAILED`, `RATE_LIMITED`, `NO_MODEL_SELECTED`, `PROVIDER_ERROR`, `INFERENCE_OUTPUT_LIMIT_REACHED`, `INFERENCE_REASONING_ONLY`, `INFERENCE_EMPTY_CONTENT`… |
 | HTTP Agent Adapter | *Verify execution* → `POST {url}/crewbit/v1/runs` then `GET …/runs/{id}` | quota (one short run) | `Execution ready` when the run completes with the expected marker |
 | MCP | tool buttons (allow-listed tools only) → `POST /integrations/{id}/tools/call` | depends on the tool | bounded text result; `TOOL_NOT_ALLOWED` / `TOOL_NOT_ADVERTISED` otherwise |
 | Obsidian | *Sync vault*, search box → `POST …/vault/sync`, `GET …/vault/notes?q=` | none (read-only) | counts of new/changed/unchanged/removed notes; FTS results. Writes (`POST …/vault/write`) need a `read_write` vault and an `expected_hash` |

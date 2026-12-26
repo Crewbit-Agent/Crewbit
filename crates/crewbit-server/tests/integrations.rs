@@ -1368,3 +1368,155 @@ async fn an_oversized_discovery_reply_is_bounded_and_not_reported_as_a_connectio
     assert_eq!(d["response_limit_bytes"], 8 * 1024 * 1024);
     assert_eq!(d["response_exceeded"], true);
 }
+
+/// Real loopback provider: `GET` answers a model list, each `POST` pops the next scripted reply and records the
+/// request body so the exact wire request can be asserted.
+async fn scripted_provider(
+    replies: Vec<String>,
+) -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = l.local_addr().unwrap().port();
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let queue = std::sync::Arc::new(std::sync::Mutex::new(std::collections::VecDeque::from(
+        replies,
+    )));
+    let (s2, q2) = (seen.clone(), queue);
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut s, _)) = l.accept().await else {
+                return;
+            };
+            let (seen, queue) = (s2.clone(), q2.clone());
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 65536];
+                let n = s.read(&mut buf).await.unwrap_or(0);
+                let mut req = String::from_utf8_lossy(&buf[..n]).into_owned();
+                while req.starts_with("POST") && !req.contains("\r\n\r\n{")
+                    || (req.starts_with("POST") && !req.trim_end().ends_with('}'))
+                {
+                    let more = s.read(&mut buf).await.unwrap_or(0);
+                    if more == 0 {
+                        break;
+                    }
+                    req.push_str(&String::from_utf8_lossy(&buf[..more]));
+                }
+                let reply = if req.starts_with("GET") {
+                    r#"{"object":"list","data":[{"id":"reasoner-1"},{"id":"plain-1"}]}"#.to_owned()
+                } else {
+                    seen.lock()
+                        .unwrap()
+                        .push(req.split("\r\n\r\n").nth(1).unwrap_or("").to_owned());
+                    queue
+                        .lock()
+                        .unwrap()
+                        .pop_front()
+                        .unwrap_or_else(|| "{}".into())
+                };
+                let (status, body) = reply
+                    .strip_prefix("400:")
+                    .map_or(("200 OK", reply.as_str()), |b| ("400 Bad Request", b));
+                let out = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = s.write_all(out.as_bytes()).await;
+                let _ = s.shutdown().await;
+            });
+        }
+    });
+    (format!("http://127.0.0.1:{port}/v1"), seen)
+}
+
+async fn infer(h: &Harness, id: &str, model: &str) -> Value {
+    h.ok(
+        "POST",
+        &format!("/api/v1/integrations/{id}/verify-inference"),
+        Some(json!({"confirm": true, "model": model})),
+    )
+    .await
+    .1
+}
+
+#[tokio::test]
+async fn reasoning_models_get_a_real_budget_and_empty_replies_are_classified_not_connection_failures()
+ {
+    let h = harness().await;
+    let exhausted = r#"{"model":"reasoner-1","choices":[{"message":{"content":null,"reasoning_content":"private thoughts"},"finish_reason":"length"}],"usage":{"prompt_tokens":9,"completion_tokens":512,"completion_tokens_details":{"reasoning_tokens":512}}}"#;
+    let ok = r#"{"model":"reasoner-1","choices":[{"message":{"content":"OK"},"finish_reason":"stop"}],"usage":{"prompt_tokens":9,"completion_tokens":40,"completion_tokens_details":{"reasoning_tokens":38}}}"#;
+    let (url, seen) = scripted_provider(vec![exhausted.into(), "400:{\"error\":{\"message\":\"Unsupported parameter: 'max_tokens' is not supported, use 'max_completion_tokens'\"}}".into(), ok.into()]).await;
+    let id = make(&h, gateway(&url, Some(SECRET))).await;
+    assert_eq!(connect(&h, &id).await["status"], "connected");
+
+    // 1) the budget is exhausted by reasoning: honest, specific, connection state untouched, nothing leaked
+    let v = infer(&h, &id, "reasoner-1").await;
+    assert_eq!(v["status"], "connected", "{v}");
+    assert_eq!(v["error_code"], "INFERENCE_OUTPUT_LIMIT_REACHED");
+    assert_eq!(v["details"]["authentication"], "verified");
+    assert_eq!(v["details"]["inference_ready"], false);
+    let a = &v["details"]["inference_attempt"];
+    assert_eq!(a["model"], "reasoner-1");
+    assert_eq!(a["diagnostics"]["finish_reason"], "length");
+    assert_eq!(a["diagnostics"]["reasoning_present"], true);
+    assert_eq!(a["diagnostics"]["content_present"], false);
+    assert_eq!(a["diagnostics"]["reasoning_tokens"], 512);
+    assert!(!v.to_string().contains("private thoughts") && !v.to_string().contains(SECRET));
+    let sent: Value = serde_json::from_str(&seen.lock().unwrap()[0]).unwrap();
+    assert_eq!(sent["max_tokens"], 512);
+    assert_eq!(sent["messages"][0]["content"], "Reply with exactly OK.");
+    assert_eq!(sent["model"], "reasoner-1");
+
+    // wait out the backend cooldown (test-sized), then the provider asks for max_completion_tokens: one corrected
+    // resend (a 400 is never billed), and a real answer verifies exactly that model
+    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+    let v = infer(&h, &id, "reasoner-1").await;
+    assert_eq!(v["error_code"], Value::Null, "{v}");
+    assert_eq!(v["details"]["inference_ready"], true);
+    let i = &v["details"]["inference"];
+    assert_eq!(
+        (
+            i["verified"].clone(),
+            i["model"].clone(),
+            i["response"].clone()
+        ),
+        (json!(true), json!("reasoner-1"), json!("OK"))
+    );
+    assert_eq!(i["diagnostics"]["token_parameter"], "max_completion_tokens");
+    assert_eq!(i["config_revision"], v["config_revision"]);
+    let bodies = seen.lock().unwrap().clone();
+    assert_eq!(bodies.len(), 3);
+    let third: Value = serde_json::from_str(&bodies[2]).unwrap();
+    assert!(third.get("max_tokens").is_none() && third["max_completion_tokens"] == 512);
+}
+
+#[tokio::test]
+async fn invalid_and_provider_error_replies_have_their_own_codes_and_never_verify() {
+    let h = harness().await;
+    let (url, _) = scripted_provider(vec![
+        r#"{"error":{"message":"quota"}}"#.into(),
+        "data: {\"choices\":[]}\n\ndata: [DONE]\n\n".into(),
+        r#"{"choices":[{"message":{"content":""},"finish_reason":"stop"}]}"#.into(),
+    ])
+    .await;
+    let id = make(&h, gateway(&url, Some(SECRET))).await;
+    assert_eq!(connect(&h, &id).await["status"], "connected");
+    for (n, want) in [
+        "INFERENCE_PROVIDER_ERROR",
+        "INFERENCE_UNEXPECTED_STREAM",
+        "INFERENCE_EMPTY_CONTENT",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        if n > 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(
+                1500 * u64::try_from(n).unwrap(),
+            ))
+            .await;
+        }
+        let v = infer(&h, &id, "plain-1").await;
+        assert_eq!(v["error_code"], want, "{v}");
+        assert_eq!(v["status"], "connected");
+        assert_eq!(v["details"]["inference_ready"], false);
+    }
+}

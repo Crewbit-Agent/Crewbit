@@ -1,5 +1,6 @@
 <script lang="ts">
   import {onMount} from 'svelte';
+  import ConfirmDialog from './ConfirmDialog.svelte';
   import {compactState,endpointOf,authMethod,tierRows,groups,integrationCatalog,providerProtocol,probeError,retryText,securityState,deliveryLine,attributionLine,inferenceLine,implementationLine,probeError as errText} from './integrationCatalog';
   import IntegrationDialogs from './IntegrationDialogs.svelte';
   import IntegrationCard from './IntegrationCard.svelte';
@@ -146,7 +147,25 @@
     modelTimer=setTimeout(()=>{void searchIntegrationModels(i.id,q.trim()).then(r=>{modelHits={...modelHits,[i.id]:r};}).catch(()=>undefined);},250);
   }
   const modelOptions=(i:Integration,hits:typeof modelHits,sel:Record<string,string>)=>{const h=hits[i.id]?.models??modelsOf(i);const s=sel[i.id];return s&&!h.includes(s)?[s,...h]:h;};
-  let dlg:IntegrationDialogs;
+  type InferRec={verified?:boolean;model?:string;response?:string;at?:number;diagnostics?:Record<string,unknown>};
+  const inferOk=(i:Integration):InferRec|undefined=>{const r=(i.details as Record<string,unknown>|undefined)?.inference as InferRec|undefined;return r?.verified?r:undefined;};
+  const inferVerified=(i:Integration)=>inferOk(i)?.model??'';
+  // Technical facts of the last inference (successful or failed attempt) for the collapsible Diagnostics block.
+  function diagRows(i:Integration,en:boolean):Array<[string,string]>{
+    const d=i.details as Record<string,unknown>|undefined;
+    const rec=(d?.inference_attempt??d?.inference) as InferRec|undefined;
+    const g=rec?.diagnostics;
+    if(!g)return [];
+    const rows:Array<[string,string]>=[];
+    const add=(k:string,v:unknown)=>{if(v!==null&&v!==undefined&&v!=='')rows.push([k,String(v)]);};
+    add(en?'Model':'Model',g.model);add('HTTP',g.http_status);add(en?'Finish reason':'Alasan selesai',g.finish_reason);
+    add(en?'Content present':'Konten ada',g.content_present);add(en?'Reasoning present':'Penalaran ada',g.reasoning_present);add(en?'Tool calls':'Panggilan tool',g.tool_calls);
+    add(en?'Reasoning tokens':'Token penalaran',g.reasoning_tokens);add(en?'Output budget':'Anggaran output',`${String(g.max_tokens)} (${String(g.token_parameter)})`);add(en?'Response bytes':'Byte respons',g.response_bytes);
+    return rows;
+  }
+  let dlg:IntegrationDialogs, confirmDlg:ConfirmDialog;
+  let inferring:Record<string,boolean>={};
+  const ask=(o:Parameters<ConfirmDialog['ask']>[0])=>confirmDlg.ask(o);
   let inspectDlg:HTMLDialogElement, inspectId='';
   let testing:Record<string,boolean>={}, toggling:Record<string,boolean>={}, testResults:Record<string,{ok:boolean;rev:number}>={};
   $: inspectItem=items.find(m=>m.id===selected);
@@ -183,17 +202,17 @@
   }
   $: setupKinds=kinds.filter(k=>k.supported&&(k.multiple||!states.some(x=>x.kind===k.kind)));
   function swap(next:Integration){states=states.some(x=>x.id===next.id)?states.map(x=>x.id===next.id?next:x):[...states,next];}
-  function verifyExecution(i:Integration){
+  async function verifyExecution(i:Integration){
     if(!hasSessionToken()){reauth();return;}
-    if(!confirm(en?'This sends one short test prompt to the Engine. It may use your subscription or API quota. Continue?':'Ini mengirim satu prompt uji singkat ke Engine dan dapat memakai kuota langganan atau API Anda. Lanjutkan?'))return;
+    if(!await ask({title:en?'Verify execution':'Verifikasi eksekusi',lines:[en?'This sends one short test prompt to the Engine. It may use your subscription or API quota.':'Ini mengirim satu prompt uji singkat ke Engine dan dapat memakai kuota langganan atau API Anda.'],rows:[[en?'Engine':'Engine',i.name||i.kind]],confirm:en?'Verify execution':'Verifikasi eksekusi'}))return;
     void run(async()=>{
       const next=await verifyIntegrationExecution(i.id).catch(async e=>{await reload();throw e;});
       swap(next);
     });
   }
-  function sendTest(i:Integration){
+  async function sendTest(i:Integration){
     if(!hasSessionToken()){reauth();return;}
-    if(!confirm(en?'This sends one fixed test message through this channel. Continue?':'Ini mengirim satu pesan uji tetap melalui kanal ini. Lanjutkan?'))return;
+    if(!await ask({title:en?'Send test notification':'Kirim notifikasi uji',lines:[en?'This sends one fixed test message through this channel.':'Ini mengirim satu pesan uji tetap melalui kanal ini.'],rows:[[en?'Channel':'Kanal',i.name||i.kind]],confirm:en?'Send test':'Kirim uji'}))return;
     void run(async()=>{
       const next=await sendIntegrationTest(i.id).catch(async e=>{await reload();throw e;});
       swap(next);
@@ -211,16 +230,26 @@
   }
   let inferModel:Record<string,string>={};
   const modelsOf=(i:Integration):string[]=>{const m=(i.details as Record<string,unknown>|undefined)?.models;return Array.isArray(m)?m.filter((x):x is string=>typeof x==='string'):[];};
-  function verifyInference(i:Integration){
+  async function verifyInference(i:Integration){
     if(!hasSessionToken()){reauth();return;}
-    if(!confirm(en?'This sends one tiny inference request to the provider and may be billed to your account. Continue?':'Ini mengirim satu permintaan inferensi kecil ke provider dan dapat ditagihkan ke akun Anda. Lanjutkan?'))return;
-    void run(async()=>{swap(await verifyIntegrationInference(i.id,inferModel[i.id]?{model:inferModel[i.id]}:{}).catch(async e=>{await reload();throw e;}));});
+    if(inferring[i.id]||(cooldown[i.id]??0)>0)return;
+    const model=inferModel[i.id]||(i.config?.default_model as string|undefined)||modelsOf(i)[0]||'';
+    const proto=providerProtocol[i.kind]?.[en?0:1]??i.kind;
+    if(!await ask({title:en?'Verify inference':'Verifikasi inferensi',
+      lines:[en?'One real request will be sent to the provider and may consume API credits.':'Satu permintaan nyata akan dikirim ke provider dan dapat memakai kredit API.'],
+      rows:[[en?'Provider':'Provider',i.name||i.kind],[en?'Model':'Model',model||(en?'Default model':'Model default')],[en?'Protocol':'Protokol',proto]],
+      confirm:en?'Verify inference':'Verifikasi inferensi'}))return;
+    inferring={...inferring,[i.id]:true};
+    void run(async()=>{
+      try{swap(await verifyIntegrationInference(i.id,inferModel[i.id]?{model:inferModel[i.id]}:{}).catch(async e=>{await reload();throw e;}));}
+      finally{inferring={...inferring,[i.id]:false};}
+    });
   }
-  function callTool(i:Integration,tool:string){
+  async function callTool(i:Integration,tool:string){
     if(!hasSessionToken()){reauth();return;}
     let parsed:Record<string,unknown>={};
     try{const t=(args[i.id]??'').trim();if(t)parsed=JSON.parse(t) as Record<string,unknown>;}catch{say(i.id,en?'Arguments must be a JSON object.':'Argumen harus berupa objek JSON.');return;}
-    if(!confirm(en?`Call the tool "${tool}" on this MCP server? It runs with the server's own permissions.`:`Panggil tool "${tool}" di server MCP ini? Tool berjalan dengan izin server itu sendiri.`))return;
+    if(!await ask({title:en?'Call MCP tool':'Panggil tool MCP',lines:[en?"The tool runs with the MCP server's own permissions.":'Tool berjalan dengan izin server MCP itu sendiri.'],rows:[[en?'Server':'Server',i.name||i.kind],['Tool',tool]],confirm:en?'Call tool':'Panggil tool'}))return;
     void run(async()=>{
       try{
         const r=await callIntegrationTool(i.id,tool,parsed);
@@ -263,13 +292,13 @@
   };
   let ghAction:Record<string,string>={}, ghVals:Record<string,Record<string,string>>={};
   function setGh(id:string,k:string,v:string){ghVals={...ghVals,[id]:{...(ghVals[id]??{}),[k]:v}};}
-  function writeGithub(i:Integration){
+  async function writeGithub(i:Integration){
     if(!hasSessionToken()){reauth();return;}
     const action=ghAction[i.id]??'issues';
     const vals=ghVals[i.id]??{};
     const fields:Record<string,string>={};
     for(const [k,,req] of ghForms[action]??[]){const v=(vals[k]??'').trim();if(v)fields[k]=v;else if(req){say(i.id,en?'Complete the required fields first.':'Lengkapi kolom wajib terlebih dahulu.');return;}}
-    if(!confirm(en?`This creates one ${action==='pulls'?'draft pull request':action==='files'?'file commit':action.slice(0,-1)} in the configured repository on GitHub. Continue?`:`Ini membuat satu ${action==='pulls'?'draft pull request':action==='files'?'commit file':action==='issues'?'issue':'branch'} di repositori yang dikonfigurasi di GitHub. Lanjutkan?`))return;
+    if(!await ask({title:en?'Create on GitHub':'Buat di GitHub',lines:[en?`This creates one ${action==='pulls'?'draft pull request':action==='files'?'file commit':action.slice(0,-1)} in the configured repository on GitHub.`:`Ini membuat satu ${action==='pulls'?'draft pull request':action==='files'?'commit file':action==='issues'?'issue':'branch'} di repositori yang dikonfigurasi di GitHub.`],rows:[[en?'Integration':'Integrasi',i.name||i.kind]],confirm:en?'Create':'Buat'}))return;
     void run(async()=>{
       try{
         const r=await writeGithubResource(i.id,action,action==='pulls'?{...fields,draft:true}:fields);
@@ -277,10 +306,13 @@
       }catch(e){say(i.id,failure(e));}
     });
   }
-  function removeInstance(i:Integration){
+  async function removeInstance(i:Integration){
     if(!hasSessionToken()){reauth();return;}
     const label=i.name||i.kind;
-    if(!confirm(en?`Remove "${label}"? This removes only this configuration and its stored credential from Crewbit. Nothing external is deleted. Crewbit does not yet track which Crew Members, projects or workflows use an integration, so check that nothing depends on it.`:`Hapus "${label}"? Ini hanya menghapus konfigurasi ini dan kredensial tersimpannya dari Crewbit. Tidak ada yang eksternal dihapus. Crewbit belum melacak Crew Member, proyek, atau workflow yang memakai integrasi, jadi pastikan tidak ada yang bergantung padanya.`))return;
+    if(!await ask({title:en?`Remove "${label}"?`:`Hapus "${label}"?`,danger:true,
+      lines:[en?'This removes only this configuration and its stored credential from Crewbit. Nothing external is deleted.':'Ini hanya menghapus konfigurasi ini dan kredensial tersimpannya dari Crewbit. Tidak ada yang eksternal dihapus.',
+             en?'Crewbit does not yet track which Crew Members, projects or workflows use an integration, so check that nothing depends on it.':'Crewbit belum melacak Crew Member, proyek, atau workflow yang memakai integrasi, jadi pastikan tidak ada yang bergantung padanya.'],
+      confirm:en?'Remove':'Hapus'}))return;
     void run(async()=>{await deleteIntegration(i.id);states=states.filter(x=>x.id!==i.id);testResults={...testResults};if(inspectInst?.id===i.id&&inspectDlg?.open)inspectDlg.close();});
   }
   function change(n:Notice,action:NoticeChange['action']){
@@ -606,25 +638,49 @@
         {@const item=inspectItem}
         {@const st=compactState(inst,en)}
         <div data-integration-instance={inst.id} data-integration-state={inst.status} class="od-stack g12">
+          <h3 class="ig-sec">{en?'Configuration':'Konfigurasi'}</h3>
           <dl>
             <dt>{en?'Name':'Nama'}</dt><dd>{inst.name||item.name}</dd>
-            {#if endpointOf(inst)}<dt>{en?'Endpoint':'Endpoint'}</dt><dd>{endpointOf(inst)}</dd>{/if}
+            {#if endpointOf(inst)}<dt>Endpoint</dt><dd>{endpointOf(inst)}</dd>{/if}
             <dt>{en?'Authentication':'Autentikasi'}</dt><dd>{authMethod(inst,en)}</dd>
             <dt>{en?'Credential':'Kredensial'}</dt><dd>{inst.has_secret?(en?'Configured (write-only; never shown)':'Terkonfigurasi (hanya tulis; tidak pernah ditampilkan)'):(en?'None stored':'Tidak ada tersimpan')}</dd>
             <dt>{en?'Enabled':'Aktif'}</dt><dd>{inst.enabled?(en?'Yes':'Ya'):(en?'No':'Tidak')}</dd>
+          </dl>
+          <h3 class="ig-sec">{en?'Verification':'Verifikasi'}</h3>
+          <dl>
             <dt>{en?'Connection':'Koneksi'}</dt><dd data-integration-status={st.key}>{st.label}</dd>
-            {#each tierRows(inst,en) as [k,v] (k)}<dt>{k}</dt><dd>{v}</dd>{/each}
+            {#each tierRows(inst,en,item.group==='models'?['installed','execution_ready']:[]) as [k,v] (k)}<dt>{k}</dt><dd>{v}</dd>{/each}
+            {#if item.group==='models'}<dt>{en?'Inference':'Inferensi'}</dt><dd data-integration-inference-state={inferVerified(inst)?'verified':'unverified'}>{inferVerified(inst)?(en?`Verified for ${inferVerified(inst)}`:`Terverifikasi untuk ${inferVerified(inst)}`):(en?'Not verified':'Belum diverifikasi')}</dd>{/if}
             {#if inst.observed_version}<dt>{en?'Version':'Versi'}</dt><dd>{inst.observed_version}</dd>{/if}
             {#if inst.last_probe_at}<dt>{en?'Last verified':'Terakhir diverifikasi'}</dt><dd>{new Date(inst.last_probe_at).toLocaleString(locale)}</dd>{/if}
-            {#if modelsOf(inst).length}<dt>{en?'Models':'Model'}</dt><dd data-integration-models>{modelsOf(inst).slice(0,20).join(' · ')}</dd>{/if}
-            {#if inst.capabilities.length}<dt>{en?'Capabilities':'Kapabilitas'}</dt><dd data-integration-capabilities>{inst.capabilities.slice(0,20).join(' · ')}</dd>{/if}
           </dl>
-          {#if inst.error_code}<p role="status" class="notice danger" data-integration-error={inst.error_code}>{probeError(inst.error_code,en)} <span data-integration-retry>{retryText(cooldown[inst.id]??0,en)}</span></p>
-          {#if inst.error_code==='RESPONSE_TOO_LARGE'&&inst.details?.response_limit_bytes}<p class="muted" data-integration-diagnostic>{en?'Operation':'Operasi'}: {inst.details.operation} · {en?'limit':'batas'}: {Math.round(Number(inst.details.response_limit_bytes)/1048576)} MiB · {en?'the response exceeded it':'respons melampauinya'}</p>{/if}{/if}
+          {#if inferOk(inst)}
+            <p class="notice ig-ok-note" role="status" data-integration-inference>
+              <span class="ig-ok"><Icon name="circle-check" size={16}/></span>
+              <span>{inferenceLine(inst,en)}</span>
+              {#if inferOk(inst)?.response}<span class="muted"> · {en?'Response':'Jawaban'}: “{inferOk(inst)?.response}”</span>{/if}
+              <small class="muted"> · {new Date(Number(inferOk(inst)?.at)).toLocaleString(locale)}</small>
+            </p>
+          {/if}
+          {#if item.group==='models'&&(inst.details?.models_total||modelsOf(inst).length)}
+            <h3 class="ig-sec">{en?'Models':'Model'}</h3>
+            <p data-integration-models>{Number(inst.details?.models_total??modelsOf(inst).length).toLocaleString(locale)} {en?'models available':'model tersedia'}{inst.details?.models_truncated?(en?' (list capped)':' (daftar dibatasi)'):''}</p>
+          {/if}
+          {#if inst.error_code}<p role="status" class="notice danger" data-integration-error={inst.error_code}>{probeError(inst.error_code,en)} <span data-integration-retry>{retryText(cooldown[inst.id]??0,en)}</span></p>{/if}
+          <details class="ig-diag" data-integration-diagnostics>
+            <summary>{en?'Diagnostics':'Diagnostik'}</summary>
+            <dl>
+              {#if inst.error_code}<dt>{en?'Error code':'Kode error'}</dt><dd>{inst.error_code}</dd>{/if}
+              {#if inst.capabilities.length}<dt>{en?'Capabilities':'Kapabilitas'}</dt><dd data-integration-capabilities>{inst.capabilities.slice(0,20).join(' · ')}</dd>{/if}
+              {#if inst.retry_after_ms}<dt>{en?'Retry':'Coba lagi'}</dt><dd>{retryText(cooldown[inst.id]??0,en)}</dd>{/if}
+              {#if inst.details?.operation}<dt>{en?'Operation':'Operasi'}</dt><dd>{inst.details.operation}</dd>{/if}
+              {#if inst.details?.response_limit_bytes}<dt>{en?'Response limit':'Batas respons'}</dt><dd data-integration-diagnostic>{Math.round(Number(inst.details.response_limit_bytes)/1048576)} MiB{inst.details.response_exceeded?(en?' · exceeded':' · terlampaui'):''}</dd>{/if}
+              {#each diagRows(inst,en) as [k,v] (k)}<dt>{k}</dt><dd>{v}</dd>{/each}
+            </dl>
+          </details>
           {#if inst.status==='detected'}<p class="muted">{en?'Installed only. Authentication, capability and execution readiness are not verified.':'Hanya terpasang. Autentikasi, kapabilitas, dan kesiapan eksekusi belum diverifikasi.'}</p>{/if}
           {#if securityState(inst,en).text}<p class="muted" data-integration-security={securityState(inst,en).key}>{securityState(inst,en).text}</p>{/if}
           {#if deliveryLine(inst,en)}<p class="muted" data-integration-delivery>{deliveryLine(inst,en)}</p>{/if}
-          {#if inferenceLine(inst,en)}<p class="muted" data-integration-inference>{inferenceLine(inst,en)}</p>{/if}
           {#if attributionLine(inst,en)}<p class="muted" data-integration-attribution>{attributionLine(inst,en)}</p>{/if}
           {#if outText[inst.id]}<p class="muted" role="status" data-integration-result>{outText[inst.id]}</p>{/if}
           {#if inst.kind==='obsidian'&&inst.enabled&&inst.status==='connected'}
@@ -640,14 +696,14 @@
             {#if item.def?.inference_check&&inst.enabled&&inst.status==='connected'&&modelsOf(inst).length}
                           {#if Number(inst.details?.models_total??0)>50}
                             <input class="input" type="search" data-field="igModelSearch" maxlength="120" placeholder={en?'Search models':'Cari model'} aria-label={en?'Search models':'Cari model'} on:input={e=>searchModels(inst,e.currentTarget.value)}/>
-                            <small class="muted" data-integration-model-count>{modelHits[inst.id]?`${modelHits[inst.id]?.models.length} / ${modelHits[inst.id]?.matches} ${en?'matches':'cocok'} · `:''}{inst.details?.models_total} {en?'models':'model'}{inst.details?.models_truncated?(en?' (list capped)':' (daftar dibatasi)'):''}</small>
+                            {#if modelHits[inst.id]}<small class="muted" data-integration-model-count>{modelHits[inst.id]?.models.length} / {modelHits[inst.id]?.matches} {en?'matches':'cocok'}</small>{/if}
                           {/if}
                           <select class="input" data-field="igModel" aria-label={en?'Model for Verify inference':'Model untuk Verifikasi inferensi'} bind:value={inferModel[inst.id]}>
                             <option value="">{en?'Default model':'Model default'}</option>
                             {#each modelOptions(inst,modelHits,inferModel) as m (m)}<option value={m}>{m}</option>{/each}
                           </select>
                         {/if}
-            {#if item.def?.inference_check&&inst.enabled&&inst.status==='connected'}<button class="btn secondary compact" data-action="igInfer" data-value={inst.id} disabled={busy} on:click={()=>verifyInference(inst)}><span>{en?'Verify inference':'Verifikasi inferensi'}</span></button>{/if}
+            {#if item.def?.inference_check&&inst.enabled&&inst.status==='connected'}<button class="btn secondary compact" data-action="igInfer" data-value={inst.id} disabled={busy||!!inferring[inst.id]||(cooldown[inst.id]??0)>0} on:click={()=>verifyInference(inst)}>{#if inferring[inst.id]}<Icon name="loader-circle" size={14}/><span>{en?'Verifying...':'Memverifikasi...'}</span>{:else}<span>{en?'Verify inference':'Verifikasi inferensi'}{(cooldown[inst.id]??0)>0?` (${cooldown[inst.id]})`:''}</span>{/if}</button>{/if}
             {#if inst.kind==='obsidian'&&inst.enabled&&inst.status==='connected'}<button class="btn secondary compact" data-action="igVaultSync" data-value={inst.id} disabled={busy} on:click={()=>syncVault(inst)}><span>{en?'Sync vault':'Sinkronkan vault'}</span></button>{/if}
             {#if inst.kind==='github'&&inst.enabled&&inst.status==='connected'}
                           {#each ['repositories','issues','pulls','branches','workflows','runs','projects'] as r (r)}<button class="btn secondary compact" data-action="igGithub" data-value={inst.id+':'+r} disabled={busy} on:click={()=>browseGithub(inst,r)}><span>{r}</span></button>{/each}
@@ -675,4 +731,5 @@
   {/if}
 </dialog>
   <IntegrationDialogs bind:this={dlg} {en} cards={items} saved={swap} {reload} signedIn={hasSessionToken} {reauth}/>
+  <ConfirmDialog bind:this={confirmDlg} {en}/>
 {/if}
