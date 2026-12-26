@@ -69,7 +69,7 @@ export function registerBottomNavTests() {
     const id = await project(page, origin, 'bn-active');
     await page.setViewportSize({ width: 390, height: 844 });
     const cases: [string, string][] = [['overview', 'workspace'], ['kanban', 'development'], ['repository', 'source'], ['templates', 'knowledge'],
-      ['agents', 'more'], ['health', 'more'], ['integrations', 'more'], ['settings', 'more']];
+      ['agents', 'workspace'], ['skills', 'workspace'], ['workflows', 'workspace'], ['health', 'more'], ['integrations', 'more'], ['settings', 'more']];
     for (const [route, key] of cases) {
       await openRoute(page, id, route);
       expect(await page.locator('.bottom-nav [aria-current]').getAttribute('data-value')).toBe(key);
@@ -107,7 +107,7 @@ export function registerBottomNavTests() {
       const pop = page.locator('.pop-more');
       await expect(pop).toBeVisible();
       await page.waitForTimeout(250);
-      await expect(pop.locator('.menu-item')).toHaveText([/Automation/, /Monitoring/, /System/]);
+      await expect(pop.locator('.menu-item')).toHaveText([/Monitoring/, /System/]);
       await expect(pop.locator('.menu-item.chosen')).toHaveText(/System/);
       const nav = await geometry(page);
       const p = (await pop.boundingBox())!;

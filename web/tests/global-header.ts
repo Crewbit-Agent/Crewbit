@@ -177,7 +177,7 @@ export function registerGlobalHeaderTests() {
       expect(box!.y + box!.height).toBeLessThanOrEqual(height + 1);
       // every section is reachable from the palette when the primary nav is hidden
       expect(await dialog.locator('.cmd-results .menu-label').allInnerTexts())
-        .toEqual(['Workspace', 'Development', 'Source Control', 'Knowledge', 'Automation', 'Monitoring', 'System']);
+        .toEqual(['Workspace', 'Development', 'Source Control', 'Knowledge', 'Monitoring', 'System']);
       if (width === 390) await snap(page, 'compact-search-390');
       await dialog.locator('#cmd-input').fill('resource');
       await dialog.locator('.cmd-results .menu-item', { hasText: 'Resource Monitor' }).click();

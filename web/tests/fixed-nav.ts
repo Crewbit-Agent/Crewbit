@@ -5,10 +5,9 @@ import { openRoute, project, signIn, snap } from './ui-regressions';
 const FIXED_EN = ['Workspace', 'Development', 'Source Control', 'Knowledge', 'More'];
 const FIXED_ID = ['Ruang Kerja', 'Pengembangan', 'Kontrol Versi', 'Pengetahuan', 'Lainnya'];
 const primary = [
-  ['overview', 'workspace'], ['kanban', 'development'], ['repository', 'source'], ['templates', 'knowledge'],
+  ['overview', 'workspace'], ['agents', 'workspace'], ['skills', 'workspace'], ['workflows', 'workspace'], ['kanban', 'development'], ['repository', 'source'], ['templates', 'knowledge'],
 ] as const;
 const overflow = [
-  ['agents', 'automation', ['Crew', 'Skills', 'Workflows']],
   ['health', 'monitoring', ['Crew Health', 'Recovery Center', 'Execution Logs', 'Token & Cost', 'Resource Monitor']],
   ['integrations', 'system', ['Integrations', 'Notifications', 'Settings']],
   ['notifications', 'system', ['Integrations', 'Notifications', 'Settings']],
@@ -34,6 +33,45 @@ async function expectNoHeaderOverlap(page: Page) {
 }
 
 export function registerFixedNavTests() {
+  test('Workspace secondary navigation: Overview, Projects, Crew, Skills, Workflows at every width, no overflow, routes preserved (#173)', async ({ page, baseURL }) => {
+    test.setTimeout(120_000);
+    const origin = new URL(baseURL!).origin;
+    await signIn(page, origin);
+    const id = await project(page, origin, 'nav-workspace');
+    const tabs = ['Overview', 'Projects', 'Crew', 'Skills', 'Workflows'];
+    const routes = ['overview', 'projects', 'agents', 'skills', 'workflows'];
+    for (const [width, height] of [[1440, 900], [1024, 768], [768, 1024], [390, 844], [320, 640]] as const) {
+      await page.setViewportSize({ width, height });
+      for (const [i, route] of routes.entries()) {
+        await openRoute(page, id, route);
+        const names = (await page.locator('.under-line .context-tabs button').allInnerTexts()).map(t => t.trim());
+        expect(names, `${width}`).toEqual(tabs);
+        await expect(page.locator('.under-line .context-tabs [aria-current=page]')).toHaveText(tabs[i]!);
+        const primaryActive = width > 840 ? await page.locator('.primary-nav [aria-current]').getAttribute('data-value') : await page.locator('.bottom-nav [aria-current]').getAttribute('data-value');
+        expect(primaryActive, `${width} ${route}`).toBe('workspace');
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${width} ${route} overflow`).toBe(true);
+      }
+      // every tab is reachable by click (the rail scrolls inside itself on compact widths)
+      await openRoute(page, id, 'overview');
+      for (const [i, route] of routes.entries()) {
+        const tab = page.locator('.under-line .context-tabs button').nth(i);
+        await tab.scrollIntoViewIfNeeded();
+        await tab.click();
+        await expect(page).toHaveURL(new RegExp('#/' + route));
+      }
+      await snap(page, `workspace-tabs-${width}`);
+    }
+    // More is never an Automation entry and stays visible and functional inside System
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openRoute(page, id, 'integrations');
+    await expect(page.locator('.primary-nav .more')).toBeVisible();
+    await page.locator('.primary-nav .more').click();
+    await expect(page.locator('.pop-more .menu-item')).toHaveText([/Monitoring/, /System/]);
+    const before = page.url();
+    await page.keyboard.press('Escape');
+    expect(page.url()).toBe(before); // opening More never changes the route
+  });
+
   test('primary navbar stays exactly five fixed items on every section', async ({ page, baseURL }) => {
     const origin = new URL(baseURL!).origin;
     await signIn(page, origin);
@@ -74,11 +112,11 @@ export function registerFixedNavTests() {
     await openRoute(page, id, 'overview');
     await snap(page, 'nav-workspace');
     await page.locator('.primary-nav .more').click();
-    await expect(page.locator('.pop-more .menu-item')).toHaveText([/Automation/, /Monitoring/, /System/]);
+    await expect(page.locator('.pop-more .menu-item')).toHaveText([/Monitoring/, /System/]);
     await expect(page.locator('.pop-more')).toBeVisible();
     await page.waitForTimeout(300);
     await snap(page, 'nav-workspace-more-open');
-    for (const [label, hash, first] of [['Automation', 'agents', 'Crew'], ['Monitoring', 'health', 'Crew Health'], ['System', 'integrations', 'Integrations']] as const) {
+    for (const [label, hash, first] of [['Monitoring', 'health', 'Crew Health'], ['System', 'integrations', 'Integrations']] as const) {
       if (!(await page.locator('.pop-more').isVisible())) await page.locator('.primary-nav .more').click();
       await page.locator('.pop-more .menu-item', { hasText: label }).click();
       await expect(page.locator('.pop-more')).toHaveCount(0); // dropdown closed
@@ -162,7 +200,7 @@ export function registerFixedNavTests() {
     await expect(page.locator('.primary-nav')).toBeHidden();
     await page.locator('#shell .cmd-btn').click(); // the hamburger was removed (#140); the palette lists every route
     const labels = await page.locator('dialog[open] .cmd-results .menu-label').allInnerTexts();
-    expect(labels).toEqual(['Workspace', 'Development', 'Source Control', 'Knowledge', 'Automation', 'Monitoring', 'System']);
+    expect(labels).toEqual(['Workspace', 'Development', 'Source Control', 'Knowledge', 'Monitoring', 'System']);
     expect(await page.locator('dialog[open] .cmd-results .menu-item').count()).toBeGreaterThanOrEqual(27); // 27 routes (+ projects)
     await expect(page.locator('dialog[open] .cmd-results .menu-item.chosen')).toHaveText(/Integrations/);
     await snap(page, 'nav-palette-390');
