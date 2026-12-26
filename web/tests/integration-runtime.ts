@@ -358,4 +358,53 @@ export function registerIntegrationRuntimeTests() {
       cleanStore();
     }
   });
+
+  test('integrations: card footers stay anchored, Set up left / Inspect right, equal heights per row in every state (UAT-01)', async ({ page, baseURL }) => {
+    test.setTimeout(180_000);
+    const origin = new URL(baseURL!).origin;
+    await signIn(page, origin);
+    await project(page, origin, 'ig-card-footer');
+    const login = await page.request.post('/api/v1/auth/login', { headers: { origin }, data: { password: process.env.CREWBIT_E2E_OWNER! } });
+    const headers = { origin, 'X-CSRF-Token': (await login.json()).csrf_token };
+    try {
+      // a failed (binary missing), a configured-but-disabled and many unconfigured cards in one grid
+      for (const kind of ['open_code', 'codex']) expect((await page.request.post('/api/v1/integrations', { headers, data: { kind } })).status()).toBe(201);
+      await freshLogin(page);
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto('/#/integrations');
+      await expect(page.locator('[data-action=igToggle]').first()).toBeVisible();
+      await page.locator('[data-action=igToggle]').first().click();
+      await expect(page.locator('[data-integration-aggregate]', { hasText: 'Disabled' })).toHaveCount(1);
+      for (const [w, h] of [[1440, 900], [768, 1024], [390, 844]] as const) {
+        for (const theme of ['dark', 'light']) {
+          await page.setViewportSize({ width: w, height: h });
+          await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme);
+          await page.goto('/#/integrations');
+          await expect(page.locator('#ig-results .ig-card').first()).toBeVisible();
+          await page.locator('#ig-group-runtime').scrollIntoViewIfNeeded();
+          await snap(page, `ig-footer-${w}-${theme}`);
+          const g = await page.evaluate(() => [...document.querySelectorAll('#ig-results .ig-card')].map((c) => {
+            const r = c.getBoundingClientRect(), f = c.querySelector('footer')!.getBoundingClientRect();
+            const set = c.querySelector('[data-action=igSetup]')?.getBoundingClientRect(), ins = c.querySelector('[data-action=igInspect]')!.getBoundingClientRect();
+            return { top: Math.round(r.top), height: r.height, bottom: r.bottom, footBottom: f.bottom, setLeft: set?.left ?? null, setRight: set?.right ?? null, insLeft: ins.left, insRight: ins.right, left: r.left, right: r.right };
+          }));
+          const tag = `${w}/${theme}`;
+          const rows = new Map<number, typeof g>();
+          for (const c of g) rows.set(c.top, [...(rows.get(c.top) ?? []), c]);
+          for (const row of rows.values()) for (const c of row) {
+            expect(Math.abs(row[0]!.height - c.height), `${tag} equal row height`).toBeLessThan(1);
+            expect(Math.abs(row[0]!.footBottom - c.footBottom), `${tag} footer bottoms equal`).toBeLessThan(1);
+          }
+          for (const c of g) {
+            expect(c.bottom - c.footBottom, `${tag} footer anchored to bottom`).toBeLessThan(24);
+            expect(c.insRight, `${tag} Inspect right`).toBeGreaterThan(c.right - 24);
+            if (c.setLeft !== null) { expect(c.setLeft, `${tag} Set up left`).toBeLessThan(c.left + 24); expect(c.setRight!).toBeLessThan(c.insLeft); }
+          }
+        }
+      }
+    } finally {
+      await page.evaluate(() => document.documentElement.removeAttribute('data-theme'));
+      cleanStore();
+    }
+  });
 }

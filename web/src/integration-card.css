@@ -10,7 +10,10 @@
 .ig-switch:focus-visible{outline:2px solid var(--primary);outline-offset:3px;border-radius:var(--pill)}
 .ig-ok{display:inline-flex;color:var(--success)}
 .ig-bad{display:inline-flex;color:var(--danger)}
-.ig-card footer{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.sys-card.ig-card>p{flex-grow:0}
+.sys-card.ig-card footer{margin-top:auto;display:flex;flex-wrap:nowrap;align-items:center;justify-content:space-between;gap:8px}
+.sys-card.ig-card footer .btn{margin-inline-start:0}
+.sys-card.ig-card footer .btn:last-child{margin-inline-start:auto}
 .ig-inspect dl{display:grid;grid-template-columns:max-content 1fr;gap:6px 16px;margin:0}
 .ig-inspect dt{color:var(--muted)}
 .ig-inspect dd{margin:0;overflow-wrap:anywhere}
