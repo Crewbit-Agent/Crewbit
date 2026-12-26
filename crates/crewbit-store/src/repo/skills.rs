@@ -1016,12 +1016,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn seeds_twenty_complete_builtins_once_across_restarts() {
+    async fn seeds_all_complete_builtins_once_across_restarts() {
         let (s, dir) = store().await;
         let list = SkillRepository::list(&s.pool, &Filter::default())
             .await
             .unwrap();
-        assert_eq!(list.len(), 20);
+        assert_eq!(list.len(), 26);
         assert!(
             list.iter()
                 .all(|k| k.origin == "builtin" && k.enabled && k.revision == 1)
@@ -1042,15 +1042,43 @@ mod tests {
             }
             assert!(d.skill_md.len() > 1500, "{} is too thin", k.slug);
         }
+        for slug in [
+            "design-architecture-qa",
+            "knowledge-management",
+            "knowledge-quality-control",
+            "crew-recruitment",
+            "skill-management",
+            "skill-quality-control",
+        ] {
+            let d = SkillRepository::get(&s.pool, &format!("builtin-{slug}"))
+                .await
+                .unwrap()
+                .unwrap();
+            for h in [
+                "## Failure conditions",
+                "## Required capabilities and permission boundaries",
+            ] {
+                assert!(d.skill_md.contains(h), "{slug} lacks {h}");
+            }
+        }
+        let cats: std::collections::BTreeMap<_, _> =
+            list.iter()
+                .fold(std::collections::BTreeMap::default(), |mut m, k| {
+                    *m.entry(k.category.clone()).or_insert(0) += 1;
+                    m
+                });
+        assert_eq!(cats["workforce"], 3);
+        assert_eq!(cats["knowledge"], 3);
+        assert_eq!(cats["design"], 6);
         s.pool.close().await;
         let again = Store::open(dir.path().join("t.db")).await.unwrap();
         let counts = SkillRepository::counts(&again.pool).await.unwrap();
-        assert_eq!((counts.total, counts.builtin), (20, 20));
+        assert_eq!((counts.total, counts.builtin), (26, 26));
         let rev: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM skill_revisions")
             .fetch_one(&again.pool)
             .await
             .unwrap();
-        assert_eq!(rev, 20);
+        assert_eq!(rev, 26);
         let sec = SkillRepository::get(&again.pool, "builtin-security-review")
             .await
             .unwrap()
@@ -1204,7 +1232,7 @@ mod tests {
                 .await
                 .unwrap();
         assert_eq!(files, 0);
-        assert_eq!(SkillRepository::counts(&s.pool).await.unwrap().builtin, 20);
+        assert_eq!(SkillRepository::counts(&s.pool).await.unwrap().builtin, 26);
     }
 
     #[tokio::test]

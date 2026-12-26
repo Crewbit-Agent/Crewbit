@@ -1,14 +1,14 @@
 // Pure helpers for the Skills page: display metadata, localisation of server codes, upload encoding.
 export const CATEGORY_ICON: Record<string, string> = {
   planning: 'route', design: 'layers', engineering: 'code-xml', data: 'database', quality: 'circle-check',
-  security: 'shield-check', operations: 'git-branch', knowledge: 'book-open', writing: 'file-text', general: 'sparkles',
+  security: 'shield-check', operations: 'git-branch', knowledge: 'book-open', workforce: 'users', writing: 'file-text', general: 'sparkles',
 };
 const CATEGORY_ID: Record<string, string> = {
   planning: 'Perencanaan', design: 'Desain', engineering: 'Rekayasa', data: 'Data', quality: 'Kualitas', security: 'Keamanan',
-  operations: 'Operasi', knowledge: 'Pengetahuan', writing: 'Penulisan', general: 'Umum',
+  operations: 'Operasi', knowledge: 'Pengetahuan', workforce: 'Manajemen Tenaga Kerja', writing: 'Penulisan', general: 'Umum',
 };
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-export const categoryLabel = (c: string, en: boolean) => (en ? cap(c) : CATEGORY_ID[c] ?? cap(c));
+export const categoryLabel = (c: string, en: boolean) => (en ? (c === 'workforce' ? 'Workforce Management' : cap(c)) : CATEGORY_ID[c] ?? cap(c));
 export const originLabel = (o: string, en: boolean) =>
   ({ builtin: en ? 'Built-in' : 'Bawaan', imported: en ? 'Imported' : 'Impor', custom: en ? 'Custom' : 'Kustom' })[o] ?? o;
 
