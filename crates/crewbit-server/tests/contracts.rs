@@ -130,7 +130,7 @@ async fn skill_registry_payloads_conform_to_the_contract() {
     let items = SkillRepository::list(&store.pool, &SkillFilter::default())
         .await
         .unwrap();
-    assert_eq!(items.len(), 20);
+    assert_eq!(items.len(), 26);
     let summary = validator("SkillSummary");
     for item in &items {
         summary

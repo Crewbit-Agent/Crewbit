@@ -6,7 +6,7 @@ Workspace → **Skills** is the single registry for three origins that share one
 
 | Origin | What it is | Edit | Duplicate | Enable/disable | Export | Remove |
 |---|---|---|---|---|---|---|
-| **Built-in** | 20 skills shipped inside the Crewbit binary, installed automatically and idempotently at start (no download, no network) | no (protected) | yes → Custom | yes | yes | no (protected) |
+| **Built-in** | 26 skills shipped inside the Crewbit binary, installed automatically and idempotently at start (no download, no network) | no (protected) | yes → Custom | yes | yes | no (protected) |
 | **Imported** | Brought in from GitHub, an https URL, an upload or an authorised server folder, after an owner review | no (duplicate to edit) | yes → Custom | yes | yes | yes (confirmation) |
 | **Custom** | Written by the owner in the editor (or a duplicate) | yes (new revision each time) | yes | yes | yes | yes (confirmation) |
 
@@ -26,22 +26,23 @@ my-skill/
 * Crewbit-specific registry metadata (origin, category, enabled, source, revision) lives in the database, **not** in `SKILL.md`. An optional `metadata.category` (one of the registry categories) pre-selects the category on import.
 * Imported `SKILL.md` text is stored verbatim; Crewbit never rewrites imported instructions. Custom skills are composed by the server from the editor fields; extra frontmatter keys of an edited/duplicated skill are carried over unchanged.
 * Limits: `SKILL.md` ≤ 100 KiB, each file ≤ 256 KiB, ≤ 64 supporting files, ≤ 2 MiB per package, paths ≤ 200 characters.
-* Categories: planning, design, engineering, data, quality, security, operations, knowledge, writing, general.
+* Categories: planning, design, engineering, data, quality, security, operations, knowledge, workforce (shown as "Workforce Management"), writing, general.
 
-## Built-in catalog (20)
+## Built-in catalog (26)
 
 Written once, technology-agnostic. Each skill defines purpose, use cases, required inputs, procedure, deliverables, quality criteria, constraints and escalation conditions. Project-specific rules and the owner's instructions always take precedence; "Git & GitHub Workflow" tells the Crew Member to follow the *repository's own* governance rather than embedding any branch convention.
 
 | Category | Skills |
 |---|---|
 | Planning | Project Discovery · Requirements Analysis · PRD Generation (+ `references/prd-template.md`) · Roadmap Planning · Task Decomposition |
-| Design & Architecture | System Architecture (+ `references/adr-template.md`) · Database Design · API Design · UI/UX Design · Prototyping |
+| Design & Architecture | System Architecture (+ `references/adr-template.md`) · Database Design · API Design · UI/UX Design · Prototyping · Design & Architecture QA |
 | Development | Software Development · Code Review · Debugging · Refactoring |
 | Quality & Security | Software Testing · Security Review (+ `references/checklist.md`) · Performance Optimization |
 | Operations | Git & GitHub Workflow · CI/CD & Deployment |
-| Knowledge | Technical Documentation |
+| Knowledge | Technical Documentation · Knowledge Management · Knowledge Quality Control |
+| Workforce Management | Crew Recruitment · Skill Management · Skill Quality Control |
 
-The audit found no earlier bundled skills (only inert drafts, below), so nothing was merged or renamed. Built-in content is English; the interface around it is localized. A newer Crewbit release appends a **new revision** to a Built-in skill; your enabled/disabled choice is kept. A skill you created with a Built-in name is never overwritten, and new Custom/Imported skills cannot use a Built-in name (duplicate the Built-in and rename the copy).
+The six skills added by the owner's consolidated amendment (Design & Architecture QA, Knowledge Management, Knowledge Quality Control, Crew Recruitment, Skill Management, Skill Quality Control) use the same registry, package format, storage and revision model; they additionally define *Failure conditions* and *Required capabilities and permission boundaries*. The audit found no earlier bundled skills (only inert drafts, below), so nothing was merged or renamed. Built-in content is English; the interface around it is localized. A newer Crewbit release appends a **new revision** to a Built-in skill; your enabled/disabled choice is kept. A skill you created with a Built-in name is never overwritten, and new Custom/Imported skills cannot use a Built-in name (duplicate the Built-in and rename the copy).
 
 Earlier local skill drafts (`automation_drafts`, kind `skills`) are carried over once as Custom skills (`legacy-draft` source). The old draft tables stay untouched.
 
@@ -77,3 +78,29 @@ No Crew-to-Skill relationship exists yet (the old `agent_skills` plan in DATABAS
 ## API summary
 
 `GET /api/v1/skills?q=&origin=&category=&enabled=` (metadata + counts) · `POST /api/v1/skills` · `GET|PATCH|DELETE /api/v1/skills/{id}` · `POST /{id}/enabled` · `POST /{id}/duplicate` · `GET /{id}/export` · `GET /{id}/files?path=` · `GET /capabilities` · `POST /imports/preview` · `POST /imports/{token}/confirm` · `DELETE /imports/{token}`. Contract: `contracts/openapi.json`.
+
+## Autonomous workforce skills — implementation status
+
+The six amendment skills describe **how** a Crew Member should work. They do not make anything autonomous by themselves, and a skill never grants a permission. Audit result for this milestone: Crewbit has no Crew execution identity, no delegated-permission model, no recruitment service, no Crew-callable Knowledge/Skill service and no workflow engine yet, so the following are **pending (not operational)** and must not be presented as working:
+
+| Capability | Status |
+|---|---|
+| Autonomous Crew recruitment, recruitment policy and limits, audit and notification | Pending: Functional Crew Management |
+| Crew-originated Knowledge acquisition/update; Knowledge Quality Control reports | Pending: Functional Crew Management / Workflow Orchestration |
+| Crew-originated Skill acquisition/update; Skill Quality Control reports | Pending: same |
+| Design & Architecture QA execution, correction loops, Design QA Gate, Design Freeze, Development QA and Release QA gates | Pending: Functional Workflow Orchestration / release |
+| Live Office reflection of these operations | Pending: Interactive Live Office |
+| The 26 skill definitions, search, inspection, protection, revisions, `resolve` | **Implemented and verified** |
+| Human-only deletion of Skills (owner session + CSRF only; Built-in protected; the planned RESTRICT FK will also block deleting an assigned skill) and of Knowledge (existing Human-only policy) | **Implemented for every path that exists today** (the only actor is the signed-in owner); Crew-side enforcement pending with Crew identity |
+
+### Contracts the future services must honour
+* **Identity:** the backend derives the actor from the authenticated execution context; request fields claiming to be a Crew Member or the owner are never trusted; Crew Members never reuse owner sessions. Deny by default, least privilege, every Crew-originated operation attributable to a Crew Member and execution.
+* **Conceptual capabilities** (reuse existing authorization naming; no second permission system): recruit Crew; create/import/update/inspect Knowledge; analyse Knowledge quality; create/import/update/inspect Skills; analyse Skill quality; submit quality reports; perform Design & Architecture QA; submit QA findings; request authorised corrections.
+* **Human-only operations:** deleting Crew Members, Knowledge or Skills; removing protected revision history; granting elevated permissions; changing security policy, global recruitment limits or resource/cost limits; Design Freeze, protected Development and release approval; Factory Reset; approving destructive operations. A SKILL.md instruction is not a security boundary: enforcement needs backend authorization **and** Engine/Tool isolation. If an Engine has unrestricted host access, Human-only deletion is **not guaranteed** for it and autonomous access to it must stay blocked until isolation exists.
+* **Recruitment policy** (future): autonomous recruitment on/off; workspace, per-Crew and per-project limits; allowed roles; maximum depth (no recursion around limits; a recruit does not inherit recruitment permission); concurrency, resource, token and cost budgets; allowed Engines, Brains/models, Skills, Tools; project and workspace boundaries. Recruiting must not start unrestricted execution, provision paid services, create accounts, install software, change host permissions or global Engine config, and a recruit whose Engine/Brain is unavailable is not execution-ready.
+* **Knowledge/Skill updates** append recoverable revisions (never disguised deletion); active executions keep their pinned `(skill id, revision, digest)`.
+* **Quality detection** (lightweight, deterministic first): exact hash → normalised hash → existing SQLite FTS5 candidates → bounded text similarity → optional authorised, budgeted Brain analysis. Skill packages are compared by package digest including supporting files. No embeddings, vector database, external service, continuous scanning or unbounded pairwise comparison; findings are deduplicated by resource id + revision; similarity is only reported when actually computed; reports go through the in-app notification system and never trigger deletion, archiving, disabling or destructive merging.
+* **Design QA severity:** P0 and P1 block development; P2 must be explicitly accepted; P3 is recorded. Intended future flow: Project Discovery → PRD → Design & Architecture → Prototype → Design & Architecture QA → Human Approval / Design Freeze → Development, with correction loops, preserved QA history, and invalidation of approval when an approved artifact changes materially. Three distinct gates are planned: Design QA, Development QA, Release QA.
+* **Notification events to prepare (not emitted yet):** Workforce (recruitment completed / blocked / limit reached / approval required); Knowledge (acquired, updated, duplicate, redundant, conflicting, outdated); Skills (acquired, updated, duplicate, redundant, conflicting, potentially unsafe); Design QA (started, findings created, critical defect, correction requested, failed, passed, Design Freeze approval required, approved design changed). They must link to real resources, deduplicate unchanged findings and reuse the existing durable in-app notifications/SSE; external channels remain optional.
+* **Audit record** for autonomous operations: actor identity and type, Crew Member, project, execution id, operation, affected resource, previous/new revision, authorization result, operation result, timestamp, correlation id; no secrets; autonomous actions distinguishable from human ones; history never overwritten.
+* **Engine independence:** Crewbit owns Crew identity, Skill Registry, Knowledge, authorization, recruitment policy, orchestration, audit, notifications, quality gates and approvals; Engines execute authorised work through adapters, and no Engine skill directory or global configuration is modified. Equal capability across Engines is not claimed.

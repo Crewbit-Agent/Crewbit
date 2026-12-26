@@ -51,8 +51,8 @@ export function registerSkillTests() {
       await signIn(page, origin);
       const h = await headersFor(page, origin);
       const list = await (await page.request.get('/api/v1/skills?origin=builtin')).json();
-      expect(list.items).toHaveLength(20);
-      expect(list.counts.builtin).toBe(20);
+      expect(list.items).toHaveLength(26);
+      expect(list.counts.builtin).toBe(26);
       expect(list.items.map((s: Json) => s.slug)).toEqual(expect.arrayContaining(['project-discovery', 'security-review', 'git-github-workflow', 'technical-documentation']));
       expect((await page.request.post('/api/v1/skills', { headers: { origin }, data: { name: 'No Csrf', description: 'd', category: 'general', instructions: 'x' } })).status()).toBe(403);
       const detail = await (await page.request.get('/api/v1/skills/builtin-security-review')).json();
@@ -85,7 +85,7 @@ export function registerSkillTests() {
       expect((await zip.body()).subarray(0, 4).toString('hex')).toBe('504b0304');
       expect((await page.request.delete(`/api/v1/skills/${c.id}`, { headers: h })).status()).toBe(204);
       expect((await page.request.get(`/api/v1/skills/${c.id}`)).status()).toBe(404);
-      expect((await (await page.request.get('/api/v1/skills')).json()).counts.builtin).toBe(20);
+      expect((await (await page.request.get('/api/v1/skills')).json()).counts.builtin).toBe(26);
     });
 
     test('API: imports reject unsafe paths, malformed documents, private networks and unauthorised folders', async ({ page, baseURL }) => {
@@ -122,18 +122,18 @@ export function registerSkillTests() {
       const origin = new URL(baseURL!).origin;
       await signIn(page, origin);
       await openSkills(page);
-      await expect(page.locator('[data-skill-total]')).toHaveText('20');
-      await expect(page.locator('[data-skill-count=builtin]')).toHaveText('20');
+      await expect(page.locator('[data-skill-total]')).toHaveText('26');
+      await expect(page.locator('[data-skill-count=builtin]')).toHaveText('26');
       await expect(page.locator('[data-skill-count=custom]')).toHaveText('0');
-      await expect(page.locator('[data-skill-card]')).toHaveCount(20);
+      await expect(page.locator('[data-skill-card]')).toHaveCount(26);
       // search + category + status filters return real registry rows
       await page.locator('#sk-query').fill('security');
       await expect(card(page, 'security-review')).toBeVisible();
-      await expect(page.locator('[data-skill-card]')).not.toHaveCount(20);
+      await expect(page.locator('[data-skill-card]')).not.toHaveCount(26);
       await page.locator('#sk-query').fill('zzzz-no-such-skill');
       await expect(page.locator('[data-sk-empty]')).toBeVisible();
       await page.locator('[data-action=skReset]').first().click();
-      await expect(page.locator('[data-skill-card]')).toHaveCount(20);
+      await expect(page.locator('[data-skill-card]')).toHaveCount(26);
       await page.locator('#sk-category-filter').selectOption('operations');
       await expect(page.locator('[data-skill-card]')).toHaveCount(2);
       await expect(card(page, 'ci-cd-deployment')).toBeVisible();
@@ -199,7 +199,7 @@ export function registerSkillTests() {
       await menu(page, 'code-review-copy', 'skRemove');
       await page.locator('dialog.confirm-dialog[open] [data-action=confirmOk]').click();
       await expect(card(page, 'code-review-copy')).toHaveCount(0);
-      await expect(page.locator('[data-skill-count=builtin]')).toHaveText('20');
+      await expect(page.locator('[data-skill-count=builtin]')).toHaveText('26');
       expect(await issues(page)).toEqual([]);
     });
 

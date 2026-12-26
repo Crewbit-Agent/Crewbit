@@ -15,7 +15,7 @@ pub const MAX_PATH: usize = 200;
 pub const MAX_DESCRIPTION: usize = 1024;
 pub const MAX_NAME: usize = 64;
 pub const MAX_TITLE: usize = 100;
-pub const CATEGORIES: [&str; 10] = [
+pub const CATEGORIES: [&str; 11] = [
     "planning",
     "design",
     "engineering",
@@ -24,6 +24,7 @@ pub const CATEGORIES: [&str; 10] = [
     "security",
     "operations",
     "knowledge",
+    "workforce",
     "writing",
     "general",
 ];
