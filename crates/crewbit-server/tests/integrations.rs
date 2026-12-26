@@ -1673,3 +1673,112 @@ async fn providers_without_model_discovery_accept_manual_models_and_say_so() {
         "manual models are never verified without inference"
     );
 }
+
+/// A real loopback provider that answers `GET /v1/models` after a delay and counts every request it receives.
+async fn slow_provider(delay_ms: u64) -> (u16, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = l.local_addr().unwrap().port();
+    let hits = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let n = hits.clone();
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut s, _)) = l.accept().await else {
+                return;
+            };
+            let n = n.clone();
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 8192];
+                let _ = s.read(&mut buf).await;
+                n.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                tokio::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
+                let body = r#"{"data":[{"id":"m1"}]}"#;
+                let out = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = s.write_all(out.as_bytes()).await;
+                let _ = s.shutdown().await;
+            });
+        }
+    });
+    (port, hits)
+}
+
+#[tokio::test]
+async fn testing_one_instance_contacts_only_that_instances_provider_and_never_runs_twice_at_once() {
+    use std::sync::atomic::Ordering::SeqCst;
+    let h = harness().await;
+    let (pa, hits_a) = slow_provider(700).await;
+    let (pb, hits_b) = slow_provider(0).await;
+    let mk = |name: &str, kind: &str, port: u16| json!({"kind":kind,"name":name,"config":{"base_url":format!("http://127.0.0.1:{port}/v1"),"allow_local":true},"secret":SECRET});
+    let a = make(&h, mk("A", "openai", pa)).await;
+    let b = make(&h, mk("B", "openai", pb)).await;
+    let c = make(&h, mk("C", "anthropic", pb)).await;
+    assert_eq!(connect(&h, &a).await["status"], "connected");
+    assert_eq!(connect(&h, &b).await["status"], "connected");
+    let (a0, b0) = (hits_a.load(SeqCst), hits_b.load(SeqCst));
+    let before_b = h.get(&format!("/api/v1/integrations/{b}")).await;
+    let before_c = h.get(&format!("/api/v1/integrations/{c}")).await;
+
+    // listing and showing never reach any provider
+    h.get("/api/v1/integrations").await;
+    h.get(&format!("/api/v1/integrations/{a}")).await;
+    assert_eq!(
+        (hits_a.load(SeqCst), hits_b.load(SeqCst)),
+        (a0, b0),
+        "reads are local-only"
+    );
+
+    // two concurrent Tests of A: one runs, the other is refused without any outbound request
+    let uri = format!("/api/v1/integrations/{a}/test");
+    let (r1, r2) = tokio::join!(h.ok("POST", &uri, None), async {
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+        h.ok("POST", &uri, None).await
+    });
+    let mut statuses = [r1.0.as_u16(), r2.0.as_u16()];
+    statuses.sort_unstable();
+    assert_eq!(statuses[0], 200, "{r1:?} {r2:?}");
+    assert_eq!(statuses[1], 400, "{r1:?} {r2:?}");
+    let refused = if r1.0 == StatusCode::OK { &r2.1 } else { &r1.1 };
+    assert_eq!(fail_code(refused), Some("OPERATION_IN_PROGRESS"));
+    assert!(
+        hits_a.load(SeqCst) - a0 <= 1,
+        "model discovery for A ran once"
+    );
+    assert_eq!(
+        hits_b.load(SeqCst),
+        b0,
+        "B's provider was never contacted by A's Test"
+    );
+
+    // unrelated instances are byte-for-byte unchanged, and A's claim is released afterwards
+    assert_eq!(h.get(&format!("/api/v1/integrations/{b}")).await, before_b);
+    assert_eq!(h.get(&format!("/api/v1/integrations/{c}")).await, before_c);
+    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+    assert_eq!(h.ok("POST", &uri, None).await.0, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_later_test_keeps_the_verified_inference_of_the_same_configuration() {
+    let h = harness().await;
+    let (port, _) = anthropic_provider().await;
+    let id = make(
+        &h,
+        json!({"kind":"anthropic","name":"Keep","config":{"base_url":format!("http://127.0.0.1:{port}"),"allow_local":true},"secret":SECRET}),
+    )
+    .await;
+    assert_eq!(connect(&h, &id).await["status"], "connected");
+    let v = infer_raw(&h, &id, Some("claude-x")).await;
+    assert_eq!(v["details"]["inference"]["verified"], true, "{v}");
+    let t = h
+        .ok("POST", &format!("/api/v1/integrations/{id}/test"), None)
+        .await
+        .1;
+    assert_eq!(t["status"], "connected", "{t}");
+    assert_eq!(t["details"]["inference"]["verified"], true, "{t}");
+    assert_eq!(t["details"]["inference"]["model"], "claude-x");
+    assert_eq!(t["details"]["inference_ready"], true);
+    let shown = h.get(&format!("/api/v1/integrations/{id}")).await;
+    assert_eq!(shown["details"]["inference"]["response"], "OK");
+}

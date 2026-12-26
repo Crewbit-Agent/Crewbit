@@ -487,6 +487,66 @@ export function registerIntegrationRuntimeTests() {
     }
   });
 
+  test('integrations: Test on one instance locks, contacts and updates only that instance (isolation)', async ({ page, baseURL }) => {
+    test.setTimeout(90_000);
+    const origin = new URL(baseURL!).origin;
+    await signIn(page, origin);
+    await project(page, origin, 'ig-isolation');
+    const hits: Record<string, string[]> = { A: [], B: [], C: [] };
+    const provider = (tag: string, delay: number) => createServer((req, res) => {
+      hits[tag]!.push(`${req.method} ${req.url}`);
+      setTimeout(() => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ data: [{ id: `${tag}-model` }] })); }, delay);
+    });
+    const servers = [provider('A', 1200), provider('B', 0), provider('C', 0)];
+    const ports = await Promise.all(servers.map((s) => new Promise<number>((ok) => s.listen(0, '127.0.0.1', () => ok((s.address() as { port: number }).port)))));
+    const login = await page.request.post('/api/v1/auth/login', { headers: { origin }, data: { password: process.env.CREWBIT_E2E_OWNER! } });
+    const headers = { origin, 'X-CSRF-Token': (await login.json()).csrf_token };
+    try {
+      const ids: string[] = [];
+      for (const [i, [name, kind]] of ([['Alpha', 'openai'], ['Beta', 'openai'], ['Gamma', 'anthropic']] as const).entries()) {
+        const r = await page.request.post('/api/v1/integrations', { headers, data: { kind, name, config: { base_url: `http://127.0.0.1:${ports[i]}/v1`, allow_local: true }, secret: KEY } });
+        expect(r.status()).toBe(201);
+        ids.push((await r.json()).id);
+      }
+      await freshLogin(page);
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto('/#/integrations');
+      const sw = (id: string) => page.locator(`[data-action=igToggle][data-value="${id}"]`);
+      const test = (id: string) => page.locator(`[data-action=igTest][data-value="${id}"]`);
+      for (const id of ids) { await sw(id).click(); await expect(test(id)).toBeEnabled(); }
+      const reqs: string[] = [];
+      page.on('request', (r) => { if (r.url().includes('/api/v1/integrations')) reqs.push(`${r.method()} ${new URL(r.url()).pathname}`); });
+      for (const t of Object.values(hits)) t.length = 0;
+      const before = await Promise.all(ids.map((id) => page.request.get(`/api/v1/integrations/${id}`, { headers }).then((r) => r.json())));
+      reqs.length = 0;
+
+      await test(ids[0]!).click();
+      await expect(test(ids[0]!)).toContainText('Testing...');
+      await expect(test(ids[0]!)).toBeDisabled();
+      // unrelated instances and global controls stay fully usable while A runs
+      for (const id of ids.slice(1)) { await expect(test(id)).toBeEnabled(); await expect(test(id)).not.toContainText('Testing'); await expect(sw(id)).toBeEnabled(); }
+      await expect(page.locator('[data-action=igSetup]').first()).toBeEnabled();
+      await expect(test(ids[0]!)).toBeEnabled({ timeout: 15_000 });
+      await expect(test(ids[0]!)).not.toContainText('Testing');
+      await page.waitForTimeout(600); // let the instance event settle
+
+      // exactly one test request; reads are limited to that one instance; nothing else was probed
+      expect(reqs.filter((r) => r.startsWith('POST'))).toEqual([`POST /api/v1/integrations/${ids[0]}/test`]);
+      expect(reqs.filter((r) => r.startsWith('GET') && r !== `GET /api/v1/integrations/${ids[0]}`)).toEqual([]);
+      expect(hits.A!.length).toBeGreaterThan(0);
+      expect(hits.B).toEqual([]);
+      expect(hits.C).toEqual([]);
+      const after = await Promise.all(ids.map((id) => page.request.get(`/api/v1/integrations/${id}`, { headers }).then((r) => r.json())));
+      expect(after[1]).toEqual(before[1]);
+      expect(after[2]).toEqual(before[2]);
+      expect(after[0].last_probe_at).toBeGreaterThan(before[0].last_probe_at);
+      expect(JSON.stringify([reqs, hits])).not.toContain(KEY);
+    } finally {
+      servers.forEach((s) => s.close());
+      cleanStore();
+    }
+  });
+
   test('integrations: Verify inference uses the Crewbit confirmation modal, reports real outcomes and keeps connection state (no native dialogs)', async ({ page, baseURL }) => {
     test.setTimeout(120_000);
     const origin = new URL(baseURL!).origin;

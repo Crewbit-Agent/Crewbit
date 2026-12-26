@@ -163,6 +163,7 @@ const errors:Readonly<Record<string,readonly [string,string]>>={
   STARTTLS_UNSUPPORTED:['The mail server does not offer STARTTLS, so the password was not sent. Use implicit TLS or another server.','Server surel tidak menawarkan STARTTLS, sehingga kata sandi tidak dikirim. Gunakan TLS implisit atau server lain.'],
   SMTP_PROTOCOL_ERROR:['The mail server answered unexpectedly.','Server surel menjawab secara tak terduga.'],
   DELIVERY_FAILED:['The test notification was not accepted by the service.','Notifikasi uji tidak diterima oleh layanan.'],
+  OPERATION_IN_PROGRESS:['Another check for this instance is still running. Wait for it to finish.','Pemeriksaan lain untuk instance ini masih berjalan. Tunggu hingga selesai.'],
   DELIVERY_CHECK_UNAVAILABLE:['Connect successfully first; test notifications need an enabled, connected channel.','Hubungkan dengan sukses dahulu; notifikasi uji membutuhkan kanal yang aktif dan terhubung.'],
   CLEARTEXT_NOT_ALLOWED:['Plain connections are only allowed to a private server you approved.','Koneksi tanpa enkripsi hanya diizinkan ke server privat yang Anda setujui.'],
   CREDENTIAL_REQUIRED:['A credential is required for this configuration.','Kredensial diperlukan untuk konfigurasi ini.'],

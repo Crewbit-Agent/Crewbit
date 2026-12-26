@@ -71,6 +71,34 @@ pub struct IntegrationRouteState {
     pub wake: tokio::sync::broadcast::Sender<()>,
     /// Concurrent SSE subscribers are bounded.
     pub streams: Arc<Semaphore>,
+    /// Instance ids with an outbound verification in flight: a second one for the same instance is refused.
+    pub in_flight: Arc<std::sync::Mutex<std::collections::HashSet<String>>>,
+}
+
+/// Releases an instance's in-flight claim when the operation ends, however it ends.
+struct Claim {
+    set: Arc<std::sync::Mutex<std::collections::HashSet<String>>>,
+    id: String,
+}
+impl Claim {
+    fn take(state: &IntegrationRouteState, id: &str) -> Option<Self> {
+        let mut g = state
+            .in_flight
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        g.insert(id.to_owned()).then(|| Self {
+            set: state.in_flight.clone(),
+            id: id.to_owned(),
+        })
+    }
+}
+impl Drop for Claim {
+    fn drop(&mut self) {
+        self.set
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&self.id);
+    }
 }
 impl IntegrationRouteState {
     #[must_use]
@@ -85,6 +113,7 @@ impl IntegrationRouteState {
             net,
             wake: tokio::sync::broadcast::channel(16).0,
             streams: Arc::new(Semaphore::new(MAX_STREAMS)),
+            in_flight: Arc::default(),
         }
     }
 }
@@ -849,6 +878,10 @@ async fn run_with(
     };
     let Some(def): Option<&Def> = find(&row.kind) else {
         return fail(ErrorCode::NotFound, rid);
+    };
+    // One outbound operation per instance at a time; other instances are unaffected.
+    let Some(_claim) = Claim::take(state, &row.id) else {
+        return rejected("id", "OPERATION_IN_PROGRESS", rid);
     };
     let now = now_ms();
     if row.enabled == 1

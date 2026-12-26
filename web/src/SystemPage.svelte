@@ -10,7 +10,7 @@
   export let signOut:()=>Promise<void>;
   export let passwordChanged:()=>void;
   import Icon from './Icon.svelte';
-  import {AuthApiError,hasSessionToken,changeNotice,getAppearance,getInbox,saveAppearance,listIntegrations,integrationAction,searchIntegrationModels,deleteIntegration,verifyIntegrationExecution,sendIntegrationTest,verifyIntegrationInference,callIntegrationTool,syncIntegrationVault,searchIntegrationVault,readGithubResource,writeGithubResource,listAlerts,markAlertsRead,type Alert,subscribeIntegrationEvents,
+  import {AuthApiError,hasSessionToken,changeNotice,getAppearance,getInbox,saveAppearance,listIntegrations,getIntegration,integrationAction,searchIntegrationModels,deleteIntegration,verifyIntegrationExecution,sendIntegrationTest,verifyIntegrationInference,callIntegrationTool,syncIntegrationVault,searchIntegrationVault,readGithubResource,writeGithubResource,listAlerts,markAlertsRead,type Alert,subscribeIntegrationEvents,
     type AgentRegistry,type Integration,type IntegrationKind,type Appearance,type Notice,type NoticeChange,type Project} from './lib/api/auth';
   export let navigate:(key:string)=>void;
   export let route:string;
@@ -96,24 +96,46 @@
   function unavailable(e:Event){e.preventDefault();}
   function unavailableKey(e:KeyboardEvent){if(e.key!=='Tab')e.preventDefault();}
   $: supported=registry?.supported.map(a=>a.kind==='open_code'?'OpenCode':a.kind).join(', ');
+  const describe=(e:unknown)=>e instanceof AuthApiError&&(e.status===403||e.status===401)?(en?'Sign in again to save.':'Masuk kembali untuk menyimpan.'):
+        e instanceof AuthApiError&&e.status===409?(en?'Settings changed. Reload before saving.':'Pengaturan berubah. Muat ulang sebelum menyimpan.'):
+        (en?'Request failed. Reload to check the current state.':'Permintaan gagal. Muat ulang untuk memeriksa status.');
   async function run(operation:()=>Promise<void>){
     if(busy)return;
     busy=true;error='';
     try{await operation();}
-    catch(e){
-      error=e instanceof AuthApiError&&(e.status===403||e.status===401)?(en?'Sign in again to save.':'Masuk kembali untuk menyimpan.'):
-        e instanceof AuthApiError&&e.status===409?(en?'Settings changed. Reload before saving.':'Pengaturan berubah. Muat ulang sebelum menyimpan.'):
-        (en?'Request failed. Reload to check the current state.':'Permintaan gagal. Muat ulang untuk memeriksa status.');
-    }finally{busy=false;}
+    catch(e){error=describe(e);}
+    finally{busy=false;}
+  }
+  /** One owner action on ONE instance. Only that instance is locked: other instances and global controls stay usable,
+   *  and a second request for the same instance is dropped (the server also refuses it). */
+  let pending:Record<string,boolean>={};
+  async function act(id:string,operation:()=>Promise<void>){
+    if(pending[id])return;
+    pending={...pending,[id]:true};error='';
+    try{await operation();}
+    catch(e){error=describe(e);}
+    finally{pending={...pending,[id]:false};}
+  }
+  const dirtyIds=new Set<string>();
+  async function applyChanged(){
+    const ids=[...dirtyIds];dirtyIds.clear();
+    for(const id of ids){
+      if(pending[id])continue; // the action's own response is authoritative
+      try{swap(await getIntegration(id));}
+      catch(e){if(e instanceof AuthApiError&&e.status===404)states=states.filter(x=>x.id!==id);else{await reload();break;}}
+    }
+    await loadAlerts();
   }
   let live:()=>void=()=>{};
   let refresh:ReturnType<typeof setTimeout>|undefined;
   onMount(()=>{
     mounted=true;
     // Status changes arrive over SSE (no polling); bursts are coalesced into one list refresh.
-    if(integrations)live=subscribeIntegrationEvents(()=>{
+    // Each event names one instance (`entity_id`): only that instance is re-read (a local database read, never a provider probe).
+    if(integrations)live=subscribeIntegrationEvents(e=>{
+      dirtyIds.add(e.entity_id);
       if(refresh)clearTimeout(refresh);
-      refresh=setTimeout(()=>{if(mounted&&!busy)void reload().then(loadAlerts);},150);
+      refresh=setTimeout(()=>{if(mounted)void applyChanged();},150);
     });
     void run(async()=>{
       if(inbox)notices=await getInbox();
@@ -178,9 +200,9 @@
   // Test = the existing verification operation (connect/discovery/probe); it never runs billable inference.
   function testInstance(i:Integration){
     if(!hasSessionToken()){reauth();return;}
-    if(testing[i.id]||busy)return;
+    if(testing[i.id]||pending[i.id])return;
     testing={...testing,[i.id]:true};
-    void run(async()=>{
+    void act(i.id,async()=>{
       try{
         const next=await integrationAction(i.id,'test').catch(async e=>{await reload();throw e;});
         swap(next);
@@ -191,9 +213,9 @@
   // The switch is the persisted `enabled` field: on = enable and verify (connect), off = disable. A failed call restores the real state.
   function toggleInstance(i:Integration){
     if(!hasSessionToken()){reauth();return;}
-    if(toggling[i.id]||busy)return;
+    if(toggling[i.id]||pending[i.id])return;
     toggling={...toggling,[i.id]:true};
-    void run(async()=>{
+    void act(i.id,async()=>{
       try{
         const next=await integrationAction(i.id,i.enabled?'disable':'connect').catch(async e=>{await reload();throw e;});
         swap(next);
@@ -205,7 +227,7 @@
   async function verifyExecution(i:Integration){
     if(!hasSessionToken()){reauth();return;}
     if(!await ask({title:en?'Verify execution':'Verifikasi eksekusi',lines:[en?'This sends one short test prompt to the Engine. It may use your subscription or API quota.':'Ini mengirim satu prompt uji singkat ke Engine dan dapat memakai kuota langganan atau API Anda.'],rows:[[en?'Engine':'Engine',i.name||i.kind]],confirm:en?'Verify execution':'Verifikasi eksekusi'}))return;
-    void run(async()=>{
+    void act(i.id,async()=>{
       const next=await verifyIntegrationExecution(i.id).catch(async e=>{await reload();throw e;});
       swap(next);
     });
@@ -213,7 +235,7 @@
   async function sendTest(i:Integration){
     if(!hasSessionToken()){reauth();return;}
     if(!await ask({title:en?'Send test notification':'Kirim notifikasi uji',lines:[en?'This sends one fixed test message through this channel.':'Ini mengirim satu pesan uji tetap melalui kanal ini.'],rows:[[en?'Channel':'Kanal',i.name||i.kind]],confirm:en?'Send test':'Kirim uji'}))return;
-    void run(async()=>{
+    void act(i.id,async()=>{
       const next=await sendIntegrationTest(i.id).catch(async e=>{await reload();throw e;});
       swap(next);
     });
@@ -234,7 +256,7 @@
   const resolvedModel=(i:Integration,sel:Record<string,string>)=>(sel[i.id]||String(i.config?.default_model??'')).trim();
   async function verifyInference(i:Integration){
     if(!hasSessionToken()){reauth();return;}
-    if(inferring[i.id]||(cooldown[i.id]??0)>0)return;
+    if(inferring[i.id]||pending[i.id]||(cooldown[i.id]??0)>0)return;
     const model=resolvedModel(i,inferModel);
     if(!model)return;
     const proto=providerProtocol[i.kind]?.[en?0:1]??i.kind;
@@ -243,7 +265,7 @@
       rows:[[en?'Provider':'Provider',i.name||i.kind],[en?'Model':'Model',model],[en?'Protocol':'Protokol',proto]],
       confirm:en?'Verify inference':'Verifikasi inferensi'}))return;
     inferring={...inferring,[i.id]:true};
-    void run(async()=>{
+    void act(i.id,async()=>{
       try{swap(await verifyIntegrationInference(i.id,{model}).catch(async e=>{await reload();throw e;}));}
       finally{inferring={...inferring,[i.id]:false};}
     });
