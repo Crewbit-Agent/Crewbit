@@ -3483,6 +3483,9 @@ export interface components {
             summary: string;
             created_at: number;
             read: boolean;
+            occurrences: number;
+            last_at: number;
+            resolved: boolean;
         };
     };
     responses: {

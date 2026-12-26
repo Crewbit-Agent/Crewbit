@@ -553,6 +553,7 @@ async fn remove(
                 ..row
             };
             record(&mut tx, "delete", &gone, &rid.0).await;
+            notifications::resolve_open(&mut tx, &id, now_ms()).await;
             if tx.commit().await.is_err() {
                 return fail(ErrorCode::InternalError, &rid.0);
             }
@@ -1080,6 +1081,7 @@ async fn disable(
     {
         Ok(row) => {
             record(&mut c, "disable", &row, &rid.0).await;
+            notifications::resolve_open(&mut c, &id, now_ms()).await;
             respond(&mut c, &row, StatusCode::OK).await
         }
         Err(e) => map_error(&e, &rid.0),
@@ -1387,6 +1389,9 @@ type NoteRow = (
     String,
     i64,
     Option<i64>,
+    i64,
+    Option<i64>,
+    Option<i64>,
 );
 #[derive(Deserialize)]
 struct NotificationsQuery {
@@ -1407,8 +1412,8 @@ async fn notifications_list(
         return fail(ErrorCode::InternalError, &rid.0);
     };
     let rows: Result<Vec<NoteRow>, _> = sqlx::query_as(
-        "SELECT id, kind, severity, entity_id, summary, created_at, read_at FROM notifications
-         WHERE (?1 = 0 OR read_at IS NULL) ORDER BY created_at DESC, id DESC LIMIT ?2",
+        "SELECT id, kind, severity, entity_id, summary, created_at, read_at, occurrences, last_at, resolved_at FROM notifications
+         WHERE (?1 = 0 OR read_at IS NULL) ORDER BY COALESCE(last_at, created_at) DESC, id DESC LIMIT ?2",
     )
     .bind(i64::from(q.unread.unwrap_or(false)))
     .bind(q.limit.unwrap_or(50).clamp(1, 100))
