@@ -29,3 +29,11 @@
 .ig-alert.info .ig-alert-icon{color:var(--success)}
 .ig-alert-text{overflow-wrap:anywhere}
 .ig-alert-meta{grid-column:2}
+.ig-sec{margin:var(--s2) 0 0;font-size:.8125rem;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.ig-diag summary{cursor:pointer;color:var(--muted);padding-block:var(--s1)}
+.ig-diag summary:focus-visible{outline:2px solid var(--primary);outline-offset:2px;border-radius:var(--radius)}
+.ig-diag dl{margin-top:var(--s2)}
+.ig-ok-note{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);color:var(--success)}
+.ig-confirm-rows{display:grid;grid-template-columns:max-content 1fr;gap:6px 16px;margin:0}
+.ig-confirm-rows dt{color:var(--muted)}
+.ig-confirm-rows dd{margin:0;overflow-wrap:anywhere}

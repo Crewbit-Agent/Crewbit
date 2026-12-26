@@ -124,6 +124,13 @@ const errors:Readonly<Record<string,readonly [string,string]>>={
   PROVIDER_REJECTED_REQUEST:['The provider rejected the request (check the model name).','Provider menolak permintaan (periksa nama model).'],
   PROVIDER_ERROR:['The provider returned a server error.','Provider mengembalikan kesalahan server.'],
   EMPTY_COMPLETION:['The provider answered without any text.','Provider menjawab tanpa teks.'],
+  INFERENCE_EMPTY_CONTENT:['The provider answered without any text.','Provider menjawab tanpa teks.'],
+  INFERENCE_OUTPUT_LIMIT_REACHED:['The model used its whole output budget before producing text. Try a non-reasoning model or another model.','Model menghabiskan seluruh anggaran output sebelum menghasilkan teks. Coba model non-penalaran atau model lain.'],
+  INFERENCE_REASONING_ONLY:['The model returned only reasoning and no final text.','Model hanya mengembalikan penalaran tanpa teks akhir.'],
+  INFERENCE_INVALID_RESPONSE:['The provider reply was not a valid completion.','Balasan provider bukan completion yang valid.'],
+  INFERENCE_UNSUPPORTED_PARAMETER:['The provider rejected a request parameter.','Provider menolak sebuah parameter permintaan.'],
+  INFERENCE_UNEXPECTED_STREAM:['The provider streamed a reply that was not requested.','Provider mengirim balasan stream yang tidak diminta.'],
+  INFERENCE_PROVIDER_ERROR:['The provider reported an error instead of a completion.','Provider melaporkan error, bukan completion.'],
   TOOL_NOT_ALLOWED:['This tool is not on the allow-list.','Tool ini tidak ada dalam daftar izin.'],
   TOOL_NOT_ADVERTISED:['The server does not advertise this tool.','Server tidak mengiklankan tool ini.'],
   TOOL_PROTOCOL_ERROR:['The MCP server returned an error for the call.','Server MCP mengembalikan kesalahan untuk panggilan.'],
@@ -234,11 +241,10 @@ export function deliveryLine(i:Integration,en:boolean){
 }
 /** Inference result recorded by the owner-confirmed request (never the prompt, answer or key). */
 export function inferenceLine(i:Integration,en:boolean){
-  const d=(i.details as Record<string,unknown>|undefined)?.inference as {verified?:boolean;model?:string;streamed?:boolean;input_tokens?:number|null;output_tokens?:number|null;latency_ms?:number;error?:string|null}|undefined;
-  if(!d)return '';
-  if(!d.verified)return en?`Inference check failed: ${probeError(d.error,true)}`:`Pemeriksaan inferensi gagal: ${probeError(d.error,false)}`;
+  const d=(i.details as Record<string,unknown>|undefined)?.inference as {verified?:boolean;model?:string;streamed?:boolean;input_tokens?:number|null;output_tokens?:number|null;latency_ms?:number}|undefined;
+  if(!d?.verified)return '';
   const tok=d.input_tokens!=null||d.output_tokens!=null?` · ${d.input_tokens??'?'}→${d.output_tokens??'?'} ${en?'tokens':'token'}`:'';
-  return `${en?'Inference ready':'Inferensi siap'} · ${d.model??''}${d.streamed?' · stream':''}${tok} · ${d.latency_ms??0} ms`;
+  return `${en?'Inference verified':'Inferensi terverifikasi'} · ${d.model??''}${d.streamed?' · stream':''}${tok} · ${d.latency_ms??0} ms`;
 }
 /** Implementation and connection are different facts: a kind can be fully built yet not configured. */
 export function implementationLine(i:{status:string}|undefined,en:boolean){
@@ -267,10 +273,10 @@ export function authMethod(i:Pick<Integration,'kind'|'config'|'has_secret'>,en:b
   if(c.allow_unauthenticated===true)return en?'None (owner-approved private endpoint)':'Tidak ada (endpoint privat disetujui owner)';
   return en?'None':'Tidak ada';
 }
-const WORDS:Readonly<Record<string,readonly [string,string]>>={verified:['Verified','Terverifikasi'],rejected:['Rejected','Ditolak'],unverified:['Not verified','Belum diverifikasi'],unknown:['Not verified','Belum diverifikasi'],none:['No credential','Tanpa kredensial'],not_applicable:['Not applicable','Tidak berlaku'],failed:['Failed','Gagal'],true:['Yes','Ya'],false:['No','Tidak']};
+const WORDS:Readonly<Record<string,readonly [string,string]>>={verified:['Verified','Terverifikasi'],rejected:['Rejected','Ditolak'],unverified:['Not verified','Belum diverifikasi'],unknown:['Not verified','Belum diverifikasi'],none:['No credential','Tanpa kredensial'],not_applicable:['Not applicable','Tidak berlaku'],failed:['Failed','Gagal'],true:['Yes','Ya'],false:['No','Tidak'],discovery_only:['Model discovery','Penemuan model'],manual_models:['Manual models','Model manual'],full:['Full','Penuh']};
 /** Verification tiers as readable rows (Inspect only); no raw booleans. */
-export function tierRows(i:Pick<Integration,'details'>,en:boolean):Array<[string,string]>{
+export function tierRows(i:Pick<Integration,'details'>,en:boolean,skip:readonly string[]=[]):Array<[string,string]>{
   const d=(i.details??{}) as Record<string,unknown>;
   const label:Record<string,readonly [string,string]>={installed:['Installed','Terpasang'],authentication:['Authentication','Autentikasi'],connectivity:['Connectivity','Konektivitas'],capability:['Capability','Kapabilitas'],execution_ready:['Execution ready','Siap eksekusi']};
-  return tierOrder.filter(t=>t in d).map(t=>[label[t]![en?0:1],(WORDS[String(d[t])]??[String(d[t]),String(d[t])])[en?0:1]] as [string,string]);
+  return tierOrder.filter(t=>t in d&&!skip.includes(t)).map(t=>[label[t]![en?0:1],(WORDS[String(d[t])]??[String(d[t]),String(d[t])])[en?0:1]] as [string,string]);
 }

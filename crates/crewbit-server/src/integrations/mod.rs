@@ -937,21 +937,22 @@ async fn run_with(
                 .filter_map(|m| m.as_str().map(str::to_owned))
                 .collect()
         });
-        let result = match infer::pick_model(&input, opts.model.as_deref(), &discovered) {
-            None => Err(("NO_MODEL_SELECTED", None)),
-            Some(m) => {
-                infer::complete(
-                    &input,
-                    &m,
-                    "Reply with the single word: ok",
-                    16,
-                    opts.stream,
-                )
-                .await
-            }
+        let model_used =
+            infer::pick_model(&input, opts.model.as_deref(), &discovered).unwrap_or_default();
+        let result = if model_used.is_empty() {
+            Err(("NO_MODEL_SELECTED", None, None))
+        } else {
+            infer::complete(
+                &input,
+                &model_used,
+                infer::VERIFY_PROMPT,
+                infer::VERIFY_MAX_TOKENS,
+                opts.stream,
+            )
+            .await
         };
         drop(permit);
-        inference_outcome(&row, &previous, &result)
+        inference_outcome(&row, &previous, &result, &model_used)
     } else if action == Action::Verify {
         let result = probe::verify_execution(input).await;
         drop(permit);
@@ -1071,6 +1072,7 @@ fn inference_outcome(
     row: &IntegrationRow,
     previous: &Value,
     result: &Result<infer::Reply, infer::Failure>,
+    model_used: &str,
 ) -> probe::Outcome {
     let mut details = if previous.is_object() {
         previous.clone()
@@ -1078,21 +1080,36 @@ fn inference_outcome(
         json!({})
     };
     let mut caps: Vec<String> = serde_json::from_str(&row.capabilities_json).unwrap_or_default();
-    caps.retain(|c| c != "inference_verified");
     let (ok, error) = match result {
         Ok(_) => (true, None),
-        Err((code, _)) => (false, Some(*code)),
+        Err((code, ..)) => (false, Some(*code)),
     };
-    details["inference_ready"] = json!(ok);
-    details["inference"] = match result {
-        Ok(r) => json!({"verified": true, "at": now_ms(), "model": r.model, "streamed": r.streamed,
-            "input_tokens": r.input_tokens, "output_tokens": r.output_tokens,
-            "stop_reason": r.stop_reason, "latency_ms": r.latency_ms, "error": null}),
-        Err((code, retry)) => {
-            json!({"verified": false, "at": now_ms(), "error": code, "retry_after": retry})
+    // Readiness belongs to the verified model: a failed attempt (any model) never erases an earlier success, it is
+    // kept apart as the last attempt; a success replaces the verified record.
+    match result {
+        Ok(r) => {
+            details["inference_ready"] = json!(true);
+            details["inference"] = json!({"verified": true, "at": now_ms(), "model": r.model, "streamed": r.streamed,
+                "input_tokens": r.input_tokens, "output_tokens": r.output_tokens,
+                "stop_reason": r.stop_reason, "latency_ms": r.latency_ms, "error": null,
+                "config_revision": row.config_revision,
+                "response": r.text.trim().chars().take(200).collect::<String>(),
+                "diagnostics": r.diag.to_json(&r.model)});
+            if let Some(o) = details.as_object_mut() {
+                o.remove("inference_attempt");
+            }
         }
-    };
+        Err((code, retry, diag)) => {
+            details["inference_attempt"] = json!({"verified": false, "at": now_ms(), "error": code,
+                "retry_after": retry, "model": model_used,
+                "diagnostics": diag.as_ref().map(|d| d.to_json(model_used))});
+            if details.get("inference_ready").is_none() {
+                details["inference_ready"] = json!(false);
+            }
+        }
+    }
     if ok {
+        caps.retain(|c| c != "inference_verified");
         caps.push("inference_verified".into());
     }
     probe::Outcome {
