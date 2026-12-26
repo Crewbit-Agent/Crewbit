@@ -169,8 +169,10 @@
     modelTimer=setTimeout(()=>{void searchIntegrationModels(i.id,q.trim()).then(r=>{modelHits={...modelHits,[i.id]:r};}).catch(()=>undefined);},250);
   }
   const modelOptions=(i:Integration,hits:typeof modelHits,sel:Record<string,string>)=>{const h=hits[i.id]?.models??modelsOf(i);const s=sel[i.id];return s&&!h.includes(s)?[s,...h]:h;};
-  type InferRec={verified?:boolean;model?:string;response?:string;at?:number;diagnostics?:Record<string,unknown>};
-  const inferOk=(i:Integration):InferRec|undefined=>{const r=(i.details as Record<string,unknown>|undefined)?.inference as InferRec|undefined;return r?.verified?r:undefined;};
+  type InferRec={verified?:boolean;current?:boolean;model?:string;response?:string;at?:number;diagnostics?:Record<string,unknown>};
+  const inferOk=(i:Integration):InferRec|undefined=>{const r=(i.details as Record<string,unknown>|undefined)?.inference as InferRec|undefined;return r?.verified&&r.current!==false?r:undefined;};
+  /** Evidence recorded for an earlier endpoint or credential: history only, never shown as verification of the current setup. */
+  const inferStale=(i:Integration):InferRec|undefined=>{const r=(i.details as Record<string,unknown>|undefined)?.inference as InferRec|undefined;return r?.verified&&r.current===false?r:undefined;};
   const inferVerified=(i:Integration)=>inferOk(i)?.model??'';
   // Technical facts of the last inference (successful or failed attempt) for the collapsible Diagnostics block.
   function diagRows(i:Integration,en:boolean):Array<[string,string]>{
@@ -679,6 +681,9 @@
             {#if inst.observed_version}<dt>{en?'Version':'Versi'}</dt><dd>{inst.observed_version}</dd>{/if}
             {#if inst.last_probe_at}<dt>{en?'Last verified':'Terakhir diverifikasi'}</dt><dd>{new Date(inst.last_probe_at).toLocaleString(locale)}</dd>{/if}
           </dl>
+          {#if inferStale(inst)}
+            <p class="notice" role="status" data-integration-inference-stale>{en?`Verified earlier for ${inferStale(inst)?.model} (${new Date(Number(inferStale(inst)?.at)).toLocaleString(locale)}), but the endpoint or credential has changed since. Verify inference again for the current setup.`:`Pernah diverifikasi untuk ${inferStale(inst)?.model} (${new Date(Number(inferStale(inst)?.at)).toLocaleString(locale)}), tetapi endpoint atau kredensial sudah berubah. Verifikasi inferensi lagi untuk pengaturan saat ini.`}</p>
+          {/if}
           {#if inferOk(inst)}
             <p class="notice ig-ok-note" role="status" data-integration-inference>
               <span class="ig-ok"><Icon name="circle-check" size={16}/></span>

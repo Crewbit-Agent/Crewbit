@@ -186,8 +186,37 @@ fn light_details(json_text: &str) -> Value {
     }
     d
 }
+/// What a verification is bound to: the endpoint, protocol and credential version. Names, models and the
+/// enabled switch are not part of it, so they never invalidate (or fake) a verification.
+fn fingerprint(config: &Value, secret_version: Option<i64>) -> String {
+    let text = |k: &str| {
+        config
+            .get(k)
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .trim_end_matches('/')
+            .to_owned()
+    };
+    let url = if config.get("base_url").is_some() {
+        text("base_url")
+    } else {
+        text("url")
+    };
+    format!("{url}|{}|{}", text("protocol"), secret_version.unwrap_or(0))
+}
 fn view(row: &IntegrationRow, secret_version: Option<i64>, now: i64) -> IntegrationView {
     let config: Value = serde_json::from_str(&row.config_json).unwrap_or(Value::Null);
+    let mut details = light_details(&row.details_json);
+    // History is kept; whether it still verifies the CURRENT endpoint/credential is derived, never stored.
+    if let Some(rec) = details.get_mut("inference").and_then(Value::as_object_mut) {
+        let now_fp = fingerprint(&config, secret_version);
+        let current = rec
+            .get("fingerprint")
+            .and_then(Value::as_str)
+            .is_none_or(|f| f == now_fp);
+        rec.insert("current".into(), json!(current));
+    }
     IntegrationView {
         id: row.id.clone(),
         kind: row.kind.clone(),
@@ -200,7 +229,7 @@ fn view(row: &IntegrationRow, secret_version: Option<i64>, now: i64) -> Integrat
         config_revision: row.config_revision,
         capabilities: serde_json::from_str(&row.capabilities_json).unwrap_or_default(),
         config: catalog::public_config(&row.kind, &config),
-        details: light_details(&row.details_json),
+        details,
         has_secret: row.secret_ref.is_some(),
         secret_version,
         retry_after_ms: row.next_retry_at.map(|t| t - now).filter(|d| *d > 0),
@@ -956,6 +985,7 @@ async fn run_with(
         return fail(ErrorCode::InternalError, rid);
     };
     let previous: Value = serde_json::from_str(&row.details_json).unwrap_or(Value::Null);
+    let fp = fingerprint(&config_now, secret_version(&mut c, &row).await);
     let mut outcome = if action == Action::Deliver {
         let result = notify::deliver(&input).await;
         drop(permit);
@@ -979,7 +1009,7 @@ async fn run_with(
             .await
         };
         drop(permit);
-        inference_outcome(&row, &previous, &result, &model_used)
+        inference_outcome(&row, &previous, &result, &model_used, &fp)
     } else if action == Action::Verify {
         let result = probe::verify_execution(input).await;
         drop(permit);
@@ -995,12 +1025,15 @@ async fn run_with(
             o.details["execution_ready"] = json!(true);
             o.caps.push("execution_verified");
         }
-        if let Some(prev) = previous.get("inference").filter(|e| e["verified"] == true)
-            && o.status == "connected"
-        {
+        // Verification history survives every probe, failed ones included; only readiness is conditional:
+        // the instance must be connected and the evidence must belong to the current endpoint and credential.
+        if let Some(prev) = previous.get("inference").filter(|e| e["verified"] == true) {
             o.details["inference"] = prev.clone();
-            o.details["inference_ready"] = json!(true);
-            o.caps.push("inference_verified");
+            let same = prev["fingerprint"].as_str().is_none_or(|f| f == fp);
+            if o.status == "connected" && same {
+                o.details["inference_ready"] = json!(true);
+                o.caps.push("inference_verified");
+            }
         }
         o
     };
@@ -1100,6 +1133,7 @@ fn inference_outcome(
     previous: &Value,
     result: &Result<infer::Reply, infer::Failure>,
     model_used: &str,
+    fp: &str,
 ) -> probe::Outcome {
     let mut details = if previous.is_object() {
         previous.clone()
@@ -1119,7 +1153,7 @@ fn inference_outcome(
             details["inference"] = json!({"verified": true, "at": now_ms(), "model": r.model, "streamed": r.streamed,
                 "input_tokens": r.input_tokens, "output_tokens": r.output_tokens,
                 "stop_reason": r.stop_reason, "latency_ms": r.latency_ms, "error": null,
-                "config_revision": row.config_revision,
+                "config_revision": row.config_revision, "fingerprint": fp,
                 "response": r.text.trim().chars().take(200).collect::<String>(),
                 "diagnostics": r.diag.to_json(&r.model)});
             if let Some(o) = details.as_object_mut() {

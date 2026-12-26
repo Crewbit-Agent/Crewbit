@@ -1524,12 +1524,17 @@ async fn invalid_and_provider_error_replies_have_their_own_codes_and_never_verif
 /// Real loopback Anthropic-style provider: records every request head, answers `GET /v1/models` and
 /// `POST /v1/messages` (content blocks), and 404s anything else.
 async fn anthropic_provider() -> (u16, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    let (port, seen, _) = anthropic_provider_handle().await;
+    (port, seen)
+}
+type Seen = std::sync::Arc<std::sync::Mutex<Vec<String>>>;
+async fn anthropic_provider_handle() -> (u16, Seen, tokio::task::JoinHandle<()>) {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = l.local_addr().unwrap().port();
     let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let log = seen.clone();
-    tokio::spawn(async move {
+    let handle = tokio::spawn(async move {
         loop {
             let Ok((mut s, _)) = l.accept().await else {
                 return;
@@ -1572,7 +1577,7 @@ async fn anthropic_provider() -> (u16, std::sync::Arc<std::sync::Mutex<Vec<Strin
             });
         }
     });
-    (port, seen)
+    (port, seen, handle)
 }
 
 #[tokio::test]
@@ -1781,4 +1786,83 @@ async fn a_later_test_keeps_the_verified_inference_of_the_same_configuration() {
     assert_eq!(t["details"]["inference_ready"], true);
     let shown = h.get(&format!("/api/v1/integrations/{id}")).await;
     assert_eq!(shown["details"]["inference"]["response"], "OK");
+}
+
+#[tokio::test]
+async fn verification_history_survives_failed_tests_rename_disable_enable_and_is_never_current_for_another_endpoint()
+ {
+    let h = harness().await;
+    let (port, _, provider) = anthropic_provider_handle().await;
+    let (other, _) = anthropic_provider().await;
+    let id = make(
+        &h,
+        json!({"kind":"anthropic","name":"Hist","config":{"base_url":format!("http://127.0.0.1:{port}"),"allow_local":true},"secret":SECRET}),
+    )
+    .await;
+    assert_eq!(connect(&h, &id).await["status"], "connected");
+    let v = infer_raw(&h, &id, Some("claude-x")).await;
+    assert_eq!(v["details"]["inference"]["current"], true, "{v}");
+    let at = v["details"]["inference"]["at"].clone();
+
+    // the provider goes away: a failed Test must not erase the history
+    provider.abort();
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    let t = h
+        .ok("POST", &format!("/api/v1/integrations/{id}/test"), None)
+        .await
+        .1;
+    assert_ne!(t["status"], "connected", "{t}");
+    assert_eq!(t["details"]["inference"]["at"], at, "{t}");
+    assert_ne!(
+        t["details"]["inference_ready"],
+        json!(true),
+        "no readiness while unreachable"
+    );
+
+    // rename + disable + enable keep the history and it still verifies the same endpoint
+    let rev = fetch(&h, &id).await["config_revision"].as_i64().unwrap();
+    let v = h
+        .ok("PATCH", &format!("/api/v1/integrations/{id}"), Some(json!({"name":"Renamed","config":{"base_url":format!("http://127.0.0.1:{port}"),"allow_local":true},"config_revision":rev})))
+        .await
+        .1;
+    assert_eq!(v["details"]["inference"]["at"], at, "rename: {v}");
+    assert_eq!(v["details"]["inference"]["current"], true);
+    let v = h
+        .ok("POST", &format!("/api/v1/integrations/{id}/disable"), None)
+        .await
+        .1;
+    assert_eq!(v["enabled"], false);
+    assert_eq!(v["details"]["inference"]["at"], at, "disable: {v}");
+    assert_eq!(
+        v["details"]["inference_ready"],
+        Value::Null,
+        "a disabled instance is not ready"
+    );
+
+    // a different endpoint: the old record is history only and is flagged as not current
+    let rev = fetch(&h, &id).await["config_revision"].as_i64().unwrap();
+    let v = h
+        .ok("PATCH", &format!("/api/v1/integrations/{id}"), Some(json!({"name":"Renamed","config":{"base_url":format!("http://127.0.0.1:{other}"),"allow_local":true},"config_revision":rev})))
+        .await
+        .1;
+    assert_eq!(v["details"]["inference"]["current"], false, "{v}");
+    assert_eq!(connect(&h, &id).await["status"], "connected");
+    let v = fetch(&h, &id).await;
+    assert_eq!(v["details"]["inference"]["current"], false);
+    assert_ne!(
+        v["details"]["inference_ready"],
+        json!(true),
+        "old evidence must not verify the new endpoint"
+    );
+    assert!(
+        !v["capabilities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c == "inference_verified")
+    );
+}
+
+async fn fetch(h: &Harness, id: &str) -> Value {
+    h.get(&format!("/api/v1/integrations/{id}")).await
 }

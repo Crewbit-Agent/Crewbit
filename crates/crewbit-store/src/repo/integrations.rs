@@ -87,7 +87,7 @@ impl IntegrationRepository {
         config_json: &str,
         now: i64,
     ) -> Result<IntegrationRow> {
-        let done = sqlx::query("UPDATE integrations SET name=?3,config_json=?4,status=CASE WHEN enabled=1 THEN 'unknown' ELSE 'disabled' END,error_code=NULL,observed_version=NULL,details_json='{}',capabilities_json='[]',consecutive_failures=0,next_retry_at=NULL,config_revision=config_revision+1,updated_at=?5 WHERE id=?1 AND config_revision=?2")
+        let done = sqlx::query("UPDATE integrations SET name=?3,config_json=?4,status=CASE WHEN enabled=1 THEN 'unknown' ELSE 'disabled' END,error_code=NULL,observed_version=NULL,details_json=CASE WHEN json_type(details_json,'$.inference') IS NULL THEN '{}' ELSE json_object('inference',json(json_extract(details_json,'$.inference'))) END,capabilities_json='[]',consecutive_failures=0,next_retry_at=NULL,config_revision=config_revision+1,updated_at=?5 WHERE id=?1 AND config_revision=?2")
             .bind(id).bind(expected).bind(name).bind(config_json).bind(now)
             .execute(&mut *c).await?;
         if done.rows_affected() == 0 {
@@ -103,7 +103,7 @@ impl IntegrationRepository {
         secret_ref: Option<&str>,
         now: i64,
     ) -> Result<IntegrationRow> {
-        let done = sqlx::query("UPDATE integrations SET secret_ref=?2,status=CASE WHEN enabled=1 THEN 'unknown' ELSE 'disabled' END,error_code=NULL,observed_version=NULL,details_json='{}',consecutive_failures=0,next_retry_at=NULL,config_revision=config_revision+1,updated_at=?3 WHERE id=?1")
+        let done = sqlx::query("UPDATE integrations SET secret_ref=?2,status=CASE WHEN enabled=1 THEN 'unknown' ELSE 'disabled' END,error_code=NULL,observed_version=NULL,details_json=CASE WHEN json_type(details_json,'$.inference') IS NULL THEN '{}' ELSE json_object('inference',json(json_extract(details_json,'$.inference'))) END,consecutive_failures=0,next_retry_at=NULL,config_revision=config_revision+1,updated_at=?3 WHERE id=?1")
             .bind(id).bind(secret_ref).bind(now).execute(&mut *c).await?;
         if done.rows_affected() == 0 {
             return Err(StoreError::NotFound("integration".into()));
@@ -118,7 +118,7 @@ impl IntegrationRepository {
         enabled: bool,
         now: i64,
     ) -> Result<IntegrationRow> {
-        let done = sqlx::query("UPDATE integrations SET enabled=?2,status=?3,error_code=NULL,observed_version=NULL,details_json='{}',capabilities_json='[]',consecutive_failures=0,next_retry_at=NULL,config_revision=config_revision+1,updated_at=?4 WHERE id=?1")
+        let done = sqlx::query("UPDATE integrations SET enabled=?2,status=?3,error_code=NULL,observed_version=NULL,details_json=CASE WHEN json_type(details_json,'$.inference') IS NULL THEN '{}' ELSE json_object('inference',json(json_extract(details_json,'$.inference'))) END,capabilities_json='[]',consecutive_failures=0,next_retry_at=NULL,config_revision=config_revision+1,updated_at=?4 WHERE id=?1")
             .bind(id).bind(i64::from(enabled)).bind(if enabled { "unknown" } else { "disabled" }).bind(now)
             .execute(&mut *c).await?;
         if done.rows_affected() == 0 {
