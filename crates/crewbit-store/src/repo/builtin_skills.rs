@@ -1,4 +1,4 @@
-//! Built-in Skill catalog: 20 technology-agnostic skills embedded in the binary (no download, no network).
+//! Built-in Skill catalog: 26 technology-agnostic skills embedded in the binary (no download, no network).
 //! Each entry is a standard Agent Skills package under `builtin-skills/<slug>/`.
 
 use super::BuiltinDef;
@@ -16,7 +16,7 @@ macro_rules! skill {
     };
 }
 
-pub const BUILTINS: [BuiltinDef; 20] = [
+pub const BUILTINS: [BuiltinDef; 26] = [
     skill!("project-discovery", "Project Discovery", "planning", []),
     skill!(
         "requirements-analysis",
@@ -42,6 +42,12 @@ pub const BUILTINS: [BuiltinDef; 20] = [
     skill!("api-design", "API Design", "design", []),
     skill!("ui-ux-design", "UI/UX Design", "design", []),
     skill!("prototyping", "Prototyping", "design", []),
+    skill!(
+        "design-architecture-qa",
+        "Design & Architecture QA",
+        "design",
+        []
+    ),
     skill!(
         "software-development",
         "Software Development",
@@ -75,6 +81,26 @@ pub const BUILTINS: [BuiltinDef; 20] = [
         "technical-documentation",
         "Technical Documentation",
         "knowledge",
+        []
+    ),
+    skill!(
+        "knowledge-management",
+        "Knowledge Management",
+        "knowledge",
+        []
+    ),
+    skill!(
+        "knowledge-quality-control",
+        "Knowledge Quality Control",
+        "knowledge",
+        []
+    ),
+    skill!("crew-recruitment", "Crew Recruitment", "workforce", []),
+    skill!("skill-management", "Skill Management", "workforce", []),
+    skill!(
+        "skill-quality-control",
+        "Skill Quality Control",
+        "workforce",
         []
     ),
 ];
