@@ -21,7 +21,7 @@ a command line. Product terms: Engines, Brains, Tools, Knowledge, Source Control
    instance's configuration and credential, never an external resource.
 4. Every card shows *Implementation: available* separately from *Connection: …*. Only *Connected*, *Execution ready*
    or *Inference ready* are results of a real service answering.
-5. Failed checks back off (5 s doubling to 300 s). The card shows "Retry available in N s"; wait instead of repeating.
+5. Failed checks back off (5 s doubling to 300 s). Inspect shows a live "Retry available in N s." countdown (then "Ready to retry.") and **Test (N)** stays disabled meanwhile; the deadline comes from the server, so closing Inspect or reloading never restarts it and nothing retries automatically.
 6. Alerts (an integration became unavailable or recovered) appear in the **Alerts** panel above the status band on the
    Integrations page with **Mark all as read**. They persist across restarts.
 

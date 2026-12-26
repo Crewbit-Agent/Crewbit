@@ -409,4 +409,65 @@ export function registerIntegrationRuntimeTests() {
       cleanStore();
     }
   });
+
+  test('integrations: the retry cooldown is a live per-instance countdown that survives Inspect and reload, and never retries by itself', async ({ page, baseURL }) => {
+    test.setTimeout(120_000);
+    const origin = new URL(baseURL!).origin;
+    await signIn(page, origin);
+    await project(page, origin, 'ig-cooldown');
+    const login = await page.request.post('/api/v1/auth/login', { headers: { origin }, data: { password: process.env.CREWBIT_E2E_OWNER! } });
+    const headers = { origin, 'X-CSRF-Token': (await login.json()).csrf_token };
+    try {
+      const ids: string[] = [];
+      for (const name of ['Alpha', 'Beta']) {
+        const r = await page.request.post('/api/v1/integrations', { headers, data: { kind: 'openai', name, config: { base_url: 'http://127.0.0.1:1/v1', allow_local: true }, secret: KEY } });
+        expect(r.status()).toBe(201);
+        ids.push((await r.json()).id);
+      }
+      await freshLogin(page);
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto('/#/integrations');
+      const posts: string[] = [];
+      page.on('request', (r) => { if (r.method() === 'POST' && /\/integrations\/[^/]+\/(test|connect|reconnect)/.test(r.url())) posts.push(r.url()); });
+      const test = (id: string) => page.locator(`[data-action=igTest][data-value="${id}"]`);
+      const left = async (id: string) => Number(/\((\d+)\)/.exec(await test(id).innerText())?.[1] ?? '0');
+
+      await page.locator(`[data-action=igToggle][data-value="${ids[0]}"]`).click();
+      // the second consecutive failure doubles the backoff (5 s -> 10 s), a window long enough to observe
+      await expect(test(ids[0]!)).toBeDisabled();
+      await expect(test(ids[0]!)).toBeEnabled({ timeout: 15_000 });
+      await test(ids[0]!).click();
+      await expect(test(ids[0]!)).toBeDisabled();
+      await expect(test(ids[0]!)).toContainText(/Test \(\d+\)/);
+      posts.length = 0;
+      const first = await left(ids[0]!);
+      expect(first).toBeGreaterThan(0);
+      // it ticks once a second without any request or refresh
+      await expect.poll(() => left(ids[0]!), { timeout: 4000 }).toBeLessThan(first);
+      // Inspect shows the same live deadline; closing and reopening does not restart it
+      await page.locator('[data-action=igInspect][data-value=openai]').click();
+      const retry = page.locator('dialog.ig-inspect[open] [data-integration-retry]');
+      await expect(retry).toContainText(/Retry available in \d+s/);
+      const shown = Number(/(\d+)s/.exec(await retry.innerText())?.[1]);
+      expect(shown).toBeLessThanOrEqual(first);
+      await closeInspect(page);
+      const afterClose = await left(ids[0]!);
+      expect(afterClose).toBeLessThanOrEqual(first);
+      // a reload re-reads the persisted deadline instead of restarting it
+      await page.reload();
+      await expect(test(ids[0]!)).toBeDisabled();
+      expect(await left(ids[0]!)).toBeLessThanOrEqual(afterClose);
+      // a second instance has its own deadline
+      await expect(test(ids[1]!)).not.toContainText(/\(\d+\)/);
+      // expiry enables Test again and says ready; nothing retried on its own
+      await expect(test(ids[0]!)).toBeEnabled({ timeout: 20_000 });
+      await expect(test(ids[0]!)).not.toContainText(/\(\d+\)/);
+      await page.locator('[data-action=igInspect][data-value=openai]').click();
+      await expect(page.locator('dialog.ig-inspect[open] [data-integration-retry]')).toContainText('Ready to retry');
+      await closeInspect(page);
+      expect(posts).toEqual([]);
+    } finally {
+      cleanStore();
+    }
+  });
 }

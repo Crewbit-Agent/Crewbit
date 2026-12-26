@@ -11,6 +11,8 @@
   export let testing:Record<string,boolean>;
   export let results:Record<string,{ok:boolean;rev:number}>;
   export let toggling:Record<string,boolean>;
+  /** Whole seconds left of each instance's backend retry cooldown (0 = none). */
+  export let cooldown:Record<string,number>={};
   export let onSetup:(id:string)=>void;
   export let onInspect:(id:string)=>void;
   export let onTest:(i:Integration)=>void;
@@ -37,9 +39,9 @@
         <button type="button" role="switch" class="ig-switch" aria-checked={inst.enabled} aria-label={(en?'Enabled: ':'Aktif: ')+(inst.name||item.name)} data-action="igToggle" data-value={inst.id} disabled={busy||!!toggling[inst.id]} on:click={()=>onToggle(inst)}><span class="switch"></span></button>
       </div>
       <div class="od-cluster g8">
-        <button class="btn secondary compact" data-action="igTest" data-value={inst.id} disabled={busy||!inst.enabled||!!testing[inst.id]} on:click={()=>onTest(inst)}>
+        <button class="btn secondary compact" data-action="igTest" data-value={inst.id} disabled={busy||!inst.enabled||!!testing[inst.id]||(cooldown[inst.id]??0)>0} on:click={()=>onTest(inst)}>
           {#if testing[inst.id]}<Icon name="loader-circle" size={14}/><span>{en?'Testing...':'Menguji...'}</span>
-          {:else}{#if mark===true}<span class="ig-ok" data-integration-test="ok"><Icon name="circle-check" size={14}/></span>{:else if mark===false}<span class="ig-bad" data-integration-test="fail"><Icon name="circle-x" size={14}/></span>{/if}<span>{en?'Test':'Uji'}</span>{/if}
+          {:else}{#if mark===true}<span class="ig-ok" data-integration-test="ok"><Icon name="circle-check" size={14}/></span>{:else if mark===false}<span class="ig-bad" data-integration-test="fail"><Icon name="circle-x" size={14}/></span>{/if}<span data-integration-cooldown={(cooldown[inst.id]??0)>0?cooldown[inst.id]:undefined}>{(en?'Test':'Uji')+((cooldown[inst.id]??0)>0?` (${cooldown[inst.id]})`:'')}</span>{/if}
         </button>
         <button class="btn quiet compact" data-action="igRemove" data-value={inst.id} disabled={busy} on:click={()=>onRemove(inst)}><span>{en?'Remove':'Hapus'}</span></button>
       </div>

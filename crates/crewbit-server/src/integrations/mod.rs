@@ -122,6 +122,41 @@ pub struct IntegrationView {
     secret_version: Option<i64>,
     retry_after_ms: Option<i64>,
 }
+/// Replaces the stored identifiers of an instance with the latest discovery (bounded by the probe).
+async fn store_models(c: &mut sqlx::sqlite::SqliteConnection, id: &str, list: &[Value]) {
+    use sqlx::Connection;
+    let Ok(mut tx) = c.begin().await else { return };
+    let _ = sqlx::query("DELETE FROM integration_models WHERE integration_id = ?1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await;
+    for (n, m) in list.iter().filter_map(Value::as_str).enumerate() {
+        let n = i64::try_from(n).unwrap_or(i64::MAX);
+        if sqlx::query(
+            "INSERT INTO integration_models (integration_id, position, model_id) VALUES (?1,?2,?3)",
+        )
+        .bind(id)
+        .bind(n)
+        .bind(m)
+        .execute(&mut *tx)
+        .await
+        .is_err()
+        {
+            return;
+        }
+    }
+    let _ = tx.commit().await;
+}
+
+/// Models shown inline in list responses; the full (bounded) catalogue is served by the search endpoint.
+const INLINE_MODELS: usize = 50;
+fn light_details(json_text: &str) -> Value {
+    let mut d: Value = serde_json::from_str(json_text).unwrap_or_else(|_| json!({}));
+    if let Some(m) = d.get_mut("models").and_then(Value::as_array_mut) {
+        m.truncate(INLINE_MODELS);
+    }
+    d
+}
 fn view(row: &IntegrationRow, secret_version: Option<i64>, now: i64) -> IntegrationView {
     let config: Value = serde_json::from_str(&row.config_json).unwrap_or(Value::Null);
     IntegrationView {
@@ -136,7 +171,7 @@ fn view(row: &IntegrationRow, secret_version: Option<i64>, now: i64) -> Integrat
         config_revision: row.config_revision,
         capabilities: serde_json::from_str(&row.capabilities_json).unwrap_or_default(),
         config: catalog::public_config(&row.kind, &config),
-        details: serde_json::from_str(&row.details_json).unwrap_or_else(|_| json!({})),
+        details: light_details(&row.details_json),
         has_secret: row.secret_ref.is_some(),
         secret_version,
         retry_after_ms: row.next_retry_at.map(|t| t - now).filter(|d| *d > 0),
@@ -234,6 +269,7 @@ pub fn routes(state: IntegrationRouteState) -> Router {
             "/api/v1/integrations/{id}",
             get(show).patch(patch).delete(remove),
         )
+        .route("/api/v1/integrations/{id}/models", get(models))
         .route("/api/v1/integrations/{id}/test", post(test))
         .route("/api/v1/integrations/{id}/connect", post(connect))
         .route("/api/v1/integrations/{id}/reconnect", post(reconnect))
@@ -368,6 +404,74 @@ async fn show(
     };
     match IntegrationRepository.get(&mut c, &id).await {
         Ok(row) => respond(&mut c, &row, StatusCode::OK).await,
+        Err(e) => map_error(&e, &rid.0),
+    }
+}
+
+#[derive(Deserialize)]
+struct ModelsQuery {
+    q: Option<String>,
+    limit: Option<usize>,
+}
+/// Searchable view of the discovered model identifiers (case-insensitive substring, from `integration_models`),
+/// at most 100 per page.
+async fn models(
+    State(state): State<IntegrationRouteState>,
+    Extension(rid): Extension<RequestId>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    axum::extract::Query(q): axum::extract::Query<ModelsQuery>,
+) -> Response {
+    if let Err(r) = guard(&state, &headers, &rid.0, false).await {
+        return r;
+    }
+    let needle = q.q.unwrap_or_default().trim().to_lowercase();
+    if needle.len() > 120 {
+        return rejected("q", "INVALID_VALUE", &rid.0);
+    }
+    let Ok(mut c) = state.auth.pool().acquire().await else {
+        return fail(ErrorCode::InternalError, &rid.0);
+    };
+    match IntegrationRepository.get(&mut c, &id).await {
+        Ok(row) => {
+            let d: Value = serde_json::from_str(&row.details_json).unwrap_or(Value::Null);
+            let limit = i64::try_from(q.limit.unwrap_or(50).clamp(1, 100)).unwrap_or(50);
+            let like = needle
+                .replace('\\', "\\\\")
+                .replace('%', "\\%")
+                .replace('_', "\\_");
+            let hits: Result<Vec<String>, _> = sqlx::query_scalar(
+                "SELECT model_id FROM integration_models WHERE integration_id = ?1
+                 AND lower(model_id) LIKE '%' || ?2 || '%' ESCAPE '\\' ORDER BY position LIMIT ?3",
+            )
+            .bind(&row.id)
+            .bind(&like)
+            .bind(limit)
+            .fetch_all(&mut *c)
+            .await;
+            let matches: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM integration_models WHERE integration_id = ?1
+                 AND lower(model_id) LIKE '%' || ?2 || '%' ESCAPE '\\'",
+            )
+            .bind(&row.id)
+            .bind(&like)
+            .fetch_one(&mut *c)
+            .await
+            .unwrap_or(0);
+            let Ok(hits) = hits else {
+                return fail(ErrorCode::InternalError, &rid.0);
+            };
+            (
+                StatusCode::OK,
+                Json(json!({
+                    "models": hits,
+                    "matches": matches,
+                    "total": d["models_total"].as_u64().unwrap_or(0),
+                    "truncated": d["models_truncated"].as_bool().unwrap_or(false),
+                })),
+            )
+                .into_response()
+        }
         Err(e) => map_error(&e, &rid.0),
     }
 }
@@ -819,7 +923,7 @@ async fn run_with(
         return fail(ErrorCode::InternalError, rid);
     };
     let previous: Value = serde_json::from_str(&row.details_json).unwrap_or(Value::Null);
-    let outcome = if action == Action::Deliver {
+    let mut outcome = if action == Action::Deliver {
         let result = notify::deliver(&input).await;
         drop(permit);
         delivery_outcome(&row, &previous, result)
@@ -873,6 +977,10 @@ async fn run_with(
         o
     };
     let caps = serde_json::to_string(&outcome.caps).unwrap_or_else(|_| "[]".into());
+    let all_models = outcome
+        .details
+        .as_object_mut()
+        .and_then(|m| m.remove("models_all"));
     let details = outcome.details.to_string();
     match repo
         .record_probe(
@@ -891,6 +999,9 @@ async fn run_with(
     {
         Ok(row_after) => {
             record(&mut c, action.name(), &row_after, rid).await;
+            if let Some(Value::Array(list)) = all_models {
+                store_models(&mut c, &row_after.id, &list).await;
+            }
             if matches!(action, Action::Test | Action::Connect | Action::Reconnect)
                 && let Some(alert) = notifications::transition(
                     &row_after.name,

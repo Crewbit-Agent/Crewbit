@@ -81,6 +81,7 @@ export function integrationCatalog(registry:AgentRegistry|undefined,en:boolean,s
   });
 }
 
+const DISCOVERY_CODES=['RESPONSE_TOO_LARGE','BAD_RESPONSE','DISCOVERY_UNSUPPORTED'];
 const AUTH_CODES=['AUTH_FAILED','AUTH_REQUIRED','EXECUTION_AUTH_FAILED'];
 export type Tone='success'|'danger'|'neutral'|'muted';
 /** Compact, honest state of one configured instance (card rows). Saved configuration alone is never "Connected". */
@@ -89,6 +90,7 @@ export function compactState(i:Pick<Integration,'status'|'error_code'|'enabled'|
   if(!i.enabled||i.status==='disabled')return {key:'disabled',label:en?'Disabled':'Nonaktif',tone:'muted'};
   if(i.status==='unavailable'){
     const rejected=(i.details as Record<string,unknown>|undefined)?.authentication==='rejected';
+    if(DISCOVERY_CODES.includes(i.error_code??'')&&!rejected)return {key:'discovery-failed',label:en?'Discovery failed':'Penemuan gagal',tone:'danger'};
     return AUTH_CODES.includes(i.error_code??'')||rejected?{key:'auth-failed',label:en?'Authentication failed':'Autentikasi gagal',tone:'danger'}:{key:'failed',label:en?'Connection failed':'Koneksi gagal',tone:'danger'};
   }
   if(i.status==='connected')return {key:'connected',label:en?'Connected':'Terhubung',tone:'success'};
@@ -108,6 +110,7 @@ export function aggregateState(list:ReadonlyArray<Pick<Integration,'status'|'ena
 /** Instance-level lifecycle label. Healthy needs network/vault verification; execution readiness needs a smoke task. */
 export function stateLabel(i:Pick<Integration,'status'|'error_code'|'last_probe_at'|'details'>,en:boolean){
   const ready=(i.details as Record<string,unknown>|undefined)?.execution_ready===true;
+  if(i.status==='unavailable'&&DISCOVERY_CODES.includes(i.error_code??''))return en?'Discovery failed':'Penemuan gagal';
   if(i.status==='unavailable')return AUTH_CODES.includes(i.error_code??'')?(en?'Authentication failed':'Autentikasi gagal'):(en?'Connection failed':'Koneksi gagal');
   if(i.status==='disabled')return i.last_probe_at?(en?'Disabled':'Nonaktif'):(en?'Configured':'Terkonfigurasi');
   if(i.status==='connected')return ready?(en?'Execution ready':'Siap dieksekusi'):(en?'Healthy':'Sehat');
@@ -167,7 +170,7 @@ const errors:Readonly<Record<string,readonly [string,string]>>={
   ENDPOINT_RESPONSE_TIMEOUT:['The endpoint connected but did not start answering in time.','Endpoint terhubung tetapi tidak mulai menjawab tepat waktu.'],
   ENDPOINT_BODY_TIMEOUT:['The endpoint started answering but did not finish in time.','Endpoint mulai menjawab tetapi tidak selesai tepat waktu.'],
   ENDPOINT_TIMEOUT:['The endpoint did not answer in time.','Endpoint tidak menjawab tepat waktu.'],
-  RESPONSE_TOO_LARGE:['The response was larger than the allowed limit.','Respons melebihi batas yang diizinkan.'],
+  RESPONSE_TOO_LARGE:['The response was larger than the allowed limit. The endpoint answered; this is not a connection failure.','Respons melebihi batas yang diizinkan. Endpoint menjawab; ini bukan kegagalan koneksi.'],
   BAD_RESPONSE:['The endpoint returned an unexpected response.','Endpoint mengembalikan respons yang tidak terduga.'],
   REDIRECT_NOT_FOLLOWED:['The endpoint redirected; redirects are not followed.','Endpoint mengalihkan; pengalihan tidak diikuti.'],
   INVALID_URL:['The address is not a valid http(s) URL.','Alamat bukan URL http(s) yang valid.'],
@@ -200,6 +203,11 @@ export function backoffText(ms:number|null|undefined,en:boolean){
   if(!ms||ms<=0)return '';
   const s=Math.max(1,Math.ceil(ms/1000));
   return en?`Retry available in ${s}s.`:`Coba lagi dalam ${s} dtk.`;
+}
+/** Live retry text from whole seconds remaining: a countdown, then "Ready to retry". */
+export function retryText(seconds:number,en:boolean){
+  if(seconds>0)return en?`Retry available in ${seconds}s.`:`Coba lagi dalam ${seconds} dtk.`;
+  return en?'Ready to retry.':'Siap dicoba lagi.';
 }
 export const tierOrder=['installed','authentication','connectivity','capability','execution_ready'] as const;
 export function tierSummary(details:object|undefined){
