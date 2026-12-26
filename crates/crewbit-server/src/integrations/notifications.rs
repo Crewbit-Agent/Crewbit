@@ -20,28 +20,68 @@ pub struct Alert {
     pub route: bool,
 }
 
-/// Stores an alert; returns its id.
+/// Stores an alert. A repeat of an open alert (same kind, integration and summary) only bumps its occurrence
+/// count and last occurrence time and marks it unread again; a recovery resolves the open failure alerts of that
+/// integration. Returns the id of a *new* alert only, so repeats are never routed to external channels twice.
 pub async fn raise(c: &mut SqliteConnection, a: &Alert, now: i64) -> Option<String> {
+    let summary = notify::plain(&a.summary, 300);
+    if a.kind == "integration.recovered" {
+        let _ = sqlx::query(
+            "UPDATE notifications SET resolved_at = ?2, read_at = COALESCE(read_at, ?2)
+             WHERE entity_id = ?1 AND kind = 'integration.unavailable' AND resolved_at IS NULL",
+        )
+        .bind(&a.entity_id)
+        .bind(now)
+        .execute(&mut *c)
+        .await;
+    }
+    let repeat = sqlx::query(
+        "UPDATE notifications SET occurrences = occurrences + 1, last_at = ?4, read_at = NULL
+         WHERE id = (SELECT id FROM notifications WHERE kind = ?1 AND entity_id IS ?2 AND summary = ?3
+                     AND resolved_at IS NULL ORDER BY created_at DESC LIMIT 1)",
+    )
+    .bind(a.kind)
+    .bind(&a.entity_id)
+    .bind(&summary)
+    .bind(now)
+    .execute(&mut *c)
+    .await
+    .ok()?;
+    if repeat.rows_affected() > 0 {
+        return None;
+    }
     let id = format!("ntf_{}", uuid::Uuid::new_v4().simple());
     sqlx::query(
-        "INSERT INTO notifications (id, kind, severity, entity_id, summary, created_at) VALUES (?1,?2,?3,?4,?5,?6)",
+        "INSERT INTO notifications (id, kind, severity, entity_id, summary, created_at, last_at) VALUES (?1,?2,?3,?4,?5,?6,?6)",
     )
     .bind(&id)
     .bind(a.kind)
     .bind(a.severity)
     .bind(&a.entity_id)
-    .bind(notify::plain(&a.summary, 300))
+    .bind(summary)
     .bind(now)
     .execute(&mut *c)
     .await
     .ok()?;
-    // Keep the table bounded: the newest 500 survive.
+    // Keep the table bounded: the newest 500 (by last occurrence) survive.
     let _ = sqlx::query(
-        "DELETE FROM notifications WHERE id IN (SELECT id FROM notifications ORDER BY created_at DESC LIMIT -1 OFFSET 500)",
+        "DELETE FROM notifications WHERE id IN (SELECT id FROM notifications ORDER BY COALESCE(last_at, created_at) DESC, id DESC LIMIT -1 OFFSET 500)",
     )
     .execute(&mut *c)
     .await;
     Some(id)
+}
+
+/// Resolves the open failure alerts of an integration that no longer exists or was switched off.
+pub async fn resolve_open(c: &mut SqliteConnection, entity_id: &str, now: i64) {
+    let _ = sqlx::query(
+        "UPDATE notifications SET resolved_at = ?2, read_at = COALESCE(read_at, ?2)
+         WHERE entity_id = ?1 AND resolved_at IS NULL",
+    )
+    .bind(entity_id)
+    .bind(now)
+    .execute(&mut *c)
+    .await;
 }
 
 /// Display name for integrations that carry no owner-chosen name (single-instance kinds use their kind as id):
@@ -184,9 +224,12 @@ pub type Row = (
     String,
     i64,
     Option<i64>,
+    i64,
+    Option<i64>,
+    Option<i64>,
 );
 pub fn view(r: &Row) -> Value {
-    json!({"id": r.0, "kind": r.1, "severity": r.2, "entity_id": r.3, "summary": r.4, "created_at": r.5, "read": r.6.is_some()})
+    json!({"id": r.0, "kind": r.1, "severity": r.2, "entity_id": r.3, "summary": r.4, "created_at": r.5, "read": r.6.is_some(), "occurrences": r.7, "last_at": r.8.unwrap_or(r.5), "resolved": r.9.is_some()})
 }
 
 #[cfg(test)]
@@ -201,5 +244,119 @@ mod tests {
         let r = transition("", "obsidian", "unavailable", "connected", None).unwrap();
         assert_eq!(r.summary, "Obsidian is available again.");
         assert!(transition("Named", "id", "connected", "connected", None).is_none());
+    }
+
+    async fn db() -> sqlx::SqlitePool {
+        let pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .expect("memory db");
+        for sql in [
+            include_str!("../../../crewbit-store/migrations/0018_notifications.sql"),
+            include_str!("../../../crewbit-store/migrations/0019_notification_dedupe.sql"),
+        ] {
+            sqlx::raw_sql(sql).execute(&pool).await.expect("migrate");
+        }
+        pool
+    }
+
+    fn failure(entity: &str, code: &str) -> Alert {
+        Alert {
+            kind: "integration.unavailable",
+            severity: "error",
+            entity_id: entity.to_owned(),
+            summary: format!("Gateway is unavailable ({code})."),
+            route: true,
+        }
+    }
+
+    #[tokio::test]
+    async fn repeats_fold_into_one_row_and_are_routed_once() {
+        let pool = db().await;
+        let mut c = pool.acquire().await.unwrap();
+        assert!(
+            raise(&mut c, &failure("int_a", "ENDPOINT_TLS_TIMEOUT"), 1_000)
+                .await
+                .is_some()
+        );
+        for t in [2_000, 3_000] {
+            assert!(
+                raise(&mut c, &failure("int_a", "ENDPOINT_TLS_TIMEOUT"), t)
+                    .await
+                    .is_none()
+            );
+        }
+        let (n, occ, last): (i64, i64, i64) =
+            sqlx::query_as("SELECT COUNT(*), MAX(occurrences), MAX(last_at) FROM notifications")
+                .fetch_one(&mut *c)
+                .await
+                .unwrap();
+        assert_eq!((n, occ, last), (1, 3, 3_000));
+        assert!(
+            raise(&mut c, &failure("int_a", "AUTH_FAILED"), 4_000)
+                .await
+                .is_some()
+        );
+        assert!(
+            raise(&mut c, &failure("int_b", "ENDPOINT_TLS_TIMEOUT"), 4_000)
+                .await
+                .is_some()
+        );
+        let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM notifications")
+            .fetch_one(&mut *c)
+            .await
+            .unwrap();
+        assert_eq!(n, 3);
+    }
+
+    #[tokio::test]
+    async fn recovery_resolves_the_open_failure_and_a_new_failure_starts_fresh() {
+        let pool = db().await;
+        let mut c = pool.acquire().await.unwrap();
+        raise(&mut c, &failure("int_a", "ENDPOINT_TLS_TIMEOUT"), 1_000)
+            .await
+            .unwrap();
+        let back = Alert {
+            kind: "integration.recovered",
+            severity: "info",
+            entity_id: "int_a".into(),
+            summary: "Gateway is available again.".into(),
+            route: true,
+        };
+        raise(&mut c, &back, 2_000).await.unwrap();
+        let open: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM notifications WHERE kind = 'integration.unavailable' AND resolved_at IS NULL AND read_at IS NULL",
+        )
+        .fetch_one(&mut *c)
+        .await
+        .unwrap();
+        assert_eq!(open, 0, "resolved alerts leave the unread banner");
+        assert!(
+            raise(&mut c, &failure("int_a", "ENDPOINT_TLS_TIMEOUT"), 3_000)
+                .await
+                .is_some()
+        );
+        resolve_open(&mut c, "int_a", 4_000).await;
+        let open: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM notifications WHERE resolved_at IS NULL")
+                .fetch_one(&mut *c)
+                .await
+                .unwrap();
+        assert_eq!(open, 0);
+    }
+
+    #[tokio::test]
+    async fn the_table_stays_bounded() {
+        let pool = db().await;
+        let mut c = pool.acquire().await.unwrap();
+        for i in 0..520 {
+            raise(&mut c, &failure(&format!("int_{i}"), "X"), 1_000 + i).await;
+        }
+        let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM notifications")
+            .fetch_one(&mut *c)
+            .await
+            .unwrap();
+        assert_eq!(n, 500);
     }
 }

@@ -6938,7 +6938,10 @@
           "entity_id",
           "summary",
           "created_at",
-          "read"
+          "read",
+          "occurrences",
+          "last_at",
+          "resolved"
         ],
         "properties": {
           "id": {
@@ -6969,6 +6972,16 @@
             "type": "integer"
           },
           "read": {
+            "type": "boolean"
+          },
+          "occurrences": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "last_at": {
+            "type": "integer"
+          },
+          "resolved": {
             "type": "boolean"
           }
         }

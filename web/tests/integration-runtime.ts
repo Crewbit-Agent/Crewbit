@@ -237,6 +237,8 @@ export function registerIntegrationRuntimeTests() {
     await expect(pill(page, 'Obsidian Vault')).toHaveText(/Needs attention|Connection failed/);
     await page.reload();
     await expect(page.locator('[data-alerts] [data-alert="integration.unavailable"]')).toContainText('unavailable');
+    await snap(page, 'ig-alert-banner');
+    await expect(page.locator('[data-alerts] [data-alert-meta]').first()).toContainText(/last/);
     await page.locator('[data-action=igAlertsRead]').click();
     await expect(page.locator('[data-alerts]')).toHaveCount(0);
     cleanStore();

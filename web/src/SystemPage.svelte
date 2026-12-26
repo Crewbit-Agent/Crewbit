@@ -307,11 +307,22 @@
   </div>
   {#if integrations}
     {#if unreadAlerts}
-      <div class="panel od-stack g8" role="status" data-alerts aria-label={en?'Alerts':'Peringatan'}>
-        <p><b>{en?'Alerts':'Peringatan'}</b> · {unreadAlerts} {en?'unread':'belum dibaca'}</p>
-        {#each alerts.slice(0,5) as a (a.id)}<p class="muted" data-alert={a.kind}>{a.read?'':'● '}{a.summary}</p>{/each}
-        <div class="od-cluster g8"><button class="btn secondary compact" data-action="igAlertsRead" disabled={busy} on:click={readAlerts}><span>{en?'Mark all as read':'Tandai semua dibaca'}</span></button></div>
-      </div>
+      {@const open=alerts.filter(a=>!a.resolved&&!a.read)}
+      <section class="panel ig-alerts" role="status" data-alerts aria-label={en?'Alerts':'Peringatan'}>
+        <header class="ig-alerts-head">
+          <h2 class="ig-alerts-title"><Icon name="bell" size={18}/><span>{en?'Alerts':'Peringatan'}</span><span class="pill neutral">{unreadAlerts} {en?'unread':'belum dibaca'}</span></h2>
+          <button class="btn secondary compact" data-action="igAlertsRead" disabled={busy} on:click={readAlerts}><Icon name="check" size={14}/><span>{en?'Mark all as read':'Tandai semua dibaca'}</span></button>
+        </header>
+        <ul class="ig-alerts-list">
+          {#each open.slice(0,5) as a (a.id)}
+            <li class={'ig-alert '+a.severity} data-alert={a.kind}>
+              <span class="ig-alert-icon" aria-hidden="true"><Icon name={a.severity==='error'?'circle-alert':a.severity==='warning'?'triangle-alert':'info'} size={18}/></span>
+              <span class="ig-alert-text">{a.summary}</span>
+              <small class="ig-alert-meta muted" data-alert-meta>{#if a.occurrences>1}<span data-alert-count>×{a.occurrences}</span> · {/if}{en?'last':'terakhir'} <time datetime={new Date(a.last_at).toISOString()}>{new Date(a.last_at).toLocaleString(en?'en-GB':'id-ID',{dateStyle:'medium',timeStyle:'short'})}</time></small>
+            </li>
+          {/each}
+        </ul>
+      </section>
     {/if}
     <div class="panel sys-band" role="group" aria-label={en?'Connection status':'Status koneksi'}>
       {#each summary as [label,count,icon,tone] (icon)}

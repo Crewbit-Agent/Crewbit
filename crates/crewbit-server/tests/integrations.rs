@@ -1108,21 +1108,32 @@ async fn in_app_notifications_follow_real_state_changes_with_read_state() {
     tokio::time::sleep(std::time::Duration::from_millis(400)).await;
     assert_eq!(connect(&h, &id).await["status"], "connected");
     let n = h.get("/api/v1/alerts").await;
-    assert_eq!(n["unread"], 2);
+    // Recovery resolves the failure alert: only the recovery notice is unread.
+    assert_eq!(n["unread"], 1);
     assert_eq!(n["notifications"][0]["kind"], "integration.recovered");
+    let failed = n["notifications"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["kind"] == "integration.unavailable")
+        .unwrap();
+    assert_eq!(
+        (failed["resolved"].as_bool(), failed["occurrences"].as_i64()),
+        (Some(true), Some(1))
+    );
 
     // Read state: by id, back to unread, all; invalid bodies are rejected.
     let nid = n["notifications"][0]["id"].as_str().unwrap().to_owned();
     let (s, r) = h
         .ok("POST", "/api/v1/alerts/read", Some(json!({"ids": [nid]})))
         .await;
-    assert_eq!((s, r["unread"].as_i64()), (StatusCode::OK, Some(1)));
+    assert_eq!((s, r["unread"].as_i64()), (StatusCode::OK, Some(0)));
     assert_eq!(
         h.get("/api/v1/alerts?unread=true").await["notifications"]
             .as_array()
             .unwrap()
             .len(),
-        1
+        0
     );
     let (_, r) = h
         .ok(
@@ -1131,7 +1142,7 @@ async fn in_app_notifications_follow_real_state_changes_with_read_state() {
             Some(json!({"ids": [nid], "read": false})),
         )
         .await;
-    assert_eq!(r["unread"], 2);
+    assert_eq!(r["unread"], 1);
     let (_, r) = h
         .ok("POST", "/api/v1/alerts/read", Some(json!({"all": true})))
         .await;

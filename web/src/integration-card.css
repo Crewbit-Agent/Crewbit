@@ -1,4 +1,4 @@
-/* Compact Integration Cards (T20, #22). Additive, existing tokens only; opendesign/*.css stays untouched. */
+/* Compact Integration Cards (T20, #22) and the alerts banner (UAT-03, #168). Additive, existing tokens only; opendesign/*.css stays untouched. */
 .ig-inst{display:flex;flex-direction:column;gap:8px;padding-block:10px;border-top:1px solid var(--line)}
 .ig-row{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .ig-line{min-width:0;overflow-wrap:anywhere}
@@ -17,3 +17,15 @@
 .ig-inspect dl{display:grid;grid-template-columns:max-content 1fr;gap:6px 16px;margin:0}
 .ig-inspect dt{color:var(--muted)}
 .ig-inspect dd{margin:0;overflow-wrap:anywhere}
+
+.ig-alerts{display:flex;flex-direction:column;gap:var(--s3);padding:var(--s4)}
+.ig-alerts-head{display:flex;align-items:center;justify-content:space-between;gap:var(--s3);flex-wrap:wrap}
+.ig-alerts-title{display:flex;align-items:center;gap:var(--s2);margin:0;font-size:1rem}
+.ig-alerts-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:var(--s2)}
+.ig-alert{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:var(--s3);row-gap:2px;align-items:start;padding:var(--s3);border:1px solid var(--line);border-radius:var(--radius)}
+.ig-alert-icon{grid-row:span 2;display:inline-flex;margin-top:1px}
+.ig-alert.error .ig-alert-icon{color:var(--danger)}
+.ig-alert.warning .ig-alert-icon{color:var(--warning,var(--danger))}
+.ig-alert.info .ig-alert-icon{color:var(--success)}
+.ig-alert-text{overflow-wrap:anywhere}
+.ig-alert-meta{grid-column:2}
