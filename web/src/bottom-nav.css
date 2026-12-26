@@ -32,6 +32,16 @@
  main.frame{padding-bottom:calc(var(--bn-reserve) + env(safe-area-inset-bottom))}
  .toast{bottom:calc(var(--bn-reserve) + env(safe-area-inset-bottom))}
 }
+/* Six items (#173): on narrow phones the six full labels no longer fit (measured at 360px: "Integrations" 62px
+ * in a 57px item; Indonesian "Pengembangan" 79px in 68px), so only the active item keeps its label and the
+ * others show their icon (accessible names stay on the buttons). 400px is the first width where the labels
+ * touch; at <=350px even the longest active label ("Pengembangan") no longer fits beside five 44px
+ * targets, so the bar is icon-only there (accessible names stay on the buttons). */
+@media(max-width:400px){
+ .bn-item:not([aria-current]) .bn-label{display:none}
+ .bn-item{justify-content:center}
+}
+@media(max-width:350px){.bn-label{display:none}}
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
  .bottom-nav{background:var(--surface)}
 }

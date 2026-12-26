@@ -1,17 +1,20 @@
 /* Owner-approved deviation from the OpenDesign shell (issue #140, approved 2026-12-24).
- * The primary bar is fixed to Workspace | Development | Source Control | Knowledge | More
+ * The primary bar is fixed to Workspace | Integrations | Knowledge | Development | Monitoring | More
  * (see navigation.ts); the source stylesheets' route-dependent promotion/hiding of
  * categories no longer applies because those buttons are not rendered. These rules only keep
- * the five fixed items visible while the source sheets remain byte-identical.
+ * the six fixed items visible while the source sheets remain byte-identical.
  */
 @media(min-width:841px){
  #shell .primary-nav .category{display:inline-flex;padding-inline:var(--s3)}
 }
-/* Five items must fit the header at every width the nav is shown; reuse the source sheet's own
- * progressive padding steps (shell.css) that the #shell rule above would otherwise override;
- * 7px at <=1120px is the value shell.css already uses for Indonesian labels at 841-910px, and
- * leaves headroom for font-metric differences between platforms. */
+/* Six items (Workspace | Integrations | Knowledge | Development | Monitoring | More) must fit the header at
+ * every width the nav is shown, in English and Indonesian. Measured against rendered layouts: with the
+ * Theme/Language group visible the six items overlap the tools between ~1021 and 1200px, so that group
+ * moves into the avatar menu at <=1200px (global-header.css; the shell measures it). Below that point the
+ * remaining space is generous, and only the narrowest tablet step (<=900px) needs tighter padding.
+ * Same source-sheet steps as before (1399/1260); no new layout mode. */
 @media(min-width:841px) and (max-width:1399px){#shell .primary-nav .category{padding-inline:13px}}
-@media(min-width:841px) and (max-width:1260px){#shell .primary-nav .category{padding-inline:12px}}
-@media(min-width:841px) and (max-width:1160px){#shell .primary-nav .category{padding-inline:9px}}
-@media(min-width:841px) and (max-width:1120px){#shell .primary-nav .category{padding-inline:7px}}
+@media(min-width:841px) and (max-width:1260px){#shell .primary-nav .category{padding-inline:12px;font-size:12.5px}}
+@media(min-width:841px) and (max-width:1200px){#shell .primary-nav .category{font-size:var(--sm)}}
+@media(min-width:841px) and (max-width:1020px){#shell .primary-nav .category{padding-inline:8px;font-size:12.5px}}
+@media(min-width:841px) and (max-width:900px){#shell .primary-nav .category{padding-inline:5px;font-size:12px}}

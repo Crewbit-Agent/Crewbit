@@ -3,7 +3,7 @@ import { openRoute, project, signIn, snap } from './ui-regressions';
 
 // Owner-approved global header refinement (#140). Registered from foundation.spec.ts.
 const matrix = [
-  [1920, 900], [1440, 900], [1280, 800], [1121, 800], [1120, 800], [1024, 768], [1021, 800], [1020, 800],
+  [1920, 900], [1440, 900], [1280, 800], [1201, 800], [1200, 800], [1121, 800], [1120, 800], [1024, 768], [1021, 800], [1020, 800],
   [841, 800], [840, 800], [768, 1024], [767, 800], [430, 932], [390, 844], [360, 740], [844, 390],
 ] as const;
 
@@ -68,7 +68,7 @@ export function registerGlobalHeaderTests() {
           await openRoute(page, id, 'integrations');
           const items = await tools(page);
           const order = items.map(i => i.cls);
-          const wide = width > 1020;
+          const wide = width > 1200;
           expect(order, `${width}px`).toEqual(wide ? ['search', 'bell', 'divider', 'quick', 'user'] : ['search', 'bell', 'user']);
           expect(await quickVisible(page)).toBe(wide);
           // avatar is the rightmost action and everything stays in the viewport without overlap
@@ -76,7 +76,7 @@ export function registerGlobalHeaderTests() {
           expect(user.r, `${width}px avatar inside viewport`).toBeLessThanOrEqual(width);
           for (let i = 1; i < items.length; i++) expect(items[i]!.l, `${width}px overlap`).toBeGreaterThanOrEqual(items[i - 1]!.r - 0.5);
           for (const t of items.filter(i => ['search', 'bell', 'user'].includes(i.cls))) {
-            expect(Math.min(t.w, t.h), `${width}px touch target ${t.cls}`).toBeGreaterThanOrEqual(wide ? 32 : 40);
+            expect(Math.min(t.w, t.h), `${width}px touch target ${t.cls}`).toBeGreaterThanOrEqual(width > 1020 ? 32 : 40);
           }
           expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${width}px overflow`).toBe(true);
           const rects = await page.evaluate(() => {
@@ -101,7 +101,7 @@ export function registerGlobalHeaderTests() {
     const origin = new URL(baseURL!).origin;
     await signIn(page, origin);
     const id = await project(page, origin, 'hdr-avatar');
-    for (const width of [1920, 1440, 1280, 1024, 1021, 1020, 768, 430, 390, 360]) {
+    for (const width of [1920, 1440, 1280, 1201, 1200, 1024, 1021, 1020, 768, 430, 390, 360]) {
       await page.setViewportSize({ width, height: 900 });
       await openRoute(page, id, 'overview');
       const wide = await quickVisible(page);
@@ -177,7 +177,7 @@ export function registerGlobalHeaderTests() {
       expect(box!.y + box!.height).toBeLessThanOrEqual(height + 1);
       // every section is reachable from the palette when the primary nav is hidden
       expect(await dialog.locator('.cmd-results .menu-label').allInnerTexts())
-        .toEqual(['Workspace', 'Development', 'Source Control', 'Knowledge', 'Monitoring', 'System']);
+        .toEqual(['Workspace', 'Integrations', 'Knowledge', 'Development', 'Monitoring', 'Source Control', 'Settings']);
       if (width === 390) await snap(page, 'compact-search-390');
       await dialog.locator('#cmd-input').fill('resource');
       await dialog.locator('.cmd-results .menu-item', { hasText: 'Resource Monitor' }).click();
@@ -210,8 +210,8 @@ export function registerGlobalHeaderTests() {
       await page.keyboard.press('Escape');
       await expect(page.locator('dialog[open]')).toHaveCount(0);
     }
-    expect((await page.locator('.primary-nav > button').allInnerTexts()).map(t => t.trim())).toEqual(['Workspace', 'Development', 'Source Control', 'Knowledge', 'More']);
-    await expect(page.locator('.primary-nav [aria-current]')).toHaveAttribute('data-value', 'more');
-    await expect(page.locator('.under-line .context-tabs button')).toHaveText([/Integrations/, /Notifications/, /Settings/]);
+    expect((await page.locator('.primary-nav > button').allInnerTexts()).map(t => t.trim())).toEqual(['Workspace', 'Integrations', 'Knowledge', 'Development', 'Monitoring', 'More']);
+    await expect(page.locator('.primary-nav [aria-current]')).toHaveAttribute('data-value', 'integrations');
+    await expect(page.locator('.under-line .context-tabs button')).toHaveText([/Integrations/, /Notifications/]);
   });
 }
