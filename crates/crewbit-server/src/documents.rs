@@ -3,6 +3,8 @@ mod automation;
 mod catalog;
 mod library;
 mod monitoring;
+mod skill_import;
+mod skills;
 mod system;
 mod usage;
 use crate::app::RequestId;
@@ -22,6 +24,16 @@ use std::sync::Arc;
 #[derive(Clone)]
 pub struct DocumentRouteState {
     pub auth: Arc<AuthState>,
+    pub skills: Arc<skill_import::SkillEnv>,
+}
+impl DocumentRouteState {
+    #[must_use]
+    pub fn new(auth: Arc<AuthState>) -> Self {
+        Self {
+            auth,
+            skills: Arc::new(skill_import::SkillEnv::from_env()),
+        }
+    }
 }
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -139,7 +151,7 @@ pub fn routes(state: DocumentRouteState) -> Router {
         )
         .route("/api/v1/history", axum::routing::get(catalog::history))
         .nest("/api/v1/agents", automation::routes("agents"))
-        .nest("/api/v1/skills", automation::routes("skills"))
+        .nest("/api/v1/skills", skills::routes())
         .nest("/api/v1/workflows", automation::routes("workflows"))
         .route(
             "/api/v1/recovery/incidents",

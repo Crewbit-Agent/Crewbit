@@ -12,6 +12,7 @@ pub const MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
 pub mod crypto;
 pub mod error;
 pub mod repo;
+pub mod skill_package;
 pub mod store;
 pub mod vault;
 
@@ -29,5 +30,9 @@ pub use repo::{
     PrototypeDraft, PrototypePage, PrototypeRepository, PrototypeVersion, RoadmapRepository,
     RoadmapTask, ScmConnection, ScmPullRequest, ScmRepository, Setting, SettingsRepository,
     SourceKind, TaskDependency, ValidSession,
+};
+pub use repo::{
+    ResolvedSkill, ResolvedSkills, SeedReport, SkillCounts, SkillDetail, SkillError, SkillFileInfo,
+    SkillFilter, SkillOutcome, SkillRepository, SkillSource, SkillSummary,
 };
 pub use store::{Store, StoreOptions};

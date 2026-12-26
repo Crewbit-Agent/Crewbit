@@ -106,7 +106,7 @@ pub fn build_app_with_integration_options(
         data_dir: config.data_dir.clone(),
     });
     let agent_routes = agent_routes(AgentRouteState { auth: auth.clone() });
-    let document_routes = document_routes(DocumentRouteState { auth: auth.clone() });
+    let document_routes = document_routes(DocumentRouteState::new(auth.clone()));
     let roadmap_routes = roadmap_routes(RoadmapState { auth: auth.clone() });
     let scm_routes = scm_routes(ScmRouteState { auth: auth.clone() });
     let integration_routes = integration_routes(IntegrationRouteState::new(

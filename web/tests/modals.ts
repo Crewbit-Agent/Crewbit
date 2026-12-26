@@ -3,7 +3,7 @@ import { openRoute, project, signIn, snap } from './ui-regressions';
 
 // Global modal Close button + backdrop blur (#151). Registered from foundation.spec.ts.
 const ROUTES: [string, string][] = [
-  ['skills', '[data-action=skNew]'],
+  ['skills', '[data-action=skAdd]'],
   ['agents', '[data-action=agNew]'],
   ['workflows', '[data-action=wfNew]'],
   ['knowledge', '[data-action=kNewNote]'],
@@ -84,7 +84,7 @@ export function registerModalTests() {
     await freshLogin(page);
     await page.setViewportSize({ width: 1280, height: 520 });
     await openRoute(page, id, "skills");
-    await page.locator('[data-action=skNew]').first().click();
+    await page.locator('[data-action=skAdd]').first().click();
     const dialog = page.locator('dialog[open]');
     await expect(dialog).toHaveCount(1);
     // force a long body so it must scroll inside the dialog, not the page
@@ -101,7 +101,7 @@ export function registerModalTests() {
     // Performance mode hooks: dim only, no blur, no animation
     const probe = async (attr: string | null) => {
       await page.evaluate(a => { document.documentElement.removeAttribute('data-fast'); if (a) document.documentElement.setAttribute('data-fast', a); }, attr);
-      await page.locator('[data-action=skNew]').first().click();
+      await page.locator('[data-action=skAdd]').first().click();
       const s = await page.locator('dialog[open]').evaluate(d => { const b = getComputedStyle(d, '::backdrop'); return { f: b.backdropFilter, a: b.animationName }; });
       await page.keyboard.press('Escape');
       return s;
@@ -119,7 +119,7 @@ export function registerModalTests() {
     await page.locator('[data-action=menu][data-value=language]').click();
     await page.getByRole('button', { name: 'Bahasa Indonesia' }).click();
     await page.keyboard.press('Escape');
-    await page.locator('[data-action=skNew]').first().click();
+    await page.locator('[data-action=skAdd]').first().click();
     await expect(page.locator('dialog[open] .dialog-close')).toHaveAttribute('aria-label', 'Tutup');
     await expect(page.locator('dialog[open] .dialog-close')).toHaveAttribute('title', 'Tutup');
     await page.keyboard.press('Escape');

@@ -1824,146 +1824,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/skills": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Owner-only inert skills drafts */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Local drafts */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["AutomationSummary"][];
-                    };
-                };
-            };
-        };
-        put?: never;
-        /** Owner-only inert skills drafts */
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["AutomationCreate"];
-                };
-            };
-            responses: {
-                /** @description Local drafts */
-                201: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["AutomationSummary"];
-                    };
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/skills/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /** Owner-only inert skills drafts */
-        patch: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    id: string;
-                };
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["AutomationEdit"];
-                };
-            };
-            responses: {
-                /** @description Local drafts */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["AutomationSummary"];
-                    };
-                };
-            };
-        };
-        trace?: never;
-    };
-    "/api/v1/skills/{id}/versions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Owner-only inert skills drafts */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    id: string;
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Local drafts */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["AutomationRevision"][];
-                    };
-                };
-            };
-        };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/workflows": {
         parameters: {
             query?: never;
@@ -2893,6 +2753,473 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/skills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Owner-only Skill Registry: search and list (metadata only) */
+        get: {
+            parameters: {
+                query?: {
+                    q?: string;
+                    origin?: string;
+                    category?: string;
+                    enabled?: boolean;
+                    limit?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Skills and registry counts */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SkillList"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /** Owner-only Skill Registry: create a Custom skill */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SkillFields"];
+                };
+            };
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SkillSummary"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/skills/capabilities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Owner-only Skill Registry: import capabilities and limits */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Capabilities */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SkillCapabilities"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/skills/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Owner-only Skill Registry: inspect one skill */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Skill with SKILL.md, files and revisions */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SkillDetail"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        /** Owner-only Skill Registry: remove a Custom or Imported skill */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Removed */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        /** Owner-only Skill Registry: edit a Custom skill (new revision) */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SkillFields"];
+                };
+            };
+            responses: {
+                /** @description Updated */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SkillSummary"];
+                    };
+                };
+            };
+        };
+        trace?: never;
+    };
+    "/api/v1/skills/{id}/enabled": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Owner-only Skill Registry: enable or disable */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SkillEnabled"];
+                };
+            };
+            responses: {
+                /** @description Updated */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SkillSummary"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/skills/{id}/duplicate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Owner-only Skill Registry: duplicate into a Custom skill */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SkillDuplicate"];
+                };
+            };
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SkillSummary"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/skills/{id}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Owner-only Skill Registry: export as a standard skill folder ZIP */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description ZIP archive */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/zip": string;
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/skills/{id}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Owner-only Skill Registry: read one supporting file (lazy) */
+        get: {
+            parameters: {
+                query: {
+                    path: string;
+                    revision?: number;
+                };
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description File */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SkillFile"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/skills/imports/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Owner-only Skill Registry: fetch and validate a skill for owner review (nothing is installed) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SkillImportRequest"];
+                };
+            };
+            responses: {
+                /** @description Import review */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SkillImportReview"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/skills/imports/{token}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Owner-only Skill Registry: install a reviewed import */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    token: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SkillImportConfirm"];
+                };
+            };
+            responses: {
+                /** @description Installed */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SkillInstalled"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/skills/imports/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Owner-only Skill Registry: cancel a staged import */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    token: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Cancelled */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3503,6 +3830,158 @@ export interface components {
             occurrences: number;
             last_at: number;
             resolved: boolean;
+        };
+        SkillSummary: {
+            id: string;
+            slug: string;
+            name: string;
+            description: string;
+            category: string;
+            /** @enum {string} */
+            origin: "builtin" | "imported" | "custom";
+            enabled: boolean;
+            revision: number;
+            digest: string;
+            has_scripts: boolean;
+            file_count: number;
+            total_bytes: number;
+            source_kind: string | null;
+            source_ref: string | null;
+            source_revision: string | null;
+            created_at: number;
+            updated_at: number;
+        };
+        SkillFileInfo: {
+            path: string;
+            size: number;
+            sha256: string;
+            is_script: boolean;
+        };
+        SkillRevisionInfo: {
+            revision: number;
+            digest: string;
+            created_at: number;
+        };
+        SkillDetail: {
+            id: string;
+            slug: string;
+            name: string;
+            description: string;
+            category: string;
+            /** @enum {string} */
+            origin: "builtin" | "imported" | "custom";
+            enabled: boolean;
+            revision: number;
+            digest: string;
+            has_scripts: boolean;
+            file_count: number;
+            total_bytes: number;
+            source_kind: string | null;
+            source_ref: string | null;
+            source_revision: string | null;
+            created_at: number;
+            updated_at: number;
+            skill_md: string;
+            files: components["schemas"]["SkillFileInfo"][];
+            revisions: components["schemas"]["SkillRevisionInfo"][];
+        };
+        SkillCounts: {
+            total: number;
+            builtin: number;
+            imported: number;
+            custom: number;
+            enabled: number;
+        };
+        SkillList: {
+            items: components["schemas"]["SkillSummary"][];
+            counts: components["schemas"]["SkillCounts"];
+            categories: string[];
+        };
+        SkillFields: {
+            name: string;
+            description: string;
+            category: string;
+            instructions: string;
+            base_revision?: number;
+        };
+        SkillEnabled: {
+            enabled: boolean;
+        };
+        SkillDuplicate: {
+            name?: string;
+        };
+        SkillFile: {
+            path: string;
+            size: number;
+            binary: boolean;
+            text: string | null;
+        };
+        SkillCapabilities: {
+            import: {
+                github: boolean;
+                url: boolean;
+                upload: boolean;
+                local: boolean;
+                local_roots: string[];
+            };
+            limits: {
+                max_skill_md_bytes: number;
+                max_file_bytes: number;
+                max_files: number;
+                max_total_bytes: number;
+            };
+        };
+        SkillImportRequest: {
+            /** @enum {unknown} */
+            kind: "github" | "url";
+            url: string;
+        } | {
+            /** @constant */
+            kind: "upload";
+            files: {
+                path: string;
+                content_base64: string;
+            }[];
+        } | {
+            /** @constant */
+            kind: "local";
+            path: string;
+        };
+        SkillImportReview: {
+            token: string;
+            slug: string;
+            name: string;
+            description: string;
+            category: string;
+            source_kind: string;
+            source_ref: string;
+            source_revision: string | null;
+            digest: string;
+            files: {
+                path: string;
+                size: number;
+                is_script: boolean;
+                binary: boolean;
+            }[];
+            total_bytes: number;
+            has_scripts: boolean;
+            warnings: string[];
+            instructions_preview: string;
+            existing: null | {
+                id: string;
+                origin: string;
+                same_content: boolean;
+            };
+        };
+        SkillImportConfirm: {
+            category?: string;
+            enabled?: boolean;
+            replace?: boolean;
+        };
+        SkillInstalled: {
+            skill: components["schemas"]["SkillSummary"];
+            /** @enum {unknown} */
+            outcome: "created" | "updated" | "unchanged";
         };
     };
     responses: {

@@ -121,3 +121,32 @@ async fn actual_health_and_negative_responses_conform() {
         }
     }
 }
+
+#[tokio::test]
+async fn skill_registry_payloads_conform_to_the_contract() {
+    use crewbit_store::{SkillFilter, SkillRepository, Store};
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path().join("c.db")).await.unwrap();
+    let items = SkillRepository::list(&store.pool, &SkillFilter::default())
+        .await
+        .unwrap();
+    assert_eq!(items.len(), 20);
+    let summary = validator("SkillSummary");
+    for item in &items {
+        summary
+            .validate(&serde_json::to_value(item).unwrap())
+            .expect("summary conforms");
+    }
+    let detail = SkillRepository::get(&store.pool, "builtin-security-review")
+        .await
+        .unwrap()
+        .unwrap();
+    validator("SkillDetail")
+        .validate(&serde_json::to_value(&detail).unwrap())
+        .expect("detail conforms");
+    let counts = SkillRepository::counts(&store.pool).await.unwrap();
+    validator("SkillList")
+        .validate(&json!({"items": items, "counts": counts, "categories": ["planning"]}))
+        .expect("list conforms");
+    assert!(!summary.is_valid(&json!({"id": "x"})));
+}

@@ -5,6 +5,7 @@
 //! against a connection inside an active transaction (via `&mut *tx`).
 
 pub mod auth;
+pub mod builtin_skills;
 pub mod events;
 pub mod execution;
 pub mod integrations;
@@ -17,6 +18,7 @@ pub mod prototype;
 pub mod roadmap;
 pub mod scm;
 pub mod settings;
+pub mod skills;
 
 pub use auth::{AuthRepository, LoginLimitBucket, OWNER_ID, OwnerAuth, ValidSession, csrf_matches};
 pub use events::{Event, EventsRepository};
@@ -34,5 +36,10 @@ pub use scm::{
     AttributionPreferences, DeliveryObservation, ScmConnection, ScmPullRequest, ScmRepository,
 };
 pub use settings::{Setting, SettingsRepository};
+pub use skills::{
+    BuiltinDef, Counts as SkillCounts, FileInfo as SkillFileInfo, Filter as SkillFilter,
+    Outcome as SkillOutcome, Resolved as ResolvedSkills, ResolvedSkill, SeedReport, SkillDetail,
+    SkillError, SkillRepository, SkillSummary, Source as SkillSource,
+};
 
 pub use roadmap::{Milestone, RoadmapRepository, RoadmapTask, TaskDependency};
