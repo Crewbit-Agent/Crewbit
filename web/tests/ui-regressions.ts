@@ -100,7 +100,7 @@ test('stream and monitor toggles swap pause/play icons', async ({ page, baseURL 
   const play = await icon(log).innerHTML();
   await log.click();
   await expect(log).toContainText(/Pause log stream|Jeda stream log/);
-  await expect(icon(log).locator('> rect')).toHaveCount(2); // pause bars
+  await expect(icon(log).locator('> path')).toHaveCount(1); // filled pause bars
   expect(await icon(log).innerHTML()).not.toBe(play);
 
   await openRoute(page, id, 'resources');
@@ -111,7 +111,7 @@ test('stream and monitor toggles swap pause/play icons', async ({ page, baseURL 
   const resume = await icon(rs).innerHTML();
   await rs.click();
   await expect(rs).toContainText(/Pause|Jeda/);
-  await expect(icon(rs).locator('> rect')).toHaveCount(2);
+  await expect(icon(rs).locator('> path')).toHaveCount(1);
   expect(await icon(rs).innerHTML()).not.toBe(resume);
 });
 
