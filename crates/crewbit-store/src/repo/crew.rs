@@ -1862,7 +1862,7 @@ mod tests {
             ("CEO", "CE"),
             ("  Backend Engineer ", "BA"),
             ("qa Engineer", "QA"),
-            ("Hermes", "HE"),
+            ("Ada Lovelace", "AD"),
             ("x", "X"),
             ("   ", ""),
             ("élan", "ÉL"),
