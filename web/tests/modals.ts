@@ -4,7 +4,7 @@ import { openRoute, project, signIn, snap } from './ui-regressions';
 // Global modal Close button + backdrop blur (#151). Registered from foundation.spec.ts.
 const ROUTES: [string, string][] = [
   ['skills', '[data-action=skAdd]'],
-  ['agents', '[data-action=agNew]'],
+  ['agents', '[data-action=crNew]'],
   ['workflows', '[data-action=wfNew]'],
   ['knowledge', '[data-action=kNewNote]'],
 ];

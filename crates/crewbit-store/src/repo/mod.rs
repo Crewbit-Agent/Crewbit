@@ -6,6 +6,7 @@
 
 pub mod auth;
 pub mod builtin_skills;
+pub mod crew;
 pub mod events;
 pub mod execution;
 pub mod integrations;
@@ -21,6 +22,10 @@ pub mod settings;
 pub mod skills;
 
 pub use auth::{AuthRepository, LoginLimitBucket, OWNER_ID, OwnerAuth, ValidSession, csrf_matches};
+pub use crew::{
+    Activity as CrewActivity, Actor as CrewActor, CrewDetail, CrewError, CrewMember,
+    CrewRepository, Fields as CrewFields, Filter as CrewFilter,
+};
 pub use events::{Event, EventsRepository};
 pub use execution::{ExecutionJob, ExecutionRepository, JobLease, JobState};
 pub use integrations::{IntegrationRepository, IntegrationRow};

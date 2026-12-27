@@ -32,6 +32,8 @@ pub enum SkillError {
     RevisionConflict,
     NameTaken,
     NameReserved,
+    /// A Crew Member still references the skill.
+    InUse,
     Invalid(PackageError),
     Db(StoreError),
 }
@@ -45,6 +47,7 @@ impl SkillError {
             Self::RevisionConflict => "SKILL_REVISION_CONFLICT",
             Self::NameTaken => "SKILL_NAME_TAKEN",
             Self::NameReserved => "SKILL_NAME_RESERVED",
+            Self::InUse => "SKILL_IN_USE",
             Self::Invalid(e) => e.code,
             Self::Db(_) => "INTERNAL_ERROR",
         }
@@ -639,6 +642,14 @@ impl SkillRepository {
             None => Err(SkillError::NotFound),
             Some("builtin") => Err(SkillError::Protected),
             Some(_) => {
+                let used: i64 =
+                    sqlx::query_scalar("SELECT COUNT(*) FROM crew_member_skills WHERE skill_id=?")
+                        .bind(id)
+                        .fetch_one(pool)
+                        .await?;
+                if used > 0 {
+                    return Err(SkillError::InUse);
+                }
                 sqlx::query("DELETE FROM skills WHERE id=? AND origin<>'builtin'")
                     .bind(id)
                     .execute(pool)

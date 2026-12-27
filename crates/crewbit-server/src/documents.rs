@@ -1,6 +1,7 @@
 //! Authenticated PRD Studio and Wiki Codebase endpoints.
 mod automation;
 mod catalog;
+mod crew;
 mod library;
 mod monitoring;
 mod skill_import;
@@ -152,6 +153,7 @@ pub fn routes(state: DocumentRouteState) -> Router {
         .route("/api/v1/history", axum::routing::get(catalog::history))
         .nest("/api/v1/agents", automation::routes("agents"))
         .nest("/api/v1/skills", skills::routes())
+        .nest("/api/v1/crew", crew::routes())
         .nest("/api/v1/workflows", automation::routes("workflows"))
         .route(
             "/api/v1/recovery/incidents",

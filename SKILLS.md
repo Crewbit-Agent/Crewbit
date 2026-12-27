@@ -72,7 +72,7 @@ SQLite only (`skills`, `skill_revisions`, `skill_files`; migration `0021`). Cont
 
 ## Future Crew assignment contract (for Functional Crew Management)
 
-No Crew-to-Skill relationship exists yet (the old `agent_skills` plan in DATABASE.md is superseded by this contract); no skill is assigned to anyone automatically. The next milestone must:
+**Status (#186, slice 1):** items 1 and 2 are implemented (`crew_member_skills`, owner assignment UI/API, `SKILL_IN_USE` 409 when a referenced Skill is deleted, pinned `(revision, digest)` with a `stale` flag). Items 3 and 4 (resolution during execution and Engine delivery) are **not implemented yet**. No skill is assigned automatically. The contract:
 
 1. Add `crew_member_skills(crew_member_id, skill_id REFERENCES skills(id) ON DELETE RESTRICT, PRIMARY KEY(crew_member_id, skill_id))` — `RESTRICT` makes removal of an assigned skill fail safely; the UI must then explain which Crew Members use it.
 2. Let the owner pick several **enabled** skills per Crew Member from `GET /api/v1/skills` (search, categories, enabled filter are available); never default to all Built-ins.
