@@ -104,4 +104,3 @@ Permanent iconography rules (the approved Workspace → Skills page is the visua
 - **Brands use verified official logos.** One registry, `brandLogos` in `web/src/integrationCatalog.ts`, maps integration ids to local files under `web/public/assets/integrations/` (provenance, licence and fallback reasons in `ATTRIBUTION.md` there); `web/src/brand-logos.css` renders them (`color`, `mono`, `discord`, and `themed` = official dark/light raster variants). Official artwork gets no stroke styling and keeps its aspect ratio (box = 0.86 × `--ic`). Provider identity is never inferred from API compatibility, user-entered names, models or URLs.
 - **Non-branded functions** use the Apple-inspired shared `Icon` table (#190).
 - Remaining generic fallbacks (Codex, Claude Code, HTTP Agent Adapter, Custom Provider, Local Markdown, In-app, Email, Webhooks) and their reasons are listed in `ATTRIBUTION.md`.
-
