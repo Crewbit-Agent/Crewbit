@@ -1,0 +1,728 @@
+//! Production Engine runners for `OpenCode` and Codex (#186, Slice 2).
+//!
+//! Crew Member → Execution Manager → **Engine Runner** → Brain Gateway → configured Brain → configured Model.
+//!
+//! Each execution gets a private, `0700` runtime root (`<data>/runtime/exec/<execution id>`) that becomes the Engine's
+//! `HOME`, XDG directories, temp directory and (Codex) `CODEX_HOME`, so nothing of the owner's global Engine
+//! configuration, auth files or credential helpers is read or written. The Engine is started with a *cleared*
+//! environment plus a short allowlist; the only secret it receives is the execution-scoped Gateway token, in an
+//! environment variable (never argv, never a file). The upstream Brain credential never leaves the Gateway.
+//!
+//! The Engine runs in its own process group. Whenever the run future ends or is dropped (success, failure, cancel,
+//! timeout), the guard kills the whole group and deletes the runtime root. After a server crash, [`sweep_stale`]
+//! removes leftovers (and still-running orphans, when they can be positively identified) on the next start.
+use super::{RunCtx, RunFuture, RunOutcome, Runner};
+use serde_json::{Value, json};
+use sqlx::SqlitePool;
+use std::ffi::{OsStr, OsString};
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use tokio::io::AsyncReadExt;
+
+/// Which Engine a [`ProcessRunner`] drives.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kind {
+    OpenCode,
+    Codex,
+}
+impl Kind {
+    #[must_use]
+    pub const fn binary(self) -> &'static str {
+        match self {
+            Self::OpenCode => "opencode",
+            Self::Codex => "codex",
+        }
+    }
+    #[must_use]
+    pub const fn engine_kind(self) -> &'static str {
+        match self {
+            Self::OpenCode => "open_code",
+            Self::Codex => "codex",
+        }
+    }
+}
+
+/// Name of the environment variable that carries the execution token.
+pub const TOKEN_ENV: &str = "CREWBIT_EXEC_TOKEN";
+/// Provider id the Engine sees; it is the Gateway, never a real provider.
+const PROVIDER: &str = "crewbit";
+const OUTPUT_CAP: usize = 16 * 1024;
+const STDERR_CAP: usize = 4 * 1024;
+const LINE_CAP: usize = 256 * 1024;
+
+/// The per-execution directory layout, all below one private root.
+#[derive(Clone, Debug)]
+pub struct Layout {
+    pub root: PathBuf,
+}
+impl Layout {
+    #[must_use]
+    pub fn home(&self) -> PathBuf {
+        self.root.join("home")
+    }
+    #[must_use]
+    pub fn config(&self) -> PathBuf {
+        self.root.join("xdg/config")
+    }
+    #[must_use]
+    pub fn data(&self) -> PathBuf {
+        self.root.join("xdg/data")
+    }
+    #[must_use]
+    pub fn cache(&self) -> PathBuf {
+        self.root.join("xdg/cache")
+    }
+    #[must_use]
+    pub fn tmp(&self) -> PathBuf {
+        self.root.join("tmp")
+    }
+    #[must_use]
+    pub fn codex(&self) -> PathBuf {
+        self.root.join("codex")
+    }
+    fn dirs(&self) -> [PathBuf; 6] {
+        [
+            self.home(),
+            self.config(),
+            self.data(),
+            self.cache(),
+            self.tmp(),
+            self.codex(),
+        ]
+    }
+}
+
+/// `<data>/runtime/exec`.
+#[must_use]
+pub fn exec_root(data_dir: &Path) -> PathBuf {
+    data_dir.join("runtime").join("exec")
+}
+
+fn private_dir(p: &Path) -> std::io::Result<()> {
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(p)?;
+    std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o700))
+}
+
+/// `OpenCode` inline configuration: one provider (the Gateway) and one model alias; every other provider disabled.
+#[must_use]
+pub fn opencode_config(gateway_base: &str, protocol: &str) -> Value {
+    let npm = if protocol == "anthropic" {
+        "@ai-sdk/anthropic"
+    } else {
+        "@ai-sdk/openai-compatible"
+    };
+    json!({
+        "$schema": "https://opencode.ai/config.json",
+        "model": format!("{PROVIDER}/{}", super::ALIAS_MODEL),
+        "small_model": format!("{PROVIDER}/{}", super::ALIAS_MODEL),
+        "enabled_providers": [PROVIDER],
+        "autoupdate": false,
+        "share": "disabled",
+        "permission": {"bash": "deny", "edit": "deny", "webfetch": "deny", "external_directory": "deny"},
+        "provider": {PROVIDER: {
+            "npm": npm,
+            "name": "Crewbit Gateway",
+            "options": {"baseURL": gateway_base, "apiKey": format!("{{env:{TOKEN_ENV}}}")},
+            "models": {super::ALIAS_MODEL: {"name": "Assigned"}}
+        }}
+    })
+}
+
+fn safe_task(task: &str) -> String {
+    if task.starts_with('-') {
+        format!("Task: {task}")
+    } else {
+        task.to_owned()
+    }
+}
+
+/// Command-line arguments (never contain a credential).
+#[must_use]
+pub fn args(kind: Kind, workdir: &Path, gateway_base: &str, task: &str) -> Vec<OsString> {
+    let task = safe_task(task);
+    match kind {
+        Kind::OpenCode => ["run", "--standalone", "--format", "json", "--model"]
+            .iter()
+            .map(OsString::from)
+            .chain([
+                OsString::from(format!("{PROVIDER}/{}", super::ALIAS_MODEL)),
+                OsString::from(task),
+            ])
+            .collect(),
+        Kind::Codex => {
+            let provider = format!(
+                "model_providers.{PROVIDER}={{name=\"Crewbit Gateway\",base_url=\"{gateway_base}\",env_key=\"{TOKEN_ENV}\",wire_api=\"responses\"}}"
+            );
+            let mut v: Vec<OsString> = [
+                "exec",
+                "--skip-git-repo-check",
+                "--ephemeral",
+                "--json",
+                "--ignore-user-config",
+                "--ignore-rules",
+                "-s",
+                "read-only",
+                "-C",
+            ]
+            .iter()
+            .map(OsString::from)
+            .collect();
+            v.push(workdir.into());
+            for s in [
+                "-m",
+                super::ALIAS_MODEL,
+                "-c",
+                &format!("model_provider=\"{PROVIDER}\""),
+                "-c",
+                &provider,
+                "-c",
+                "shell_environment_policy.inherit=\"none\"",
+                "--",
+                &task,
+            ] {
+                v.push(s.into());
+            }
+            v
+        }
+    }
+}
+
+/// The complete environment of the Engine process (nothing else is inherited).
+#[must_use]
+pub fn env(
+    kind: Kind,
+    l: &Layout,
+    token: &str,
+    gateway_base: &str,
+    protocol: &str,
+    path: Option<&OsStr>,
+) -> Vec<(String, OsString)> {
+    let mut e: Vec<(String, OsString)> = vec![
+        (
+            "PATH".into(),
+            path.map_or_else(|| "/usr/bin:/bin".into(), OsString::from),
+        ),
+        ("HOME".into(), l.home().into()),
+        ("XDG_CONFIG_HOME".into(), l.config().into()),
+        ("XDG_DATA_HOME".into(), l.data().into()),
+        ("XDG_CACHE_HOME".into(), l.cache().into()),
+        ("TMPDIR".into(), l.tmp().into()),
+        ("LANG".into(), "C.UTF-8".into()),
+        ("TERM".into(), "dumb".into()),
+        ("NO_COLOR".into(), "1".into()),
+        (TOKEN_ENV.into(), token.into()),
+    ];
+    match kind {
+        Kind::Codex => e.push(("CODEX_HOME".into(), l.codex().into())),
+        Kind::OpenCode => {
+            e.push((
+                "OPENCODE_CONFIG_CONTENT".into(),
+                opencode_config(gateway_base, protocol).to_string().into(),
+            ));
+            for k in [
+                "OPENCODE_DISABLE_PROJECT_CONFIG",
+                "OPENCODE_CONFIG_PROJECT_DISABLE",
+                "OPENCODE_DISABLE_MODELS_FETCH",
+                "OPENCODE_DISABLE_AUTOUPDATE",
+                "OPENCODE_DISABLE_CLAUDE_CODE",
+                "OPENCODE_DISABLE_FREE_MODELS",
+                "OPENCODE_DISABLE_FILEWATCHER",
+            ] {
+                e.push((k.into(), "1".into()));
+            }
+        }
+    }
+    e
+}
+
+/// Locate an executable in an explicit search path.
+#[must_use]
+pub fn find_binary(name: &str, path: Option<&OsStr>) -> Option<PathBuf> {
+    std::env::split_paths(path?)
+        .map(|d| d.join(name))
+        .find(|p| {
+            p.is_file() && std::fs::metadata(p).is_ok_and(|m| m.permissions().mode() & 0o111 != 0)
+        })
+}
+
+fn kill_group(pgid: u32) {
+    // `unsafe` is forbidden in this workspace, so signal the whole group through kill(1).
+    let _ = std::process::Command::new("/bin/kill")
+        .args(["-KILL", "--", &format!("-{pgid}")])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+}
+
+/// Ends the Engine's whole process group and deletes the runtime root on every exit path (also when dropped mid-run).
+struct Cleanup {
+    pgid: Option<u32>,
+    root: PathBuf,
+}
+impl Drop for Cleanup {
+    fn drop(&mut self) {
+        if let Some(p) = self.pgid {
+            kill_group(p);
+        }
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+fn started_at(pid: u32) -> Option<String> {
+    let o = std::process::Command::new("ps")
+        .args(["-o", "lstart=", "-p", &pid.to_string()])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    let t = String::from_utf8_lossy(&o.stdout).trim().to_owned();
+    (o.status.success() && !t.is_empty()).then_some(t)
+}
+
+/// Remember an Engine process group so a later server start can recognise it again: the id plus the process start time.
+pub fn record_group(root: &Path, pid: u32) {
+    let body = started_at(pid).map_or_else(|| pid.to_string(), |t| format!("{pid}\n{t}"));
+    let _ = std::fs::write(root.join("pgid"), body);
+}
+
+/// Removes execution roots left by a previous server process (crash/restart).
+///
+/// A recorded process group is killed only when a process with that id exists *and* its start time equals the recorded
+/// one, so an unrelated process that reused the id is never touched. Returns the number of roots removed.
+#[must_use]
+pub fn sweep_stale(data_dir: &Path) -> usize {
+    let Ok(rd) = std::fs::read_dir(exec_root(data_dir)) else {
+        return 0;
+    };
+    let mut n = 0;
+    for e in rd.flatten() {
+        let root = e.path();
+        let rec = std::fs::read_to_string(root.join("pgid")).unwrap_or_default();
+        let mut l = rec.lines();
+        if let (Some(pid), Some(when)) = (
+            l.next().and_then(|s| s.trim().parse::<u32>().ok()),
+            l.next(),
+        ) && started_at(pid).is_some_and(|t| t == when.trim())
+        {
+            kill_group(pid);
+        }
+        if std::fs::remove_dir_all(&root).is_ok() {
+            n += 1;
+        }
+    }
+    n
+}
+
+/// Bounded line collector: keeps only a capped excerpt and never an unbounded line.
+#[derive(Default)]
+struct Out {
+    text: String,
+    overflowed: bool,
+    parsed: bool,
+}
+impl Out {
+    fn push(&mut self, s: &str) {
+        if self.text.len() >= OUTPUT_CAP {
+            self.overflowed = true;
+            return;
+        }
+        if !self.text.is_empty() {
+            self.text.push('\n');
+        }
+        let room = OUTPUT_CAP - self.text.len();
+        let cut = s
+            .char_indices()
+            .map(|(i, _)| i)
+            .take_while(|i| *i <= room)
+            .last()
+            .unwrap_or(0);
+        self.text
+            .push_str(&s[..if s.len() <= room { s.len() } else { cut }]);
+    }
+    fn line(&mut self, kind: Kind, line: &str) {
+        let Ok(v) = serde_json::from_str::<Value>(line) else {
+            return;
+        };
+        let text = match kind {
+            Kind::OpenCode => (v["type"] == "text")
+                .then(|| v["part"]["text"].as_str().or_else(|| v["text"].as_str()))
+                .flatten(),
+            Kind::Codex => (v["type"] == "item.completed" && v["item"]["type"] == "agent_message")
+                .then(|| v["item"]["text"].as_str())
+                .flatten(),
+        };
+        if let Some(t) = text {
+            self.parsed = true;
+            self.push(t);
+        }
+    }
+}
+
+async fn read_lines<R: tokio::io::AsyncRead + Unpin>(mut r: R, mut on_line: impl FnMut(&str)) {
+    let (mut buf, mut cur, mut skip) = ([0u8; 8192], Vec::<u8>::new(), false);
+    while let Ok(n) = r.read(&mut buf).await {
+        if n == 0 {
+            break;
+        }
+        for &b in &buf[..n] {
+            if b == b'\n' {
+                if !skip {
+                    on_line(&String::from_utf8_lossy(&cur));
+                }
+                cur.clear();
+                skip = false;
+            } else if !skip {
+                if cur.len() >= LINE_CAP {
+                    skip = true;
+                    cur.clear();
+                } else {
+                    cur.push(b);
+                }
+            }
+        }
+    }
+    if !skip && !cur.is_empty() {
+        on_line(&String::from_utf8_lossy(&cur));
+    }
+}
+
+fn redact(s: &str, token: &str) -> String {
+    s.replace(token, "[redacted]")
+}
+
+/// Drives one Engine binary as a short-lived child process through the Brain Gateway.
+pub struct ProcessRunner {
+    kind: Kind,
+    pool: SqlitePool,
+    data_dir: PathBuf,
+    search_path: Option<OsString>,
+    binary: Option<PathBuf>,
+}
+impl ProcessRunner {
+    #[must_use]
+    pub const fn new(
+        kind: Kind,
+        pool: SqlitePool,
+        data_dir: PathBuf,
+        search_path: Option<OsString>,
+    ) -> Self {
+        Self {
+            kind,
+            pool,
+            data_dir,
+            search_path,
+            binary: None,
+        }
+    }
+    /// Use an explicit executable instead of searching (regression tests drive fixture engines this way).
+    #[must_use]
+    pub fn with_binary(mut self, b: PathBuf) -> Self {
+        self.binary = Some(b);
+        self
+    }
+
+    async fn workdir(&self, project_id: &str) -> Option<PathBuf> {
+        let rel: String = sqlx::query_scalar("SELECT storage_relpath FROM projects WHERE id=?")
+            .bind(project_id)
+            .fetch_optional(&self.pool)
+            .await
+            .ok()??;
+        let base = std::fs::canonicalize(&self.data_dir).ok()?;
+        let dir = std::fs::canonicalize(self.data_dir.join(rel)).ok()?;
+        (dir.starts_with(&base) && dir.is_dir()).then_some(dir)
+    }
+
+    async fn event(&self, id: &str, kind: &'static str, d: Value) {
+        let _ = crewbit_store::repo::crew_exec::CrewExecRepository::event(&self.pool, id, kind, &d)
+            .await;
+    }
+
+    #[allow(clippy::too_many_lines)]
+    async fn execute(&self, ctx: RunCtx) -> RunOutcome {
+        let id = ctx.exec.id.clone();
+        if self.kind == Kind::Codex && ctx.protocol != "openai" {
+            self.event(&id, "engine_start_refused", json!({"code":"ENGINE_BRAIN_PROTOCOL_UNSUPPORTED","reason":"Codex speaks the OpenAI Responses API; the assigned Brain uses another API."})).await;
+            return RunOutcome::Failed("ENGINE_BRAIN_PROTOCOL_UNSUPPORTED");
+        }
+        let Some(bin) = self
+            .binary
+            .clone()
+            .or_else(|| find_binary(self.kind.binary(), self.search_path.as_deref()))
+        else {
+            self.event(
+                &id,
+                "engine_start_refused",
+                json!({"code":"ENGINE_BINARY_NOT_FOUND"}),
+            )
+            .await;
+            return RunOutcome::Failed("ENGINE_BINARY_NOT_FOUND");
+        };
+        let Some(workdir) = self.workdir(&ctx.exec.project_id).await else {
+            self.event(
+                &id,
+                "engine_start_refused",
+                json!({"code":"PROJECT_DIR_UNAVAILABLE"}),
+            )
+            .await;
+            return RunOutcome::Failed("PROJECT_DIR_UNAVAILABLE");
+        };
+        let layout = Layout {
+            root: exec_root(&self.data_dir).join(&id),
+        };
+        let mut cleanup = Cleanup {
+            pgid: None,
+            root: layout.root.clone(),
+        };
+        if layout
+            .dirs()
+            .iter()
+            .try_for_each(|d| private_dir(d))
+            .is_err()
+        {
+            return RunOutcome::Failed("EXEC_DIR_UNAVAILABLE");
+        }
+        let envs = env(
+            self.kind,
+            &layout,
+            &ctx.token,
+            &ctx.gateway_base,
+            ctx.protocol,
+            self.search_path.as_deref(),
+        );
+        let mut cmd = tokio::process::Command::new(&bin);
+        cmd.args(args(self.kind, &workdir, &ctx.gateway_base, &ctx.task))
+            .env_clear()
+            .envs(envs)
+            .current_dir(&workdir)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true)
+            .process_group(0);
+        let Ok(mut child) = cmd.spawn() else {
+            self.event(
+                &id,
+                "engine_start_failed",
+                json!({"code":"ENGINE_START_FAILED"}),
+            )
+            .await;
+            return RunOutcome::Failed("ENGINE_START_FAILED");
+        };
+        cleanup.pgid = child.id();
+        if let Some(p) = cleanup.pgid {
+            record_group(&layout.root, p);
+        }
+        self.event(&id, "engine_started", json!({"engine_kind":self.kind.engine_kind(),"working_dir":"project","process_group":true})).await;
+        let (Some(so), Some(se)) = (child.stdout.take(), child.stderr.take()) else {
+            return RunOutcome::Failed("ENGINE_START_FAILED");
+        };
+        let token = ctx.token.clone();
+        let kind = self.kind;
+        let out = tokio::spawn(async move {
+            let mut o = Out::default();
+            let mut raw = Out::default();
+            read_lines(so, |l| {
+                o.line(kind, l);
+                raw.push(l);
+            })
+            .await;
+            if o.parsed { o } else { raw }
+        });
+        let err = tokio::spawn(async move {
+            let mut s = String::new();
+            read_lines(se, |l| {
+                if s.len() < STDERR_CAP {
+                    s.push_str(l);
+                    s.push('\n');
+                }
+            })
+            .await;
+            s
+        });
+        let status = child.wait().await;
+        // The Engine may have left helpers behind; end the whole group before collecting.
+        if let Some(p) = cleanup.pgid {
+            kill_group(p);
+        }
+        let (out, err) = (out.await.unwrap_or_default(), err.await.unwrap_or_default());
+        let ok = status.as_ref().is_ok_and(std::process::ExitStatus::success);
+        self.event(
+            &id,
+            "engine_output",
+            json!({"excerpt": redact(&out.text, &token), "truncated": out.overflowed}),
+        )
+        .await;
+        if ok {
+            self.event(&id, "engine_exited", json!({"success":true}))
+                .await;
+            RunOutcome::Completed
+        } else {
+            let code = status.ok().and_then(|s| s.code());
+            self.event(&id, "engine_exited", json!({"success":false,"exit_code":code,"stderr_tail":redact(err.trim_end(), &token)})).await;
+            RunOutcome::Failed("ENGINE_EXIT_NONZERO")
+        }
+    }
+}
+
+impl Runner for ProcessRunner {
+    fn run(&self, ctx: RunCtx) -> RunFuture {
+        let me = Self {
+            kind: self.kind,
+            pool: self.pool.clone(),
+            data_dir: self.data_dir.clone(),
+            search_path: self.search_path.clone(),
+            binary: self.binary.clone(),
+        };
+        Box::pin(async move { me.execute(ctx).await })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn layout() -> Layout {
+        Layout {
+            root: PathBuf::from("/tmp/x/exec/e1"),
+        }
+    }
+
+    #[test]
+    fn opencode_config_has_gateway_only_and_no_secret() {
+        let c = opencode_config("http://127.0.0.1:8080/gateway/v1", "openai");
+        assert_eq!(c["enabled_providers"], json!(["crewbit"]));
+        assert_eq!(
+            c["provider"]["crewbit"]["options"]["baseURL"],
+            "http://127.0.0.1:8080/gateway/v1"
+        );
+        assert_eq!(
+            c["provider"]["crewbit"]["options"]["apiKey"],
+            "{env:CREWBIT_EXEC_TOKEN}"
+        );
+        assert_eq!(c["provider"].as_object().map(serde_json::Map::len), Some(1));
+        assert_eq!(
+            opencode_config("b", "anthropic")["provider"]["crewbit"]["npm"],
+            "@ai-sdk/anthropic"
+        );
+    }
+
+    #[test]
+    fn args_never_carry_the_token_and_pin_the_alias() {
+        for k in [Kind::OpenCode, Kind::Codex] {
+            let a: Vec<String> = args(k, Path::new("/w"), "http://127.0.0.1:1/gateway/v1", "do it")
+                .iter()
+                .map(|s| s.to_string_lossy().into_owned())
+                .collect();
+            let j = a.join(" ");
+            assert!(!j.contains("cbx_") && !j.contains("sk-"), "{j}");
+            assert!(j.contains("crewbit-assigned"));
+        }
+        let codex: Vec<String> = args(Kind::Codex, Path::new("/w"), "http://x/v1", "t")
+            .iter()
+            .map(|s| s.to_string_lossy().into_owned())
+            .collect();
+        assert!(codex.iter().any(|s| s.contains("wire_api=\"responses\"")));
+        assert!(codex.windows(2).any(|w| w == ["-s", "read-only"]));
+        let o: Vec<String> = args(Kind::OpenCode, Path::new("/w"), "b", "-rm")
+            .iter()
+            .map(|s| s.to_string_lossy().into_owned())
+            .collect();
+        assert!(o.contains(&"--standalone".to_owned()));
+        assert_eq!(o.last().map(String::as_str), Some("Task: -rm"));
+    }
+
+    #[test]
+    fn environment_is_an_allowlist_rooted_in_the_execution_dir() {
+        let l = layout();
+        for k in [Kind::OpenCode, Kind::Codex] {
+            let e = env(
+                k,
+                &l,
+                "cbx_tok",
+                "http://127.0.0.1:1/gateway/v1",
+                "openai",
+                Some(OsStr::new("/usr/bin")),
+            );
+            let names: Vec<&str> = e.iter().map(|(k, _)| k.as_str()).collect();
+            for forbidden in [
+                "OPENAI_API_KEY",
+                "ANTHROPIC_API_KEY",
+                "HTTP_PROXY",
+                "HTTPS_PROXY",
+                "OPENAI_BASE_URL",
+                "CODEX_API_KEY",
+                "SSH_AUTH_SOCK",
+                "GITHUB_TOKEN",
+                "GH_TOKEN",
+            ] {
+                assert!(!names.contains(&forbidden));
+            }
+            let get = |n: &str| {
+                e.iter()
+                    .find(|(k, _)| k == n)
+                    .map(|(_, v)| v.to_string_lossy().into_owned())
+            };
+            assert_eq!(get("HOME").as_deref(), Some("/tmp/x/exec/e1/home"));
+            assert!(get("XDG_CONFIG_HOME").is_some_and(|v| v.starts_with("/tmp/x/exec/e1")));
+            assert_eq!(get(TOKEN_ENV).as_deref(), Some("cbx_tok"));
+            // The token appears exactly once, under its own variable.
+            assert_eq!(
+                e.iter()
+                    .filter(|(_, v)| v.to_string_lossy().contains("cbx_tok"))
+                    .count(),
+                1
+            );
+            if k == Kind::Codex {
+                assert!(get("CODEX_HOME").is_some_and(|v| v.starts_with("/tmp/x/exec/e1")));
+            } else {
+                assert_eq!(get("OPENCODE_DISABLE_PROJECT_CONFIG").as_deref(), Some("1"));
+                assert!(
+                    !get("OPENCODE_CONFIG_CONTENT")
+                        .unwrap_or_default()
+                        .contains("cbx_tok")
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn output_is_bounded_and_extracted_per_engine() {
+        let mut o = Out::default();
+        o.line(Kind::OpenCode, r#"{"type":"text","part":{"text":"hello"}}"#);
+        o.line(
+            Kind::Codex,
+            r#"{"type":"item.completed","item":{"type":"agent_message","text":"hi"}}"#,
+        );
+        assert!(o.parsed);
+        assert_eq!(o.text, "hello\nhi");
+        let mut big = Out::default();
+        for _ in 0..10_000 {
+            big.push(&"x".repeat(100));
+        }
+        assert!(big.text.len() <= OUTPUT_CAP && big.overflowed);
+        assert_eq!(redact("a cbx_t b", "cbx_t"), "a [redacted] b");
+    }
+
+    #[test]
+    fn runtime_dirs_are_private_and_sweep_removes_stale_roots() {
+        let d = std::env::temp_dir().join(format!("cb-sweep-{}", std::process::id()));
+        let l = Layout {
+            root: exec_root(&d).join("old"),
+        };
+        for p in l.dirs() {
+            private_dir(&p).unwrap();
+            assert_eq!(
+                std::fs::metadata(&p).unwrap().permissions().mode() & 0o777,
+                0o700
+            );
+        }
+        assert_eq!(sweep_stale(&d), 1);
+        assert!(!l.root.exists());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+}

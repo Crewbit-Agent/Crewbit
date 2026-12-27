@@ -122,24 +122,29 @@ mod tests {
     }
 }
 
-/// How well a capability is known.
+/// How well a capability is known, from weakest to strongest evidence.
 ///
-/// Only `Verified` means a Crewbit test or owner acceptance exercised it; `Observed` means the installed binary
-/// exposes the mechanism; `Documented` means vendor documentation only.
+/// `Observed` means the installed binary exposes the mechanism; `Implemented` means Crewbit code uses it;
+/// `AutomatedVerified` means a Crewbit automated test exercised it (with the real binary against a loopback
+/// provider where noted: that is never live acceptance); `LiveVerified` requires an owner-authorised execution.
+/// `Incompatible` and `Unsupported` are known negatives.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Support {
-    Verified,
-    Observed,
-    Documented,
-    Unsupported,
     Unknown,
+    Documented,
+    Observed,
+    Implemented,
+    AutomatedVerified,
+    LiveVerified,
+    Incompatible,
+    Unsupported,
 }
 impl Support {
-    /// Strong enough to rely on for security-relevant enforcement decisions (never `Unknown`/`Unsupported`).
+    /// Strong enough to rely on for security-relevant enforcement decisions (never negatives or `Unknown`).
     #[must_use]
     pub const fn usable(self) -> bool {
-        matches!(self, Self::Verified | Self::Observed | Self::Documented)
+        !matches!(self, Self::Unknown | Self::Incompatible | Self::Unsupported)
     }
 }
 
@@ -167,7 +172,7 @@ pub struct EngineCaps {
 /// installed; the HTTP adapter's contract is per adapter. Unknown stays unknown.
 #[must_use]
 pub const fn engine_caps(kind: &str, runner: bool) -> EngineCaps {
-    use Support::{Documented, Observed, Unknown, Unsupported};
+    use Support::{AutomatedVerified, Documented, Implemented, Observed, Unknown, Unsupported};
     let base = EngineCaps {
         scoped_provider_config: Unknown,
         model_selection: Unknown,
@@ -181,11 +186,15 @@ pub const fn engine_caps(kind: &str, runner: bool) -> EngineCaps {
         runner: false,
     };
     match kind.as_bytes() {
+        // Real binaries driven through the Brain Gateway against a loopback provider (automated, never live).
         b"open_code" | b"codex" => EngineCaps {
-            scoped_provider_config: Observed,
-            model_selection: Observed,
-            start: Observed,
-            cancel: Observed,
+            scoped_provider_config: AutomatedVerified,
+            model_selection: AutomatedVerified,
+            start: AutomatedVerified,
+            cancel: Implemented,
+            streaming: AutomatedVerified,
+            tool_execution: Implemented, // transport only: the Gateway forwards tool payloads unchanged; Crewbit Tools are Slice 3
+            session_continuation: Observed,
             runner,
             ..base
         },

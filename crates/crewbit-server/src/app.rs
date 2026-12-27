@@ -118,6 +118,22 @@ pub fn build_app_with_integration_options(
         integration_state.options.key_file.clone(),
         format!("http://{gateway_host}:{}/gateway/v1", config.bind.port()),
     );
+    // Production Engine runners (OpenCode, Codex). Leftovers of a previous server process are removed first.
+    let _ = crate::crew_exec::runner::sweep_stale(&config.data_dir);
+    for kind in [
+        crate::crew_exec::runner::Kind::OpenCode,
+        crate::crew_exec::runner::Kind::Codex,
+    ] {
+        hub.register_runner(
+            kind.engine_kind(),
+            std::sync::Arc::new(crate::crew_exec::runner::ProcessRunner::new(
+                kind,
+                auth.pool().clone(),
+                config.data_dir.clone(),
+                integration_state.options.search_path.clone(),
+            )),
+        );
+    }
     let gateway_routes = crate::crew_exec::gateway::routes(hub.clone());
     let document_routes = document_routes(DocumentRouteState::new(auth.clone(), hub));
     let roadmap_routes = roadmap_routes(RoadmapState { auth: auth.clone() });
