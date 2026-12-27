@@ -33,7 +33,7 @@
 @media(max-width:560px){.sk-facts{grid-template-columns:minmax(0,1fr)}.sk-facts dt{margin-top:6px}}
 .sk-page .muted,.sk-dialog .muted,.sk-method small,.sk-method .od-icon{color:var(--secondary)}
 small.sk-error,p.sk-error{color:var(--danger)}
-.sk-glyph-wrap{flex:none;display:grid;place-items:center;inline-size:34px;block-size:34px;color:var(--text)}
+.sk-glyph-wrap{flex:none;display:grid;place-items:center;inline-size:36px;block-size:36px;background:none;border:0;box-shadow:none;color:var(--text)}
 .sk-glyph{display:block}
 .sk-card .aw-card-top{align-items:center;gap:12px}
 .sk-menu .sk-locked{color:var(--secondary);cursor:not-allowed}
