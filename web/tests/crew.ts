@@ -11,6 +11,12 @@ async function headersFor(page: Page, origin: string) {
   const login = await page.request.post('/api/v1/auth/login', { headers: { origin }, data: { password: secret } });
   return { origin, 'X-CSRF-Token': (await login.json()).csrf_token as string };
 }
+/** Choose an option of a shared Combobox by its label (or exact option value). */
+async function choose(page: Page, id: string, by: { label: string } | { value: string }) {
+  await page.locator(`dialog[open] #${id}`).click();
+  const list = page.locator('dialog[open] .cr-listbox');
+  await (('label' in by) ? list.getByRole('option', { name: by.label }) : list.locator(`[data-option="${by.value}"]`)).click();
+}
 async function relogin(page: Page) {
   await page.context().clearCookies();
   await page.goto('/');
@@ -39,6 +45,14 @@ export function registerCrewTests() {
       expect([r0.status(), (await r0.json()).field_errors?.[0]?.code]).toEqual([400, 'CREW_RESPONSIBILITIES_REQUIRED']);
       const norole = await (await post('/api/v1/crew', { name: 'Api NoRole', responsibilities: 'Reviews.' })).json();
       expect([norole.role, norole.report_channel_integration_id]).toEqual(['Crew Member', null]);
+      // the avatar is derived from the name (never input) and follows renames, saves and reads
+      expect(norole.avatar).toBe('AP');
+      expect((await post('/api/v1/crew', { name: 'Typed Av', responsibilities: 'x', avatar: 'ZZ' })).status()).toBe(422);
+      const rn = await (await post('/api/v1/crew', { name: 'élan Vital', responsibilities: 'Renames.' })).json();
+      expect(rn.avatar).toBe('ÉL');
+      const rn2 = await (await patch0(rn.id, { row_version: rn.row_version, name: 'qa Lead' })).json();
+      expect([rn2.name, rn2.avatar, (await (await page.request.get(`/api/v1/crew/${rn.id}`)).json()).avatar]).toEqual(['qa Lead', 'QA', 'QA']);
+      expect((await page.request.delete(`/api/v1/crew/${rn.id}`, { headers: h })).status()).toBe(204);
       r0 = await patch0(norole.id, { row_version: norole.row_version, brain_integration_id: 'nope', brain_model: 'x' });
       expect([r0.status(), (await r0.json()).field_errors?.[0]?.code]).toEqual([400, 'CREW_BRAIN_INVALID']);
       r0 = await patch0(norole.id, { row_version: norole.row_version, brain_mode: 'engine_managed' });
@@ -150,12 +164,12 @@ export function registerCrewTests() {
       await page.locator('[data-action=crNew]').first().click();
       await dlg.locator('#cr-name').fill('Ui Bo');
       await dlg.locator('#cr-responsibilities').fill('Tests the API.');
-      await dlg.locator('#cr-manager').selectOption({ label: 'Ui Ada' });
+      await choose(page, 'cr-manager', { label: 'Ui Ada' });
       await dlg.locator('[data-action=crSave]').click();
       await expect(card(page, 'Ui Bo')).toContainText('Reports to Ui Ada');
       await card(page, 'Ui Ada').locator('[data-action=crMenu]').click();
       await page.locator('.fm-menu [data-action=crEdit]').click();
-      await dlg.locator('#cr-manager').selectOption({ label: 'Ui Bo' });
+      await choose(page, 'cr-manager', { label: 'Ui Bo' });
       await dlg.locator('[data-action=crSave]').click();
       await expect(dlg.locator('[data-cr-error]')).toContainText('reporting loop');
       await page.keyboard.press('Escape');
@@ -246,13 +260,17 @@ export function registerCrewTests() {
       await expect(dlg.locator('#cr-role-input')).toHaveCount(0);
       const text = (await dlg.innerText());
       for (const gone of ['Role', 'descriptive only', 'Engine & Brain', 'Organization', 'no credentials are stored here', 'optional, a short symbol']) expect(text).not.toContain(gone);
-      await expect(dlg.getByText('Engine', { exact: true })).toBeVisible();
-      await expect(dlg.getByText('Brain', { exact: true })).toBeVisible();
+      for (const l of ['Engine (Runtime)', 'Brain (AI Provider)', 'Model (Model Provider)', 'Send reports via', 'Reports to']) await expect(dlg.getByText(l, { exact: true })).toBeVisible();
+      await expect(dlg.locator('#cr-avatar')).toHaveCount(0); // the avatar is never typed
+      await expect(dlg.locator('[data-crew-preview] [data-crew-avatar]')).toHaveCount(0); // empty name: neutral placeholder
+      await dlg.locator('#cr-name').fill('qa Engineer');
+      await expect(dlg.locator('[data-crew-preview] [data-crew-avatar]')).toHaveText('QA');
+      await dlg.locator('#cr-name').fill('');
       // red asterisk only on what the backend rejects when empty; conditional ones appear with the provider Brain
       await expect(dlg.locator('.required')).toHaveCount(2);
       await expect(dlg.locator('label:has(#cr-name) .required')).toHaveCount(1);
       await expect(dlg.locator('label:has(#cr-responsibilities) .required')).toHaveCount(1);
-      await expect(dlg.locator('label:has(#cr-description) .required, label:has(#cr-objectives) .required, label:has(#cr-instructions) .required, label:has(#cr-avatar) .required')).toHaveCount(0);
+      await expect(dlg.locator('label:has(#cr-description) .required, label:has(#cr-objectives) .required, label:has(#cr-instructions) .required')).toHaveCount(0);
       const red = await dlg.locator('.required').first().evaluate(e => [getComputedStyle(e).color, getComputedStyle(e.parentElement!).color]);
       expect(red[0]).not.toBe(red[1]);
       await dlg.locator('#cr-fb-switch').click();
@@ -265,11 +283,20 @@ export function registerCrewTests() {
       await expect(dlg.locator('#cr-resp-err')).toBeVisible();
       await expect(dlg.locator('#cr-name')).toBeFocused();
       await snap(page, 'crew-form-validation');
+      await dlg.locator('#cr-name').fill('Backend Engineer');
+      for (const theme of ['light', 'dark']) {
+        await page.evaluate(t => document.documentElement.setAttribute('data-theme', t), theme);
+        await snap(page, `crew-create-${theme}`);
+      }
       // report channel: Notification In-app is selected by default; only a connected, alert-enabled channel is offered
-      await expect(dlg.locator('input[name=channel][value=""]')).toBeChecked();
-      await expect(dlg.locator('input[name=channel]')).toHaveCount(2);
-      await expect(dlg.locator(`input[name=channel][value="${hot}"]`)).toHaveCount(1);
-      await expect(dlg.locator(`input[name=channel][value="${cold}"]`)).toHaveCount(0);
+      await expect(dlg.locator('#cr-channel')).toContainText('Notification In-app');
+      await expect(dlg.locator('input[name=channel]')).toHaveCount(0); // no cards or radios
+      await dlg.locator('#cr-channel').click();
+      await expect(dlg.locator('.cr-listbox [role=option]')).toHaveCount(2);
+      await expect(dlg.locator(`.cr-listbox [data-option="${hot}"]`)).toHaveCount(1);
+      await expect(dlg.locator(`.cr-listbox [data-option="${cold}"]`)).toHaveCount(0);
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(100);
       // Skill selector: counts, search, origin filter, chips, persistence of the selection across filters
       await expect(dlg.locator('[data-crew-skill-count]')).toContainText('0 selected');
       await expect(dlg.locator('[data-crew-selected]')).toHaveCount(0);
@@ -298,7 +325,7 @@ export function registerCrewTests() {
       expect((await page.request.get(`/api/v1/skills/${b.id}`)).status()).toBe(200); // removing a chip never deletes the Skill
       await dlg.locator('#cr-name').fill('Form Bo');
       await dlg.locator('#cr-responsibilities').fill('Reviews every change.');
-      await dlg.locator(`input[name=channel][value="${hot}"]`).check();
+      await choose(page, 'cr-channel', { value: hot });
       await dlg.locator('[data-action=crSave]').click();
       await expect(card(page, 'Form Bo')).toBeVisible();
       const bo = (await (await page.request.get('/api/v1/crew?q=Form%20Bo')).json()).items[0];
@@ -308,11 +335,15 @@ export function registerCrewTests() {
       await page.locator('.fm-menu [data-action=crEdit]').click();
       await page.waitForTimeout(450);
       await expect(dlg.locator('#cr-responsibilities')).toHaveValue('Existing duties.');
-      await expect(dlg.locator('input[name=channel][value=""]')).toBeChecked();
+      await expect(dlg.locator('#cr-channel')).toContainText('Notification In-app');
       // an assigned Skill that was disabled stays visible with its real state and can be removed
       await expect(dlg.locator('[data-crew-selected] .cr-chip.cr-off')).toContainText('Disabled');
       await expect(dlg.locator('[data-skill-row="form-skill-off"]')).toContainText('Disabled');
       await snap(page, 'crew-form-edit-disabled-skill');
+      for (const theme of ['light', 'dark']) {
+        await page.evaluate(t => document.documentElement.setAttribute('data-theme', t), theme);
+        await snap(page, `crew-edit-${theme}`);
+      }
       await dlg.locator('[data-action=crSkillRemove][data-skill=form-skill-off]').click();
       await expect(dlg.locator('[data-skill-row="form-skill-off"]')).toHaveCount(0);
       await dlg.locator('[data-action=crSave]').click();
@@ -328,8 +359,12 @@ export function registerCrewTests() {
       await card(page, 'Form Bo').locator('[data-action=crMenu]').click();
       await page.locator('.fm-menu [data-action=crEdit]').click();
       await page.waitForTimeout(450);
-      await expect(dlg.locator(`input[name=channel][value="${hot}"]`)).toBeChecked();
-      await expect(dlg.locator(`[data-choice="${hot}"]`)).toContainText('Unavailable');
+      await expect(dlg.locator('#cr-channel')).toContainText('unavailable');
+      await expect(dlg.locator('[data-channel-problem]')).toContainText('Choose another channel');
+      await dlg.locator('[data-action=crSave]').click(); // never silently redirected: saving needs an explicit correction
+      await expect(dlg.locator('#cr-channel')).toHaveAttribute('data-invalid', 'true');
+      await choose(page, 'cr-channel', { value: '' });
+      await expect(dlg.locator('[data-channel-problem]')).toHaveCount(0);
       await page.waitForTimeout(100);
       expect(await new AxeBuilder({ page }).include('dialog[open]').analyze().then(r => r.violations.map(v => [v.id, v.nodes[0]?.html.slice(0, 160)]))).toEqual([]);
       // layout: header and footer stay in the viewport, the body scrolls, nothing overflows (desktop, tablet, mobile)

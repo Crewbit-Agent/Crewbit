@@ -8710,9 +8710,6 @@
             "type": "string",
             "description": "Optional internal title; defaults to 'Crew Member'. Grants no authority."
           },
-          "avatar": {
-            "type": "string"
-          },
           "description": {
             "type": "string"
           },
@@ -8770,9 +8767,6 @@
           "role": {
             "type": "string",
             "description": "Optional internal title; defaults to 'Crew Member'. Grants no authority."
-          },
-          "avatar": {
-            "type": "string"
           },
           "description": {
             "type": "string"

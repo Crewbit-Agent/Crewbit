@@ -32,7 +32,7 @@
   function onTriggerKey(e:KeyboardEvent){if(!open&&(e.key==='ArrowDown'||e.key==='ArrowUp')){e.preventDefault();toggle();}}
   const mark=(o:Choice)=>o.kind?integrationMark(o.kind):undefined;
 </script>
-<button type="button" {id} class="cr-combo" class:cr-empty={!text} bind:this={trigger} {disabled} aria-haspopup="listbox" aria-expanded={open} aria-label={label} data-invalid={invalid||undefined} aria-describedby={describedby}
+<button type="button" {id} class="cr-combo" class:cr-empty={!text} bind:this={trigger} {disabled} aria-haspopup="listbox" aria-expanded={open} aria-label={label+': '+(text||placeholder)} data-invalid={invalid||undefined} aria-describedby={describedby}
   on:click={toggle} on:keydown={onTriggerKey} data-combo={id}>
   {#if current?.kind||current?.glyph}{@const m=mark(current)}<span class="cr-mark" aria-hidden="true">{#if m?.logo}<span class={'brand-logo '+m.logo.kind+' brand-'+m.logo.file}></span>{:else}<Icon name={current.glyph??m?.glyph??'plug'} size={20}/>{/if}</span>{/if}
   <span class="cr-combo-text">{text||placeholder}</span>

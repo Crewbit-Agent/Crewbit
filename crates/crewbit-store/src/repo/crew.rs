@@ -97,6 +97,16 @@ impl From<sqlx::Error> for CrewError {
 }
 type R<T> = std::result::Result<T, CrewError>;
 
+/// Avatar initials: the first two characters of the trimmed name, upper-cased (Unicode-aware); empty for an empty name.
+#[must_use]
+pub fn initials(name: &str) -> String {
+    name.trim()
+        .chars()
+        .take(2)
+        .collect::<String>()
+        .to_uppercase()
+}
+
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
 pub struct CrewMember {
     pub id: String,
@@ -146,7 +156,6 @@ struct IntegrationInfo {
 pub struct Fields {
     pub name: Option<String>,
     pub role: Option<String>,
-    pub avatar: Option<String>,
     pub description: Option<String>,
     pub responsibilities: Option<String>,
     pub objectives: Option<String>,
@@ -450,9 +459,8 @@ impl CrewRepository {
                 DEFAULT_ROLE.clone_into(&mut m.role);
             }
         }
-        if let Some(v) = &f.avatar {
-            m.avatar = text(v, "avatar", 0, 32)?;
-        }
+        // The avatar is never input: it is always the initials of the current name (create, rename, recruitment).
+        m.avatar = initials(&m.name);
         if let Some(v) = &f.description {
             m.description = text(v, "description", 0, 600)?;
         }
@@ -924,7 +932,6 @@ impl CrewRepository {
         let f = Fields {
             name: Some(name),
             role: Some(src.role.clone()),
-            avatar: Some(src.avatar.clone()),
             description: Some(src.description.clone()),
             responsibilities: Some(src.responsibilities.clone()).filter(|r| !r.is_empty()),
             objectives: Some(src.objectives.clone()),
@@ -1291,7 +1298,8 @@ impl CrewRepository {
         })
     }
 
-    async fn detail_of(c: &mut sqlx::SqliteConnection, m: CrewMember) -> R<CrewDetail> {
+    async fn detail_of(c: &mut sqlx::SqliteConnection, mut m: CrewMember) -> R<CrewDetail> {
+        m.avatar = initials(&m.name);
         let skills = Self::skills_of(c, &m.id).await?;
         let direct_reports = sqlx::query_scalar("SELECT id FROM crew_members WHERE manager_id=? AND archived_at IS NULL ORDER BY name COLLATE NOCASE,id")
             .bind(&m.id).fetch_all(&mut *c).await?;
@@ -1845,6 +1853,23 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(u.report_channel_integration_id, None);
+    }
+
+    #[test]
+    fn avatar_initials_are_the_first_two_characters_uppercased() {
+        for (name, want) in [
+            ("Alexander", "AL"),
+            ("CEO", "CE"),
+            ("  Backend Engineer ", "BA"),
+            ("qa Engineer", "QA"),
+            ("Hermes", "HE"),
+            ("x", "X"),
+            ("   ", ""),
+            ("élan", "ÉL"),
+            ("日本語", "日本"),
+        ] {
+            assert_eq!(initials(name), want, "{name}");
+        }
     }
 
     #[tokio::test]

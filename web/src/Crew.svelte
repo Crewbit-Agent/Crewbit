@@ -8,7 +8,7 @@
   import FloatingMenu from './FloatingMenu.svelte';
   import DialogClose from './DialogClose.svelte';
   import Req from './Req.svelte';
-  import ChoiceList from './ChoiceList.svelte';
+  import CrewAvatar from './CrewAvatar.svelte';
   import Combobox from './Combobox.svelte';
   import type {Choice} from './lib/choices';
   import SkillPicker from './SkillPicker.svelte';
@@ -76,11 +76,11 @@
 
   // ---- editor ----
   let editor:HTMLDialogElement,editing:CrewDetail|undefined,saving=false,formError='',errs:Record<string,string>={};
-  let f={name:'',avatar:'',description:'',responsibilities:'',objectives:'',instructions:'',engine:'',brain:'',model:'',fbOn:false,fbBrain:'',fbModel:'',manager:'',channel:''};
+  let f={name:'',description:'',responsibilities:'',objectives:'',instructions:'',engine:'',brain:'',model:'',fbOn:false,fbBrain:'',fbModel:'',manager:'',channel:''};
   let picked=new Set<string>(),compat:CrewCompat[]=[],models:{primary:string[];fallback:string[]}={primary:[],fallback:[]},modelTimer:ReturnType<typeof setTimeout>|undefined;
   function openEditor(m?:CrewDetail){
     if(!writable())return;void loadRefs();menuFor='';editing=m;formError='';errs={};models={primary:[],fallback:[]};
-    f={name:m?.name??'',avatar:m?.avatar??'',description:m?.description??'',responsibilities:m?.responsibilities??'',objectives:m?.objectives??'',instructions:m?.instructions??'',
+    f={name:m?.name??'',description:m?.description??'',responsibilities:m?.responsibilities??'',objectives:m?.objectives??'',instructions:m?.instructions??'',
       engine:m?.engine_integration_id??'',brain:m?.brain_integration_id??'',model:m?.brain_model??'',fbOn:m?.fallback_enabled??false,fbBrain:m?.fallback_brain_integration_id??'',fbModel:m?.fallback_model??'',manager:m?.manager_id??'',channel:m?.report_channel_integration_id??''};
     picked=new Set(m?.skills.map(s=>s.skill_id)??[]);
     editor.showModal();
@@ -120,13 +120,14 @@
     if(!keep){if(which==='primary')f.model='';else f.fbModel='';}
   }
   const FIELD_ORDER=['name','responsibilities','brain_integration_id','brain_model','fallback_brain_integration_id','fallback_model'];
-  const FIELD_ID:Record<string,string>={name:'cr-name',avatar:'cr-avatar',description:'cr-description',responsibilities:'cr-responsibilities',objectives:'cr-objectives',instructions:'cr-instructions',
+  const FIELD_ID:Record<string,string>={name:'cr-name',description:'cr-description',responsibilities:'cr-responsibilities',objectives:'cr-objectives',instructions:'cr-instructions',
     engine_integration_id:'cr-engine',brain_integration_id:'cr-brain',brain_model:'cr-model',fallback_brain_integration_id:'cr-fb-brain',fallback_model:'cr-fb-model',manager_id:'cr-manager',report_channel_integration_id:'cr-channel-field'};
   /** Mirrors what the backend rejects, so the indicators and the messages agree with the real validation. */
   function validate():Record<string,string>{
     const e:Record<string,string>={};
     if(!f.name.trim())e.name=crewMessage('CREW_NAME_REQUIRED',en);
     if(!f.responsibilities.trim())e.responsibilities=crewMessage('CREW_RESPONSIBILITIES_REQUIRED',en);
+    if(!channelOk(f.channel))e.report_channel_integration_id=en?'Choose an available channel.':'Pilih kanal yang tersedia.';
     if(f.brain&&!f.model.trim())e.brain_model=crewMessage('CREW_MODEL_REQUIRED',en);
     if(f.fbOn){
       if(!f.fbBrain)e.fallback_brain_integration_id=crewMessage('CREW_FALLBACK_BRAIN_REQUIRED',en);
@@ -147,7 +148,7 @@
     errs=validate();formError='';
     if(Object.keys(errs).length){await focusFirst();return;}
     saving=true;
-    const body:CrewFields={name:f.name,avatar:f.avatar,description:f.description,responsibilities:f.responsibilities,objectives:f.objectives,instructions:f.instructions,
+    const body:CrewFields={name:f.name,description:f.description,responsibilities:f.responsibilities,objectives:f.objectives,instructions:f.instructions,
       engine_integration_id:f.engine,brain_integration_id:f.brain,brain_model:f.model,fallback_enabled:f.fbOn,fallback_brain_integration_id:f.fbBrain,fallback_model:f.fbModel,manager_id:f.manager,report_channel_integration_id:f.channel};
     try{
       const m=editing?await editCrew(editing.id,body,editing.row_version):await createCrew(body);
@@ -174,14 +175,16 @@
   const modelChoices=(l:string[]):Choice[]=>l.map(m=>({value:m,label:m}));
   const savedName=(id:string)=>{const i=integrations.find(x=>x.id===id);return i?(en?`${instanceLabel(i,kindTitle(i.kind))} (unavailable)`:`${instanceLabel(i,kindTitle(i.kind))} (tidak tersedia)`):(en?'Removed integration':'Integrasi dihapus');};
   const eligible=(i:Integration)=>NOTIFY_KINDS.includes(i.kind)&&i.enabled&&(i.config as Record<string,unknown>)?.notify_alerts===true&&i.status!=='unavailable';
-  $: channelChoices=[{value:'',label:en?'Notification In-app':'Notifikasi In-app',detail:en?'Crewbit notification center':'Pusat notifikasi Crewbit',kind:'in-app'},
-    ...integrations.filter(i=>eligible(i)||i.id===f.channel).map(i=>({value:i.id,label:i.name||kindTitle(i.kind),detail:stateOf(i).label,kind:i.kind,
-      note:eligible(i)?undefined:(en?'Unavailable — reports use Notification In-app':'Tidak tersedia — laporan memakai Notifikasi In-app')}))] as Choice[];
+  const channelOk=(id:string)=>!id||integrations.some(i=>i.id===id&&eligible(i));
+  $: channelChoices=[{value:'',label:en?'Notification In-app':'Notifikasi In-app',kind:'in-app'},
+    ...integrations.filter(i=>eligible(i)||i.id===f.channel).map(i=>({value:i.id,label:(i.name||kindTitle(i.kind))+(eligible(i)?'':(en?' (unavailable)':' (tidak tersedia)')),detail:stateOf(i).label,kind:i.kind,
+      disabled:!eligible(i),reason:eligible(i)?undefined:(en?'Unavailable':'Tidak tersedia')}))] as Choice[];
+  $: managerChoices=[{value:'',label:en?'Owner':'Pemilik'},...rows.filter(r=>r.id!==editing?.id&&!r.archived_at).map(r=>({value:r.id,label:r.name}))] as Choice[];
 
   function channelLine(d:CrewDetail):string{
     if(!d.report_channel_integration_id)return en?'Notification In-app':'Notifikasi In-app';
     const i=integrations.find(x=>x.id===d.report_channel_integration_id);
-    return (i?(i.name||kindTitle(i.kind)):'—')+(i&&eligible(i)?'':(en?' (unavailable; In-app is used)':' (tidak tersedia; In-app dipakai)'));
+    return (i?(i.name||kindTitle(i.kind)):'—')+(i&&eligible(i)?'':(en?' (unavailable; choose another channel)':' (tidak tersedia; pilih kanal lain)'));
   }
   // ---- inspect ----
   let inspectDlg:HTMLDialogElement,detail:CrewDetail|undefined,history:CrewActivity[]=[];
@@ -226,7 +229,7 @@
             <article class="panel aw-card sk-card" class:sk-off={!m.enabled} data-crew-card={m.id} data-crew-name={m.name} data-crew-readiness={m.readiness.state}>
               <div class="aw-card-main sk-card-main">
                 <span class="aw-card-top">
-                  <span class="sk-glyph-wrap">{#if m.avatar}<span class="cr-avatar" aria-hidden="true">{m.avatar}</span>{:else}<Icon name="bot" size={36}/>{/if}</span>
+                  <span class="sk-glyph-wrap"><CrewAvatar name={m.name}/></span>
                   <span class="od-field od-fill g4"><strong class="od-clamp-2">{m.name}</strong><small>{m.role!==DEFAULT_ROLE?m.role:(en?'Crew Member':'Crew Member')}</small></span>
                   <span class="sk-menu-wrap">
                     <button type="button" class="ib compact" data-action="crMenu" data-crew-menu={m.id} bind:this={triggers[m.id]} aria-haspopup="menu" aria-expanded={menuFor===m.id} aria-label={(en?'Actions: ':'Aksi: ')+m.name} title={en?'Actions':'Aksi'} on:click={()=>menuFor=menuFor===m.id?'':m.id}><Icon name="ellipsis" size={18}/></button>
@@ -266,48 +269,48 @@
     <div class="dialog-body"><div class="od-stack g16">
       {#if formError}<p role="alert" class="sk-error" data-cr-error>{formError}</p>{/if}
       <fieldset class="od-stack g12 cr-section"><legend>{en?'General':'Umum'}</legend>
-        <div class="cr-row">
-          <label class="od-field field"><span>{en?'Name':'Nama'}<Req {en}/></span><input maxlength="80" id="cr-name" bind:value={f.name} disabled={saving} aria-required="true" aria-invalid={!!errs.name} aria-describedby={errs.name?'cr-name-err':undefined}/>
+        <div class="cr-row"><span class="cr-av-preview" data-crew-preview><CrewAvatar name={f.name} size={48}/></span>
+          <label class="od-field field"><span>{en?'Name':'Nama'}<Req {en}/></span><input maxlength="80" id="cr-name" bind:value={f.name} on:input={()=>clearErr('name')} disabled={saving} aria-required="true" aria-invalid={!!errs.name} aria-describedby={errs.name?'cr-name-err':undefined}/>
             {#if errs.name}<small class="cr-err" id="cr-name-err" role="alert">{errs.name}</small>{/if}</label>
-          <label class="od-field field">Avatar<input maxlength="8" id="cr-avatar" placeholder="AB" bind:value={f.avatar} disabled={saving}/></label>
         </div>
         <label class="od-field field">{en?'Description':'Deskripsi'}<textarea rows="2" maxlength="600" id="cr-description" bind:value={f.description} disabled={saving}></textarea></label>
-        <label class="od-field field"><span>{en?'Responsibilities':'Tanggung jawab'}<Req {en}/></span><textarea rows="3" maxlength="4000" id="cr-responsibilities" bind:value={f.responsibilities} disabled={saving} aria-required="true" aria-invalid={!!errs.responsibilities} aria-describedby={errs.responsibilities?'cr-resp-err':undefined}></textarea>
+        <label class="od-field field"><span>{en?'Responsibilities':'Tanggung jawab'}<Req {en}/></span><textarea rows="3" maxlength="4000" id="cr-responsibilities" bind:value={f.responsibilities} on:input={()=>clearErr('responsibilities')} disabled={saving} aria-required="true" aria-invalid={!!errs.responsibilities} aria-describedby={errs.responsibilities?'cr-resp-err':undefined}></textarea>
           {#if errs.responsibilities}<small class="cr-err" id="cr-resp-err" role="alert">{errs.responsibilities}</small>{/if}</label>
         <label class="od-field field">{en?'Objectives':'Sasaran'}<textarea rows="2" maxlength="4000" id="cr-objectives" bind:value={f.objectives} disabled={saving}></textarea></label>
         <label class="od-field field">{en?'Instructions':'Instruksi'}<textarea rows="3" maxlength="16000" id="cr-instructions" bind:value={f.instructions} disabled={saving}></textarea></label>
       </fieldset>
-      <div class="od-field field"><span>Engine</span>
-        <Combobox id="cr-engine" label="Engine" options={engineChoices} bind:value={f.engine} savedLabel={savedName(f.engine)} disabled={saving} placeholder={en?'Not configured':'Belum dikonfigurasi'} emptyText={en?'Not configured':'Belum dikonfigurasi'} {en} describedby={!engineChoices.length&&!f.engine?'cr-engine-note':undefined}/>
+      <div class="od-field field"><span>{en?'Engine (Runtime)':'Engine (Runtime)'}</span>
+        <Combobox id="cr-engine" label={en?'Engine (Runtime)':'Engine (Runtime)'} options={engineChoices} bind:value={f.engine} savedLabel={savedName(f.engine)} disabled={saving} placeholder={en?'Not configured':'Belum dikonfigurasi'} emptyText={en?'Not configured':'Belum dikonfigurasi'} {en} describedby={!engineChoices.length&&!f.engine?'cr-engine-note':undefined}/>
         {#if !engineChoices.length&&!f.engine}<small class="cr-hint" id="cr-engine-note"><a class="text-link cr-setup" href="#/integrations" on:click={e=>setup(e,'runtime')}>{en?'Set up an Engine':'Siapkan Engine'}</a></small>
         {:else if f.engine&&!engineChoices.some(o=>o.value===f.engine)}<small class="cr-warn" data-engine-problem>{en?'Engine unavailable':'Engine tidak tersedia'}</small>{/if}
         {#if errs.engine_integration_id}<small class="cr-err" role="alert">{errs.engine_integration_id}</small>{/if}</div>
-      <div class="od-field field"><span>Brain</span>
-        <Combobox id="cr-brain" label="Brain" options={brainChoices} bind:value={f.brain} savedLabel={savedName(f.brain)} disabled={saving} placeholder={en?'Not configured':'Belum dikonfigurasi'} emptyText={en?'Not configured':'Belum dikonfigurasi'} {en} invalid={!!errs.brain_integration_id} describedby={!brainChoices.length&&!f.brain?'cr-brain-note':undefined} on:change={()=>void brainChanged('primary')}/>
+      <div class="od-field field"><span>{en?'Brain (AI Provider)':'Brain (Penyedia AI)'}</span>
+        <Combobox id="cr-brain" label={en?'Brain (AI Provider)':'Brain (Penyedia AI)'} options={brainChoices} bind:value={f.brain} savedLabel={savedName(f.brain)} disabled={saving} placeholder={en?'Not configured':'Belum dikonfigurasi'} emptyText={en?'Not configured':'Belum dikonfigurasi'} {en} invalid={!!errs.brain_integration_id} describedby={!brainChoices.length&&!f.brain?'cr-brain-note':undefined} on:change={()=>void brainChanged('primary')}/>
         {#if !brainChoices.length&&!f.brain}<small class="cr-hint" id="cr-brain-note"><a class="text-link cr-setup" href="#/integrations" on:click={e=>setup(e,'models')}>{en?'Set up a Brain':'Siapkan Brain'}</a></small>{/if}
         {#if errs.brain_integration_id}<small class="cr-err" role="alert">{errs.brain_integration_id}</small>{/if}</div>
-      <div class="od-field field"><span>Model{#if f.brain}<Req {en}/>{/if}</span>
-        <Combobox id="cr-model" label="Model" options={modelChoices(models.primary)} bind:value={f.model} savedLabel={f.model} disabled={saving||!f.brain} searchable remote placeholder={f.brain?(en?'Select a model':'Pilih model'):(en?'Select a Brain first':'Pilih Brain terlebih dahulu')} emptyText={en?'No models available':'Tidak ada model'} {en} invalid={!!errs.brain_model} clearable={false} on:change={()=>clearErr('brain_model')}
+      <div class="od-field field"><span>{en?'Model (Model Provider)':'Model (Penyedia Model)'}{#if f.brain}<Req {en}/>{/if}</span>
+        <Combobox id="cr-model" label={en?'Model (Model Provider)':'Model (Penyedia Model)'} options={modelChoices(models.primary)} bind:value={f.model} savedLabel={f.model} disabled={saving||!f.brain} searchable remote placeholder={f.brain?(en?'Select a model':'Pilih model'):(en?'Select a Brain first':'Pilih Brain terlebih dahulu')} emptyText={en?'No models available':'Tidak ada model'} {en} invalid={!!errs.brain_model} clearable={false} on:change={()=>clearErr('brain_model')}
           on:open={()=>findModels('primary','')} on:search={e=>findModels('primary',e.detail)}/>
         {#if f.brain&&!models.primary.length&&!f.model}<small class="cr-hint"><a class="text-link cr-setup" href="#/integrations" on:click={e=>setup(e,'models')}>{en?'Manage models in Integrations':'Kelola model di Integrasi'}</a></small>{/if}
         {#if errs.brain_model}<small class="cr-err" role="alert">{errs.brain_model}</small>{/if}</div>
       <div class="cr-switch-row"><span id="cr-fb-label"><b>{en?'Automatic fallback':'Fallback otomatis'}</b></span>
         <button type="button" role="switch" id="cr-fb-switch" class="ig-switch" aria-checked={f.fbOn} aria-labelledby="cr-fb-label" disabled={saving} on:click={()=>f.fbOn=!f.fbOn}><span class="switch"></span></button></div>
       {#if f.fbOn}
-        <div class="od-field field"><span>{en?'Fallback Brain':'Brain cadangan'}<Req {en}/></span>
-          <Combobox id="cr-fb-brain" label={en?'Fallback Brain':'Brain cadangan'} options={fbBrainChoices} bind:value={f.fbBrain} savedLabel={savedName(f.fbBrain)} disabled={saving} placeholder={en?'Not configured':'Belum dikonfigurasi'} emptyText={en?'Not configured':'Belum dikonfigurasi'} {en} invalid={!!errs.fallback_brain_integration_id} describedby={!fbBrainChoices.length&&!f.fbBrain?'cr-fb-brain-note':undefined} on:change={()=>void brainChanged('fallback')}/>
+        <div class="od-field field"><span>{en?'Fallback Brain (AI Provider)':'Brain cadangan (Penyedia AI)'}<Req {en}/></span>
+          <Combobox id="cr-fb-brain" label={en?'Fallback Brain (AI Provider)':'Brain cadangan (Penyedia AI)'} options={fbBrainChoices} bind:value={f.fbBrain} savedLabel={savedName(f.fbBrain)} disabled={saving} placeholder={en?'Not configured':'Belum dikonfigurasi'} emptyText={en?'Not configured':'Belum dikonfigurasi'} {en} invalid={!!errs.fallback_brain_integration_id} describedby={!fbBrainChoices.length&&!f.fbBrain?'cr-fb-brain-note':undefined} on:change={()=>void brainChanged('fallback')}/>
           {#if !fbBrainChoices.length&&!f.fbBrain}<small class="cr-hint" id="cr-fb-brain-note"><a class="text-link cr-setup" href="#/integrations" on:click={e=>setup(e,'models')}>{en?'Set up a Brain':'Siapkan Brain'}</a></small>{/if}
           {#if errs.fallback_brain_integration_id}<small class="cr-err" role="alert">{errs.fallback_brain_integration_id}</small>{/if}</div>
-        <div class="od-field field"><span>{en?'Fallback Model':'Model cadangan'}<Req {en}/></span>
-          <Combobox id="cr-fb-model" label={en?'Fallback Model':'Model cadangan'} options={modelChoices(models.fallback)} bind:value={f.fbModel} savedLabel={f.fbModel} disabled={saving||!f.fbBrain} searchable remote placeholder={f.fbBrain?(en?'Select a model':'Pilih model'):(en?'Select a Brain first':'Pilih Brain terlebih dahulu')} emptyText={en?'No models available':'Tidak ada model'} {en} invalid={!!errs.fallback_model} clearable={false} on:change={()=>clearErr('fallback_model')}
+        <div class="od-field field"><span>{en?'Fallback Model (Model Provider)':'Model cadangan (Penyedia Model)'}<Req {en}/></span>
+          <Combobox id="cr-fb-model" label={en?'Fallback Model (Model Provider)':'Model cadangan (Penyedia Model)'} options={modelChoices(models.fallback)} bind:value={f.fbModel} savedLabel={f.fbModel} disabled={saving||!f.fbBrain} searchable remote placeholder={f.fbBrain?(en?'Select a model':'Pilih model'):(en?'Select a Brain first':'Pilih Brain terlebih dahulu')} emptyText={en?'No models available':'Tidak ada model'} {en} invalid={!!errs.fallback_model} clearable={false} on:change={()=>clearErr('fallback_model')}
             on:open={()=>findModels('fallback','')} on:search={e=>findModels('fallback',e.detail)}/>
           {#if errs.fallback_model}<small class="cr-err" role="alert">{errs.fallback_model}</small>{/if}</div>
       {/if}
-      <label class="od-field field">{en?'Reports to':'Melapor ke'}
-        <select id="cr-manager" bind:value={f.manager} disabled={saving}><option value="">{en?'Owner':'Pemilik'}</option>{#each rows.filter(r=>r.id!==editing?.id&&!r.archived_at) as r (r.id)}<option value={r.id}>{r.name}</option>{/each}</select>
-        {#if errs.manager_id}<small class="cr-err" role="alert">{errs.manager_id}</small>{/if}</label>
+      <div class="od-field field"><span>{en?'Reports to':'Melapor ke'}</span>
+        <Combobox id="cr-manager" label={en?'Reports to':'Melapor ke'} options={managerChoices} bind:value={f.manager} savedLabel={nameOf(f.manager)||(en?'Unavailable Crew Member':'Crew Member tidak tersedia')} disabled={saving} clearable={false} searchable={managerChoices.length>8} {en}/>
+        {#if errs.manager_id}<small class="cr-err" role="alert">{errs.manager_id}</small>{/if}</div>
       <div class="od-field field"><span>{en?'Send reports via':'Kirim laporan melalui'}</span>
-        <div id="cr-channel-field"><ChoiceList name="channel" label={en?'Report channel':'Kanal laporan'} options={channelChoices} bind:value={f.channel} disabled={saving}/></div>
+        <Combobox id="cr-channel" label={en?'Send reports via':'Kirim laporan melalui'} options={channelChoices} bind:value={f.channel} savedLabel={savedName(f.channel)} disabled={saving} clearable={false} invalid={!!errs.report_channel_integration_id} {en}/>
+        {#if f.channel&&!channelOk(f.channel)}<small class="cr-warn" data-channel-problem>{en?'This channel is unavailable. Choose another channel before saving.':'Kanal ini tidak tersedia. Pilih kanal lain sebelum menyimpan.'}</small>{/if}
         {#if errs.report_channel_integration_id}<small class="cr-err" role="alert">{errs.report_channel_integration_id}</small>{/if}</div>
       <SkillPicker catalog={skillCatalog} bind:picked {en} disabled={saving}/>
     </div></div>
@@ -317,7 +320,7 @@
 
 <dialog class="wide full-mobile sk-dialog" bind:this={inspectDlg} aria-labelledby="cr-inspect-title">
   {#if detail}
-  <div class="dialog-head"><h2 id="cr-inspect-title">{detail.name}</h2><DialogClose {en}/></div>
+  <div class="dialog-head"><h2 id="cr-inspect-title" class="cr-inspect-title"><CrewAvatar name={detail.name} size={36}/><span>{detail.name}</span></h2><DialogClose {en}/></div>
   <div class="dialog-body"><div class="od-stack g16" data-crew-inspect>
     <p class="muted">{[detail.role!==DEFAULT_ROLE?detail.role:'',detail.description].filter(Boolean).join(' · ')}</p>
     <section class="od-stack g8"><h3>{en?'Readiness':'Kesiapan'}</h3>

@@ -4459,7 +4459,6 @@ export interface components {
             name?: string;
             /** @description Optional internal title; defaults to 'Crew Member'. Grants no authority. */
             role?: string;
-            avatar?: string;
             description?: string;
             /** @description Required (1-4000 characters) when creating a member that is not a duplicate. */
             responsibilities?: string;
@@ -4484,7 +4483,6 @@ export interface components {
             name?: string;
             /** @description Optional internal title; defaults to 'Crew Member'. Grants no authority. */
             role?: string;
-            avatar?: string;
             description?: string;
             /** @description Required (1-4000 characters) when creating a member that is not a duplicate. */
             responsibilities?: string;
