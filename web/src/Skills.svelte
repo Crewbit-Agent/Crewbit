@@ -4,6 +4,7 @@
   import Icon from './Icon.svelte';
   import SkillIcon from './SkillIcon.svelte';
   import ConfirmDialog from './ConfirmDialog.svelte';
+  import FloatingMenu from './FloatingMenu.svelte';
   import SkillAdd from './SkillAdd.svelte';
   import SkillEditor from './SkillEditor.svelte';
   import SkillInspect from './SkillInspect.svelte';
@@ -18,6 +19,7 @@
   let loading=true,error='',notice='',noticeTimer:ReturnType<typeof setTimeout>|undefined;
   let query='',origin='',category='',state='';
   let toggling:Record<string,boolean>={},busy=false,menuFor='';
+  let triggers:Record<string,HTMLButtonElement>={};
   let add:SkillAdd,editor:SkillEditor,inspect:SkillInspect,confirm:ConfirmDialog;
   let searchTimer:ReturnType<typeof setTimeout>|undefined,seq=0;
   const fail=(e:unknown)=>{if(e instanceof AuthApiError&&e.status===401){reauth();return '';}return skillMessage(problemCode(e).code,en);};
@@ -68,13 +70,11 @@
       :(en?`Imported “${s.name}”.`:`“${s.name}” diimpor.`));
   }
   function saved(s:SkillSummary,created:boolean){void load();say(created?(en?`Created “${s.name}”.`:`“${s.name}” dibuat.`):(en?`Saved “${s.name}”.`:`“${s.name}” disimpan.`));}
-  function onWindow(e:Event){if(menuFor&&!(e.target as Element|null)?.closest('.sk-menu-wrap'))menuFor='';}
-  function onKey(e:KeyboardEvent){if(e.key==='Escape'&&menuFor){const id=menuFor;menuFor='';document.querySelector<HTMLElement>(`[data-skill-menu="${id}"]`)?.focus();}}
+  function closeMenu(restore:boolean){const id=menuFor;menuFor='';if(restore)triggers[id]?.focus();}
   $: counts=data?.counts;
   $: categories=data?.categories??[];
   $: chips=[['','All','Semua',counts?.total??0],['builtin','Built-in','Bawaan',counts?.builtin??0],['imported','Imported','Impor',counts?.imported??0],['custom','Custom','Kustom',counts?.custom??0]] as const;
 </script>
-<svelte:window on:click={onWindow} on:keydown={onKey}/>
 <div class="k-library aw-page sk-page" data-skills-page>
   <div class="page-heading od-cluster between g12">
     <div class="od-field g4"><div class="od-row g12"><h1 tabindex="-1">Skills</h1><span class="count neutral k-total" data-skill-total>{counts?.total??'—'}</span></div>
@@ -114,15 +114,15 @@
                   <span class="sk-glyph-wrap"><SkillIcon slug={s.slug} category={s.category}/></span>
                   <span class="od-field od-fill g4"><strong class="od-clamp-2">{s.name}</strong><small>{categoryLabel(s.category,en)}</small></span>
                   <span class="sk-menu-wrap">
-                    <button type="button" class="ib compact" data-action="skMenu" data-skill-menu={s.id} aria-haspopup="menu" aria-expanded={menuFor===s.id} aria-label={(en?'Actions: ':'Aksi: ')+s.name} title={en?'Actions':'Aksi'} on:click={()=>menuFor=menuFor===s.id?'':s.id}><Icon name="ellipsis" size={18}/></button>
-                    {#if menuFor===s.id}
-                      <div class="sk-menu" role="menu" aria-label={en?'Skill actions':'Aksi skill'}>
+                    <button type="button" class="ib compact" data-action="skMenu" data-skill-menu={s.id} bind:this={triggers[s.id]} aria-haspopup="menu" aria-expanded={menuFor===s.id} aria-label={(en?'Actions: ':'Aksi: ')+s.name} title={en?'Actions':'Aksi'} on:click={()=>menuFor=menuFor===s.id?'':s.id}><Icon name="ellipsis" size={18}/></button>
+                    {#if menuFor===s.id&&triggers[s.id]}
+                      <FloatingMenu anchor={triggers[s.id]!} cls="sk-menu" label={en?'Skill actions':'Aksi skill'} on:close={e=>closeMenu(e.detail.restore)}>
                         <button type="button" role="menuitem" class="menu-item" data-action="skInspect" on:click={()=>{menuFor='';inspect.open(s.id);}}><Icon name="eye" size={16}/><span>{en?'Inspect':'Periksa'}</span></button>
                         {#if s.origin==='custom'}<button type="button" role="menuitem" class="menu-item" data-action="skEdit" on:click={()=>{menuFor='';if(writable())void editor.open(s);}}><Icon name="pencil" size={16}/><span>{en?'Edit':'Sunting'}</span></button>{/if}
                         <button type="button" role="menuitem" class="menu-item" data-action="skDuplicate" disabled={busy} on:click={()=>dup(s)}><Icon name="copy" size={16}/><span>{en?'Duplicate':'Duplikat'}</span></button>
                         <button type="button" role="menuitem" class="menu-item" data-action="skExport" on:click={()=>exportSkill(s)}><Icon name="download" size={16}/><span>{en?'Export':'Ekspor'}</span></button>
                         <hr/>{#if s.origin==='builtin'}<button type="button" role="menuitem" class="menu-item sk-locked" data-action="skDelete" aria-disabled="true" aria-describedby={'sk-lock-'+s.id} title={en?'Built-in skills cannot be deleted.':'Skill bawaan tidak dapat dihapus.'}><Icon name="lock" size={16}/><span>{en?'Delete':'Hapus'}</span><span id={'sk-lock-'+s.id} class="sr-only">{en?'Built-in skills cannot be deleted.':'Skill bawaan tidak dapat dihapus.'}</span></button>{:else}<button type="button" role="menuitem" class="menu-item sk-danger" data-action="skDelete" disabled={busy} on:click={()=>remove(s)}><Icon name="trash-2" size={16}/><span>{en?'Delete':'Hapus'}</span></button>{/if}
-                      </div>
+                      </FloatingMenu>
                     {/if}
                   </span>
                 </span>

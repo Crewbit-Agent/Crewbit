@@ -1,0 +1,8 @@
+/* Shared floating card context menu (#184). Additive; opendesign/*.css stays byte-identical.
+ * The menu is portalled into <body> by FloatingMenu.svelte and placed with fixed coordinates, so no card, grid or scroll
+ * container can clip it. Look (surface, border, radius, shadow) matches the approved Skill menu. */
+.fm-menu{position:fixed;inset-inline-start:0;inset-block-start:0;z-index:120;box-sizing:border-box;max-inline-size:calc(100vw - 24px);overflow:auto;overscroll-behavior:contain}
+/* Base look; a menu that also carries the source `.popover` class keeps the source look unchanged. */
+.fm-menu:not(.popover){min-inline-size:190px;padding:6px;display:flex;flex-direction:column;gap:2px;color:var(--text);background:var(--surface);border:1px solid var(--border);border-radius:14px;box-shadow:var(--shadow)}
+.fm-menu:not(.popover) hr{margin:4px 2px}
+.fm-menu:not(.popover) .menu-item{padding:8px 10px;font-size:var(--sm)}
