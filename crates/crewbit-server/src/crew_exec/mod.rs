@@ -1,0 +1,460 @@
+//! Crew execution foundation (#186): the Brain Gateway and the execution manager.
+//!
+//! * An execution runs a Crew Member's task through its assigned Engine **runner**. The Engine never receives provider
+//!   credentials: it is pointed at the loopback Brain Gateway with an execution-scoped token, and the Gateway forwards
+//!   to the *assigned* Brain integration with the exact assigned Model, using credentials read from the encrypted
+//!   vault into memory for the duration of the execution only.
+//! * Lifecycle, leases, idempotency and usage reuse `execution_jobs` / `usage_events`; `crew_executions` adds the Crew,
+//!   Engine, Brain and Model attribution.
+//! * Everything fails closed: an Engine without a runner or without a usable scoped-provider mechanism never runs.
+pub mod gateway;
+
+use crewbit_core::agent::{cannot_execute, engine_caps};
+use crewbit_store::CrewRepository;
+use crewbit_store::repo::crew_exec::{CrewExecRepository, CrewExecution, Limits, NewExecution};
+use crewbit_store::vault::{MasterKey, VaultRepository};
+use sha2::{Digest, Sha256};
+use sqlx::SqlitePool;
+use std::collections::HashMap;
+use std::future::Future;
+use std::path::PathBuf;
+use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tokio::sync::Notify;
+
+pub const MAX_ACTIVE: i64 = 4;
+pub const DEFAULT_LIMITS: Limits = Limits {
+    max_duration_s: 600,
+    max_requests: 60,
+    max_tokens: 200_000,
+    max_fallbacks: 1,
+};
+/// Model name an Engine is configured with; the Gateway maps it to the assigned Model of the active target.
+pub const ALIAS_MODEL: &str = "crewbit-assigned";
+
+/// One side of an assignment, resolved to the actual integration instance. Holds the credential in memory only.
+pub struct Target {
+    pub integration_id: String,
+    pub kind: String,
+    pub protocol: &'static str,
+    pub model: String,
+    pub base_url: String,
+    pub allow_local: bool,
+    pub(crate) secret: Option<String>,
+}
+
+#[derive(Default)]
+pub(crate) struct Flow {
+    pub on_fallback: bool,
+    pub attempts: u8,
+    pub primary_retries: u8,
+    pub fallbacks: i64,
+    pub stop: Option<&'static str>,
+}
+
+pub struct Grant {
+    pub exec_id: String,
+    pub primary: Target,
+    pub fallback: Option<Target>,
+    pub deadline: Instant,
+    cancelled: AtomicBool,
+    wake: Notify,
+    pub(crate) flow: Mutex<Flow>,
+}
+impl Grant {
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::SeqCst);
+        self.wake.notify_waiters();
+    }
+    pub fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::SeqCst)
+    }
+    pub async fn cancelled(&self) {
+        loop {
+            let n = self.wake.notified();
+            if self.is_cancelled() {
+                return;
+            }
+            n.await;
+        }
+    }
+    /// Why the Gateway stopped serving requests (budget, fallback exhausted, …), if it did.
+    pub fn stop_reason(&self) -> Option<&'static str> {
+        self.flow.lock().ok().and_then(|f| f.stop)
+    }
+}
+
+/// What a runner is given. The token is the only credential an Engine ever sees.
+pub struct RunCtx {
+    pub exec: CrewExecution,
+    pub gateway_base: String,
+    pub token: String,
+    pub alias_model: &'static str,
+    pub protocol: &'static str,
+    pub task: String,
+    pub grant: Arc<Grant>,
+}
+#[derive(Debug, PartialEq, Eq)]
+pub enum RunOutcome {
+    Completed,
+    Failed(&'static str),
+}
+pub type RunFuture = Pin<Box<dyn Future<Output = RunOutcome> + Send>>;
+/// An Engine adapter. Dropping the returned future must terminate the Engine process (cancellation and timeout).
+pub trait Runner: Send + Sync {
+    fn run(&self, ctx: RunCtx) -> RunFuture;
+}
+
+pub struct Hub {
+    pub net: Arc<crate::outbound::Client>,
+    pub key_file: PathBuf,
+    pub gateway_base: String,
+    pub pool: SqlitePool,
+    grants: Mutex<HashMap<String, Arc<Grant>>>,
+    runners: Mutex<HashMap<String, Arc<dyn Runner>>>,
+    pub max_active: i64,
+}
+
+fn digest(token: &str) -> String {
+    format!("{:x}", Sha256::digest(token.as_bytes()))
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Refusal(pub &'static str);
+
+pub struct StartRequest {
+    pub crew_id: String,
+    pub project_id: String,
+    pub task: String,
+    pub task_ref: Option<String>,
+    pub limits: Limits,
+    pub requested_by: String,
+    pub idempotency_key: Option<String>,
+}
+
+impl Hub {
+    #[must_use]
+    pub fn new(
+        pool: SqlitePool,
+        net: Arc<crate::outbound::Client>,
+        key_file: PathBuf,
+        gateway_base: String,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            net,
+            key_file,
+            gateway_base,
+            pool,
+            grants: Mutex::default(),
+            runners: Mutex::default(),
+            max_active: MAX_ACTIVE,
+        })
+    }
+    pub fn register_runner(&self, engine_kind: &str, r: Arc<dyn Runner>) {
+        if let Ok(mut m) = self.runners.lock() {
+            m.insert(engine_kind.to_owned(), r);
+        }
+    }
+    fn runner(&self, kind: &str) -> Option<Arc<dyn Runner>> {
+        self.runners.lock().ok().and_then(|m| m.get(kind).cloned())
+    }
+    pub(crate) fn grant_for(&self, token: &str) -> Option<Arc<Grant>> {
+        self.grants
+            .lock()
+            .ok()
+            .and_then(|m| m.get(&digest(token)).cloned())
+    }
+
+    /// Resolve one (Brain integration, Model) pair to a usable target, or the reason it is not.
+    async fn resolve(&self, id: &str, model: &str) -> Result<Target, Refusal> {
+        let mut c = self.pool.acquire().await.map_err(|_| Refusal("INTERNAL"))?;
+        let row = sqlx::query_as::<_, (String, String, i64, String, Option<String>)>(
+            "SELECT kind,config_json,enabled,status,secret_ref FROM integrations WHERE id=?",
+        )
+        .bind(id)
+        .fetch_optional(&mut *c)
+        .await
+        .map_err(|_| Refusal("INTERNAL"))?
+        .ok_or(Refusal("CREW_BRAIN_UNAVAILABLE"))?;
+        let (kind, cfg, enabled, status, secret_ref) = row;
+        if !matches!(kind.as_str(), "anthropic" | "openai" | "custom-model")
+            || enabled == 0
+            || status != "connected"
+        {
+            return Err(Refusal("CREW_BRAIN_UNAVAILABLE"));
+        }
+        let config: serde_json::Value = serde_json::from_str(&cfg).unwrap_or_default();
+        let known: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM integration_models WHERE integration_id=? AND model_id=?",
+        )
+        .bind(id)
+        .bind(model)
+        .fetch_one(&mut *c)
+        .await
+        .map_err(|_| Refusal("INTERNAL"))?;
+        let configured = ["model", "default_model"]
+            .iter()
+            .any(|k| config[k].as_str() == Some(model));
+        if known == 0 && !configured {
+            return Err(Refusal("CREW_MODEL_UNKNOWN"));
+        }
+        let protocol = match crewbit_store::repo::crew_compat::protocol_of(&kind, &cfg) {
+            Some("anthropic") => "anthropic",
+            Some("openai") => "openai",
+            _ => return Err(Refusal("BRAIN_PROTOCOL_UNKNOWN")),
+        };
+        let base_url = config["base_url"]
+            .as_str()
+            .unwrap_or("")
+            .trim_end_matches('/')
+            .to_owned();
+        if base_url.is_empty() {
+            return Err(Refusal("CREW_BRAIN_UNAVAILABLE"));
+        }
+        let secret = match secret_ref {
+            None => None,
+            Some(sid) => {
+                let key =
+                    MasterKey::load(&self.key_file).map_err(|_| Refusal("VAULT_UNAVAILABLE"))?;
+                Some(
+                    VaultRepository
+                        .open(&mut c, &key, &sid)
+                        .await
+                        .map_err(|_| Refusal("VAULT_UNAVAILABLE"))?,
+                )
+            }
+        };
+        Ok(Target {
+            integration_id: id.to_owned(),
+            kind,
+            protocol,
+            model: model.to_owned(),
+            base_url,
+            allow_local: config["allow_local"].as_bool().unwrap_or(false),
+            secret,
+        })
+    }
+
+    /// Validate everything an execution depends on, create it, and run it in the background.
+    ///
+    /// # Errors
+    /// A stable refusal code; nothing is created and nothing runs when any check fails.
+    #[allow(clippy::too_many_lines)]
+    pub async fn start(self: &Arc<Self>, r: StartRequest) -> Result<CrewExecution, Refusal> {
+        let limits = &r.limits;
+        if r.task.trim().is_empty() || r.task.len() > 8_000 {
+            return Err(Refusal("TASK_INVALID"));
+        }
+        if !(1..=86_400).contains(&limits.max_duration_s)
+            || !(1..=1000).contains(&limits.max_requests)
+            || !(1..=100_000_000).contains(&limits.max_tokens)
+            || !(0..=3).contains(&limits.max_fallbacks)
+        {
+            return Err(Refusal("LIMIT_INVALID"));
+        }
+        let project: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM projects WHERE id=?")
+            .bind(&r.project_id)
+            .fetch_one(&self.pool)
+            .await
+            .map_err(|_| Refusal("INTERNAL"))?;
+        if project == 0 {
+            return Err(Refusal("PROJECT_NOT_FOUND"));
+        }
+        let crew = CrewRepository::get(&self.pool, &r.crew_id)
+            .await
+            .map_err(|_| Refusal("CREW_NOT_FOUND"))?;
+        let m = &crew.member;
+        if !m.enabled || m.archived_at.is_some() {
+            return Err(Refusal("CREW_DISABLED"));
+        }
+        let (Some(engine_id), Some(brain_id), Some(model)) = (
+            &m.engine_integration_id,
+            &m.brain_integration_id,
+            &m.brain_model,
+        ) else {
+            return Err(Refusal("CREW_NOT_CONFIGURED"));
+        };
+        let engine: (String, i64) =
+            sqlx::query_as("SELECT kind,enabled FROM integrations WHERE id=?")
+                .bind(engine_id)
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(|_| Refusal("INTERNAL"))?
+                .ok_or(Refusal("CREW_ENGINE_UNAVAILABLE"))?;
+        if engine.1 == 0 {
+            return Err(Refusal("CREW_ENGINE_UNAVAILABLE"));
+        }
+        let caps = engine_caps(&engine.0, self.runner(&engine.0).is_some());
+        if let Some(code) = cannot_execute(&caps) {
+            return Err(Refusal(code));
+        }
+        if crew
+            .compatibility
+            .as_ref()
+            .is_some_and(|c| c.state == "incompatible" || c.state == "unavailable")
+        {
+            return Err(Refusal("CREW_ENGINE_BRAIN_INCOMPATIBLE"));
+        }
+        let primary = self.resolve(brain_id, model).await?;
+        let fallback = if m.fallback_enabled {
+            let (Some(fb), Some(fm)) = (&m.fallback_brain_integration_id, &m.fallback_model) else {
+                return Err(Refusal("CREW_FALLBACK_INVALID"));
+            };
+            if fb == brain_id && fm == model {
+                return Err(Refusal("CREW_FALLBACK_IDENTICAL"));
+            }
+            Some(
+                self.resolve(fb, fm)
+                    .await
+                    .map_err(|_| Refusal("CREW_FALLBACK_INVALID"))?,
+            )
+        } else {
+            None
+        };
+        let compat = crew
+            .compatibility
+            .as_ref()
+            .map_or_else(|| "unverified".to_owned(), |c| c.state.to_owned());
+        let new = NewExecution {
+            crew_id: m.id.clone(),
+            crew_name: m.name.clone(),
+            project_id: r.project_id.clone(),
+            task_ref: r.task_ref.clone(),
+            engine_integration_id: engine_id.clone(),
+            engine_kind: engine.0.clone(),
+            brain_integration_id: brain_id.clone(),
+            model: model.clone(),
+            fallback_enabled: fallback.is_some(),
+            fallback_brain_integration_id: fallback.as_ref().map(|t| t.integration_id.clone()),
+            fallback_model: fallback.as_ref().map(|t| t.model.clone()),
+            compat_state: compat,
+            limits: r.limits.clone(),
+            requested_by: r.requested_by.clone(),
+            idempotency_key: r
+                .idempotency_key
+                .clone()
+                .unwrap_or_else(|| format!("crew-exec:{}", uuid::Uuid::new_v4())),
+        };
+        let exec = CrewExecRepository::create(&self.pool, &new, self.max_active)
+            .await
+            .map_err(|e| match e {
+                crewbit_store::StoreError::Conflict(c) if c == "CREW_BUSY" => Refusal("CREW_BUSY"),
+                crewbit_store::StoreError::Conflict(c) if c == "EXECUTION_LIMIT" => {
+                    Refusal("EXECUTION_LIMIT")
+                }
+                crewbit_store::StoreError::Conflict(_) => Refusal("DUPLICATE_EXECUTION"),
+                _ => Refusal("INTERNAL"),
+            })?;
+        let _ = CrewExecRepository::event(
+            &self.pool,
+            &exec.id,
+            "engine_selected",
+            &serde_json::json!({"engine_integration_id":engine_id,"engine_kind":engine.0}),
+        )
+        .await;
+        let _ = CrewExecRepository::event(&self.pool, &exec.id, "brain_model_selected", &serde_json::json!({"brain_integration_id":brain_id,"model":model,
+            "fallback": fallback.as_ref().map(|t| serde_json::json!({"brain_integration_id":t.integration_id,"model":t.model}))})).await;
+        let Some(runner) = self.runner(&engine.0) else {
+            return Err(Refusal("ENGINE_RUNNER_UNAVAILABLE"));
+        };
+        let protocol = primary.protocol;
+        let grant = Arc::new(Grant {
+            exec_id: exec.id.clone(),
+            primary,
+            fallback,
+            deadline: Instant::now()
+                + Duration::from_secs(u64::try_from(r.limits.max_duration_s).unwrap_or(600)),
+            cancelled: AtomicBool::new(false),
+            wake: Notify::new(),
+            flow: Mutex::default(),
+        });
+        let token = format!(
+            "cbx_{}{}",
+            uuid::Uuid::new_v4().simple(),
+            uuid::Uuid::new_v4().simple()
+        );
+        if let Ok(mut g) = self.grants.lock() {
+            g.insert(digest(&token), grant.clone());
+        }
+        let ctx = RunCtx {
+            exec: exec.clone(),
+            gateway_base: self.gateway_base.clone(),
+            token: token.clone(),
+            alias_model: ALIAS_MODEL,
+            protocol,
+            task: r.task,
+            grant: grant.clone(),
+        };
+        tokio::spawn(Self::supervise(
+            self.clone(),
+            exec.id.clone(),
+            token,
+            grant,
+            runner,
+            ctx,
+            r.limits.max_duration_s,
+        ));
+        Ok(exec)
+    }
+
+    async fn supervise(
+        hub: Arc<Self>,
+        id: String,
+        token: String,
+        grant: Arc<Grant>,
+        runner: Arc<dyn Runner>,
+        ctx: RunCtx,
+        secs: i64,
+    ) {
+        let owner = format!("crew-exec:{}", std::process::id());
+        let Ok(Some(lease)) = CrewExecRepository::start(&hub.pool, &id, &owner).await else {
+            hub.drop_grant(&token);
+            return;
+        };
+        let limit = Duration::from_secs(u64::try_from(secs).unwrap_or(600));
+        let (state, code): (&str, Option<&str>) = tokio::select! {
+            () = grant.cancelled() => ("cancelled", Some("CANCELLED")),
+            r = tokio::time::timeout(limit, runner.run(ctx)) => match r {
+                Err(_) => ("failed", Some("TIMEOUT")),
+                Ok(RunOutcome::Completed) => ("completed", None),
+                Ok(RunOutcome::Failed(c)) => ("failed", Some(grant.stop_reason().unwrap_or(c))),
+            },
+        };
+        // Credentials leave memory before anything else happens (success, failure, cancel and timeout alike).
+        hub.drop_grant(&token);
+        let _ = CrewExecRepository::finish(&hub.pool, &lease, state, code).await;
+    }
+
+    fn drop_grant(&self, token: &str) {
+        if let Ok(mut g) = self.grants.lock() {
+            g.remove(&digest(token));
+        }
+    }
+
+    /// Cancel an execution: a running one is stopped (its Engine future is dropped, so the process ends), a queued one never runs.
+    ///
+    /// # Errors
+    /// `NotFound` for an unknown id.
+    pub async fn cancel(&self, id: &str) -> Result<String, Refusal> {
+        let running = self
+            .grants
+            .lock()
+            .ok()
+            .and_then(|g| g.values().find(|x| x.exec_id == id).cloned());
+        if let Some(g) = running {
+            g.cancel();
+            return Ok("cancelling".into());
+        }
+        CrewExecRepository::cancel_queued(&self.pool, id)
+            .await
+            .map_err(|_| Refusal("NOT_FOUND"))
+    }
+
+    /// Number of live grants (credentials held in memory); zero when nothing is executing.
+    #[must_use]
+    pub fn live_grants(&self) -> usize {
+        self.grants.lock().map_or(0, |g| g.len())
+    }
+}

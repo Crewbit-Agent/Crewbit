@@ -106,13 +106,23 @@ pub fn build_app_with_integration_options(
         data_dir: config.data_dir.clone(),
     });
     let agent_routes = agent_routes(AgentRouteState { auth: auth.clone() });
-    let document_routes = document_routes(DocumentRouteState::new(auth.clone()));
+    let integration_state = IntegrationRouteState::new(auth.clone(), integration_options);
+    let gateway_host = if config.bind.ip().is_unspecified() {
+        "127.0.0.1".to_owned()
+    } else {
+        config.bind.ip().to_string()
+    };
+    let hub = crate::crew_exec::Hub::new(
+        auth.pool().clone(),
+        integration_state.net.clone(),
+        integration_state.options.key_file.clone(),
+        format!("http://{gateway_host}:{}/gateway/v1", config.bind.port()),
+    );
+    let gateway_routes = crate::crew_exec::gateway::routes(hub.clone());
+    let document_routes = document_routes(DocumentRouteState::new(auth.clone(), hub));
     let roadmap_routes = roadmap_routes(RoadmapState { auth: auth.clone() });
     let scm_routes = scm_routes(ScmRouteState { auth: auth.clone() });
-    let integration_routes = integration_routes(IntegrationRouteState::new(
-        auth.clone(),
-        integration_options,
-    ));
+    let integration_routes = integration_routes(integration_state);
     let prototype_routes = prototype_routes(PrototypeRouteState { auth });
 
     // Auth routes are merged before the middleware layers wrap the whole
@@ -128,6 +138,7 @@ pub fn build_app_with_integration_options(
                 .merge(project_routes)
                 .merge(agent_routes)
                 .merge(document_routes)
+                .merge(gateway_routes)
                 .merge(roadmap_routes)
                 .merge(scm_routes)
                 .merge(integration_routes)

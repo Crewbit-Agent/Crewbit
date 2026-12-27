@@ -3626,6 +3626,203 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/crew/{id}/executions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Owner-only: start a Crew execution through its assigned Engine, Brain and Model (fails closed with a refusal code; Idempotency-Key supported) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CrewExecutionStart"];
+                };
+            };
+            responses: {
+                /** @description Accepted */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CrewExecution"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/crew-executions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Owner-only: recent Crew executions */
+        get: {
+            parameters: {
+                query?: {
+                    crew_id?: string;
+                    limit?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CrewExecutionList"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/crew-executions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Owner-only: one Crew execution */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CrewExecution"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/crew-executions/{id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Owner-only: append-only execution events */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CrewExecutionEventList"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/crew-executions/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Owner-only: cancel a queued or running execution */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            state?: string;
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -4539,6 +4736,67 @@ export interface components {
                 state: "compatible" | "incompatible" | "unverified" | "unavailable";
                 code: string;
             }[];
+        };
+        /** @description One owner-authorised Crew execution: attribution, lifecycle and cumulative accounting. No prompt text, credentials or provider payloads. */
+        CrewExecution: {
+            id?: string;
+            job_id?: string;
+            crew_id?: string;
+            crew_name?: string;
+            project_id?: string;
+            task_ref?: string | null;
+            engine_integration_id?: string;
+            engine_kind?: string;
+            brain_integration_id?: string;
+            model?: string;
+            fallback_enabled?: boolean;
+            fallback_brain_integration_id?: string | null;
+            fallback_model?: string | null;
+            compat_state?: string;
+            /** @enum {string} */
+            state?: "queued" | "running" | "completed" | "failed" | "cancelled" | "interrupted";
+            outcome_code?: string | null;
+            max_duration_s?: number;
+            max_requests?: number;
+            max_tokens?: number;
+            max_fallbacks?: number;
+            provider_requests?: number;
+            input_tokens?: number;
+            output_tokens?: number;
+            /** @enum {string} */
+            usage_basis?: "measured" | "partial" | "unavailable";
+            fallback_used?: boolean;
+            active_brain_integration_id?: string | null;
+            active_model?: string | null;
+            /** @enum {string} */
+            side_effects?: "none" | "possible";
+            requested_by?: string;
+            created_at?: number;
+            started_at?: number | null;
+            finished_at?: number | null;
+        };
+        CrewExecutionList: {
+            items?: components["schemas"]["CrewExecution"][];
+        };
+        CrewExecutionEvent: {
+            sequence?: number;
+            execution_id?: string;
+            crew_id?: string;
+            kind?: string;
+            detail?: string;
+            occurred_at?: number;
+        };
+        CrewExecutionEventList: {
+            items?: components["schemas"]["CrewExecutionEvent"][];
+        };
+        CrewExecutionStart: {
+            project_id: string;
+            task: string;
+            task_ref?: string | null;
+            max_duration_s?: number;
+            max_requests?: number;
+            max_tokens?: number;
+            max_fallbacks?: number;
         };
     };
     responses: {

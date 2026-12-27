@@ -2,6 +2,7 @@
 mod automation;
 mod catalog;
 mod crew;
+mod crew_run;
 mod library;
 mod monitoring;
 mod skill_import;
@@ -26,13 +27,15 @@ use std::sync::Arc;
 pub struct DocumentRouteState {
     pub auth: Arc<AuthState>,
     pub skills: Arc<skill_import::SkillEnv>,
+    pub hub: Arc<crate::crew_exec::Hub>,
 }
 impl DocumentRouteState {
     #[must_use]
-    pub fn new(auth: Arc<AuthState>) -> Self {
+    pub fn new(auth: Arc<AuthState>, hub: Arc<crate::crew_exec::Hub>) -> Self {
         Self {
             auth,
             skills: Arc::new(skill_import::SkillEnv::from_env()),
+            hub,
         }
     }
 }
@@ -153,6 +156,8 @@ pub fn routes(state: DocumentRouteState) -> Router {
         .route("/api/v1/history", axum::routing::get(catalog::history))
         .nest("/api/v1/agents", automation::routes("agents"))
         .nest("/api/v1/skills", skills::routes())
+        .route("/api/v1/crew/{id}/executions", crew_run::start_route())
+        .nest("/api/v1/crew-executions", crew_run::routes())
         .nest("/api/v1/crew", crew::routes())
         .nest("/api/v1/workflows", automation::routes("workflows"))
         .route(

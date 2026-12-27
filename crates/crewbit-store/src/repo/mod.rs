@@ -8,6 +8,7 @@ pub mod auth;
 pub mod builtin_skills;
 pub mod crew;
 pub mod crew_compat;
+pub mod crew_exec;
 pub mod events;
 pub mod execution;
 pub mod integrations;
