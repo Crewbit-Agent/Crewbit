@@ -1,4 +1,5 @@
 <script lang="ts">
+  import {takeIntegrationsFocus} from './lib/crewDraft';
   import {onMount} from 'svelte';
   import ConfirmDialog from './ConfirmDialog.svelte';
   import {compactState,engineNote,type Activity,endpointOf,authMethod,tierRows,groups,integrationCatalog,providerProtocol,probeError,retryText,securityState,deliveryLine,attributionLine,inferenceLine,implementationLine,probeError as errText} from './integrationCatalog';
@@ -39,7 +40,7 @@
     ["effects", "Background effects", "Efek latar"],
     ["contrast", "Control and divider contrast", "Kontras kontrol dan pemisah"],
   ] as const;
-  let category='';
+  let category=integrations?takeIntegrationsFocus():'';
   let query='', project='', severity='', selected='', error='', busy=false, ready=false;
   let notices:Notice[]=[];
   let states:Integration[]=[], kinds:IntegrationKind[]=[];

@@ -2,6 +2,7 @@
   // Workspace → Crew (#186): persistent Crew Members with identity, organisation, Engine/Brain references and Skills.
   // Readiness is computed by the backend from integration evidence; nothing here claims activity that did not happen.
   import {onMount,onDestroy,tick} from 'svelte';
+  import {stashCrewDraft,takeCrewDraft,dropCrewDraft,requestIntegrationsFocus} from './lib/crewDraft';
   import Icon from './Icon.svelte';
   import ConfirmDialog from './ConfirmDialog.svelte';
   import FloatingMenu from './FloatingMenu.svelte';
@@ -40,7 +41,7 @@
     try{skillCatalog=(await listSkills({})).items;}catch{skillCatalog=[];}
     try{compat=(await crewCompatibility()).items;}catch{compat=[];}
   }
-  onMount(()=>{void load();void loadRefs();});
+  onMount(()=>{void (async()=>{await Promise.all([load(),loadRefs()]);restoreDraft();})();});
   onDestroy(()=>{clearTimeout(searchTimer);clearTimeout(noticeTimer);});
   const refilter=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>void load(),200);};
   $: isFiltered=!!(query.trim()||role||engineKind||state);
@@ -82,6 +83,23 @@
     f={name:m?.name??'',avatar:m?.avatar??'',description:m?.description??'',responsibilities:m?.responsibilities??'',objectives:m?.objectives??'',instructions:m?.instructions??'',
       engine:m?.engine_integration_id??'',brain:m?.brain_integration_id??'',model:m?.brain_model??'',fbOn:m?.fallback_enabled??false,fbBrain:m?.fallback_brain_integration_id??'',fbModel:m?.fallback_model??'',manager:m?.manager_id??'',channel:m?.report_channel_integration_id??''};
     picked=new Set(m?.skills.map(s=>s.skill_id)??[]);
+    editor.showModal();
+  }
+  /** Leaves for Integrations keeping the unsaved form in memory; the form is restored when the owner returns. Nothing is auto-selected. */
+  let leaving=false;
+  function setup(e:MouseEvent,category:'runtime'|'models'){
+    e.preventDefault();
+    stashCrewDraft({editingId:editing?.id,fields:{...f},skills:[...picked]});
+    requestIntegrationsFocus(category);
+    leaving=true;editor.close();
+    location.hash='#/integrations';
+  }
+  function restoreDraft(){
+    const d=takeCrewDraft();if(!d||!editor)return;
+    editing=d.editingId?rows.find(r=>r.id===d.editingId):undefined;
+    if(d.editingId&&!editing)return;
+    formError='';errs={};models={primary:[],fallback:[]};
+    f={...f,...d.fields} as typeof f;picked=new Set(d.skills);
     editor.showModal();
   }
   /** Models come from the stored catalog of the chosen Brain (no discovery, no inference); queried when the list opens or the search changes. */
@@ -242,7 +260,7 @@
   </div>
 </div>
 
-<dialog class="wide full-mobile sk-dialog" bind:this={editor} aria-labelledby="cr-edit-title">
+<dialog class="wide full-mobile sk-dialog" bind:this={editor} aria-labelledby="cr-edit-title" on:close={()=>{if(leaving)leaving=false;else dropCrewDraft();}}>
   <div class="dialog-head"><h2 id="cr-edit-title">{editing?(en?'Edit Crew Member':'Sunting Crew Member'):(en?'Create Crew Member':'Buat Crew Member')}</h2><DialogClose {en} disabled={saving}/></div>
   <form on:submit|preventDefault={save} novalidate>
     <div class="dialog-body"><div class="od-stack g16">
@@ -261,23 +279,24 @@
       </fieldset>
       <div class="od-field field"><span>Engine</span>
         <Combobox id="cr-engine" label="Engine" options={engineChoices} bind:value={f.engine} savedLabel={savedName(f.engine)} disabled={saving} placeholder={en?'Not configured':'Belum dikonfigurasi'} emptyText={en?'Not configured':'Belum dikonfigurasi'} {en} describedby={!engineChoices.length&&!f.engine?'cr-engine-note':undefined}/>
-        {#if !engineChoices.length&&!f.engine}<small class="cr-hint" id="cr-engine-note"><a href="#/integrations">{en?'Set up an Engine':'Siapkan Engine'}</a></small>
+        {#if !engineChoices.length&&!f.engine}<small class="cr-hint" id="cr-engine-note"><a class="text-link cr-setup" href="#/integrations" on:click={e=>setup(e,'runtime')}>{en?'Set up an Engine':'Siapkan Engine'}</a></small>
         {:else if f.engine&&!engineChoices.some(o=>o.value===f.engine)}<small class="cr-warn" data-engine-problem>{en?'Engine unavailable':'Engine tidak tersedia'}</small>{/if}
         {#if errs.engine_integration_id}<small class="cr-err" role="alert">{errs.engine_integration_id}</small>{/if}</div>
       <div class="od-field field"><span>Brain</span>
-        <Combobox id="cr-brain" label="Brain" options={brainChoices} bind:value={f.brain} savedLabel={savedName(f.brain)} disabled={saving} placeholder={en?'Not configured':'Belum dikonfigurasi'} emptyText={en?'Not configured':'Belum dikonfigurasi'} {en} invalid={!!errs.brain_integration_id} on:change={()=>void brainChanged('primary')}/>
-        {#if !brainChoices.length&&!f.brain}<small class="cr-hint"><a href="#/integrations">{en?'Set up a Brain':'Siapkan Brain'}</a></small>{/if}
+        <Combobox id="cr-brain" label="Brain" options={brainChoices} bind:value={f.brain} savedLabel={savedName(f.brain)} disabled={saving} placeholder={en?'Not configured':'Belum dikonfigurasi'} emptyText={en?'Not configured':'Belum dikonfigurasi'} {en} invalid={!!errs.brain_integration_id} describedby={!brainChoices.length&&!f.brain?'cr-brain-note':undefined} on:change={()=>void brainChanged('primary')}/>
+        {#if !brainChoices.length&&!f.brain}<small class="cr-hint" id="cr-brain-note"><a class="text-link cr-setup" href="#/integrations" on:click={e=>setup(e,'models')}>{en?'Set up a Brain':'Siapkan Brain'}</a></small>{/if}
         {#if errs.brain_integration_id}<small class="cr-err" role="alert">{errs.brain_integration_id}</small>{/if}</div>
       <div class="od-field field"><span>Model{#if f.brain}<Req {en}/>{/if}</span>
         <Combobox id="cr-model" label="Model" options={modelChoices(models.primary)} bind:value={f.model} savedLabel={f.model} disabled={saving||!f.brain} searchable remote placeholder={f.brain?(en?'Select a model':'Pilih model'):(en?'Select a Brain first':'Pilih Brain terlebih dahulu')} emptyText={en?'No models available':'Tidak ada model'} {en} invalid={!!errs.brain_model} clearable={false} on:change={()=>clearErr('brain_model')}
           on:open={()=>findModels('primary','')} on:search={e=>findModels('primary',e.detail)}/>
-        {#if f.brain&&!models.primary.length&&!f.model}<small class="cr-hint"><a href="#/integrations">{en?'Manage models in Integrations':'Kelola model di Integrasi'}</a></small>{/if}
+        {#if f.brain&&!models.primary.length&&!f.model}<small class="cr-hint"><a class="text-link cr-setup" href="#/integrations" on:click={e=>setup(e,'models')}>{en?'Manage models in Integrations':'Kelola model di Integrasi'}</a></small>{/if}
         {#if errs.brain_model}<small class="cr-err" role="alert">{errs.brain_model}</small>{/if}</div>
       <div class="cr-switch-row"><span id="cr-fb-label"><b>{en?'Automatic fallback':'Fallback otomatis'}</b></span>
         <button type="button" role="switch" id="cr-fb-switch" class="ig-switch" aria-checked={f.fbOn} aria-labelledby="cr-fb-label" disabled={saving} on:click={()=>f.fbOn=!f.fbOn}><span class="switch"></span></button></div>
       {#if f.fbOn}
         <div class="od-field field"><span>{en?'Fallback Brain':'Brain cadangan'}<Req {en}/></span>
-          <Combobox id="cr-fb-brain" label={en?'Fallback Brain':'Brain cadangan'} options={fbBrainChoices} bind:value={f.fbBrain} savedLabel={savedName(f.fbBrain)} disabled={saving} placeholder={en?'Not configured':'Belum dikonfigurasi'} emptyText={en?'Not configured':'Belum dikonfigurasi'} {en} invalid={!!errs.fallback_brain_integration_id} on:change={()=>void brainChanged('fallback')}/>
+          <Combobox id="cr-fb-brain" label={en?'Fallback Brain':'Brain cadangan'} options={fbBrainChoices} bind:value={f.fbBrain} savedLabel={savedName(f.fbBrain)} disabled={saving} placeholder={en?'Not configured':'Belum dikonfigurasi'} emptyText={en?'Not configured':'Belum dikonfigurasi'} {en} invalid={!!errs.fallback_brain_integration_id} describedby={!fbBrainChoices.length&&!f.fbBrain?'cr-fb-brain-note':undefined} on:change={()=>void brainChanged('fallback')}/>
+          {#if !fbBrainChoices.length&&!f.fbBrain}<small class="cr-hint" id="cr-fb-brain-note"><a class="text-link cr-setup" href="#/integrations" on:click={e=>setup(e,'models')}>{en?'Set up a Brain':'Siapkan Brain'}</a></small>{/if}
           {#if errs.fallback_brain_integration_id}<small class="cr-err" role="alert">{errs.fallback_brain_integration_id}</small>{/if}</div>
         <div class="od-field field"><span>{en?'Fallback Model':'Model cadangan'}<Req {en}/></span>
           <Combobox id="cr-fb-model" label={en?'Fallback Model':'Model cadangan'} options={modelChoices(models.fallback)} bind:value={f.fbModel} savedLabel={f.fbModel} disabled={saving||!f.fbBrain} searchable remote placeholder={f.fbBrain?(en?'Select a model':'Pilih model'):(en?'Select a Brain first':'Pilih Brain terlebih dahulu')} emptyText={en?'No models available':'Tidak ada model'} {en} invalid={!!errs.fallback_model} clearable={false} on:change={()=>clearErr('fallback_model')}

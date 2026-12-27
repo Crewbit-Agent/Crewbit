@@ -19,6 +19,9 @@ datalist{display:none}
 .cr-choice-text small{color:var(--secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cr-choice-text .cr-note{color:var(--danger)}
 .cr-hint{color:var(--secondary);font-size:var(--sm)}
+.cr-hint .cr-setup{display:inline-flex;align-items:center;min-height:28px;color:var(--primary);text-decoration:none;cursor:pointer}
+.cr-hint .cr-setup:hover{text-decoration:underline;text-underline-offset:4px}
+@media (max-width:760px){.cr-hint .cr-setup{min-height:44px}}
 .cr-warn{color:var(--danger);font-size:var(--sm)}
 .cr-skills{display:grid;gap:10px;min-width:0}
 .cr-skill-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px}

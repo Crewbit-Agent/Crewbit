@@ -521,5 +521,50 @@ export function registerCrewTests() {
       for (const i of ids) await page.request.delete(`/api/v1/integrations/${i}`, { headers: h2 });
       await new Promise(r => catalog.close(r));
     });
+    test('Set up links keep the unsaved form and open the matching Integrations category (#186)', async ({ page, baseURL }) => {
+      test.setTimeout(120_000);
+      const origin = new URL(baseURL!).origin;
+      await signIn(page, origin);
+      await relogin(page);
+      const live = (await (await page.request.get('/api/v1/integrations')).json()).items as Array<{ kind: string; enabled: boolean }>;
+      test.skip(live.some(i => i.enabled), 'needs a workspace without enabled Engines or Brains');
+      await page.setViewportSize({ width: 390, height: 800 });
+      await page.goto('/#/agents');
+      await page.locator('[data-action=crNew]').first().click();
+      await page.waitForTimeout(450);
+      const dlg = page.locator('dialog[open]');
+      await dlg.locator('#cr-name').fill('Draft Dee');
+      await dlg.locator('#cr-responsibilities').fill('Keeps the draft.');
+      await dlg.locator('#cr-fb-switch').click();
+      await expect(dlg.getByRole('link', { name: 'Set up an Engine' })).toBeVisible();
+      await expect(dlg.getByRole('link', { name: 'Set up a Brain' })).toHaveCount(2);
+      // keyboard-reachable and styled as a link
+      await dlg.getByRole('link', { name: 'Set up an Engine' }).focus();
+      await expect(dlg.getByRole('link', { name: 'Set up an Engine' })).toBeFocused();
+      await expect(dlg.locator('#cr-engine')).toHaveAttribute('aria-describedby', 'cr-engine-note');
+      for (const theme of ['light', 'dark']) {
+        await page.evaluate(t => document.documentElement.setAttribute('data-theme', t), theme);
+        expect((await new AxeBuilder({ page }).include('dialog[open]').analyze()).violations.filter(v => v.id === 'color-contrast')).toEqual([]);
+        await snap(page, `crew-setup-links-${theme}`);
+      }
+      await dlg.getByRole('link', { name: 'Set up an Engine' }).click();
+      await expect(page).toHaveURL(/#\/integrations$/);
+      await expect(page.locator('dialog[open]')).toHaveCount(0);
+      await expect(page.locator('#field-ig-category')).toHaveValue('runtime');
+      await page.goBack();
+      await expect(page.locator('dialog[open] #cr-name')).toHaveValue('Draft Dee');
+      await expect(page.locator('dialog[open] #cr-responsibilities')).toHaveValue('Keeps the draft.');
+      await expect(page.locator('dialog[open] #cr-fb-switch')).toHaveAttribute('aria-checked', 'true');
+      await expect(page.locator('dialog[open] #cr-engine')).toContainText('Not configured'); // nothing auto-selected
+      await page.locator('dialog[open]').getByRole('link', { name: 'Set up a Brain' }).first().click();
+      await expect(page.locator('#field-ig-category')).toHaveValue('models');
+      await page.goBack();
+      await expect(page.locator('dialog[open] #cr-name')).toHaveValue('Draft Dee');
+      // cancelling discards the draft: reopening later starts empty
+      await page.locator('dialog[open] .dialog-foot .btn.quiet').click();
+      await page.goto('/#/integrations');
+      await page.goBack();
+      await expect(page.locator('dialog[open]')).toHaveCount(0);
+    });
   });
 }
