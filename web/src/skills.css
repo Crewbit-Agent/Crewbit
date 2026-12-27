@@ -5,10 +5,7 @@
 .sk-open{display:block;width:100%;padding:0;border:0;background:none;color:inherit;text-align:start;cursor:pointer;font:inherit}
 .sk-open:focus-visible{outline:2px solid var(--primary);outline-offset:3px;border-radius:8px}
 .od-clamp-3{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
-.sk-menu-wrap{position:relative;flex:none}
-.sk-menu{position:absolute;inset-block-start:calc(100% + 4px);inset-inline-end:0;z-index:30;min-width:190px;padding:6px;display:flex;flex-direction:column;gap:2px;background:var(--surface);border:1px solid var(--border);border-radius:14px;box-shadow:var(--shadow)}
-.sk-menu hr{margin:4px 2px}
-.sk-menu .menu-item{padding:8px 10px;font-size:var(--sm)}
+.sk-menu-wrap{flex:none}
 .sk-menu .sk-danger{color:var(--danger)}
 .sk-notice{margin:0 0 12px;padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:color-mix(in srgb,var(--success) 10%,var(--surface))}
 .sk-error{margin:0;color:var(--danger);overflow-wrap:anywhere}

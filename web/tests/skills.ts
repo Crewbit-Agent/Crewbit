@@ -38,6 +38,22 @@ async function menu(page: Page, slug: string, action: string) {
   await card(page, slug).locator('[data-action=skMenu]').click();
   await page.locator(`.sk-menu [data-action=${action}]`).click();
 }
+
+/** Rendered (not DOM-only) usability: every item of the open menu is inside the viewport and is what a click would hit. */
+async function menuProblems(page: Page) {
+  return page.evaluate(() => {
+    const m = document.querySelector('.fm-menu') as HTMLElement | null;
+    if (!m) return ['menu closed'];
+    const bad: string[] = [];
+    for (const i of m.querySelectorAll('[role=menuitem]')) {
+      const r = i.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      if (r.top < 0 || r.bottom > innerHeight || r.left < 0 || r.right > innerWidth) bad.push(`${i.getAttribute('data-action')} outside viewport`);
+      else if (!hit || !(hit === i || i.contains(hit))) bad.push(`${i.getAttribute('data-action')} covered/clipped`);
+    }
+    if (m.parentElement !== document.body) bad.push('not portalled to body');
+    return bad;
+  });
+}
 async function pickMethod(page: Page, method: string) {
   await page.locator('[data-action=skAdd]').click();
   await page.locator(`dialog[open] [data-action=skMethod][data-value=${method}]`).click();
@@ -379,6 +395,90 @@ export function registerSkillTests() {
       await snap(page, 'skills-empty');
       await page.locator('#shell .lang-direct').click();
       await page.locator('.popover .menu-item', { hasText: 'English' }).click();
+    });
+
+    test('card context menus are never clipped, flip at viewport edges and stay anchored (#184)', async ({ page, baseURL }) => {
+      test.setTimeout(240_000);
+      const origin = new URL(baseURL!).origin;
+      await signIn(page, origin);
+      const h = await headersFor(page, origin);
+      expect((await page.request.post('/api/v1/skills', { headers: h, data: { name: 'menu-custom', description: 'Disposable menu test skill.', category: 'general', instructions: 'x' } })).status()).toBe(201);
+      const pv = await (await page.request.post('/api/v1/skills/imports/preview', { headers: h, data: { kind: 'upload', files: [{ path: 'SKILL.md', content_base64: Buffer.from(skillMd('menu-imported')).toString('base64') }] } })).json();
+      expect((await page.request.post(`/api/v1/skills/imports/${pv.token}/confirm`, { headers: h, data: {} })).ok()).toBe(true);
+      await relogin(page);
+      const expected: Record<string, string[]> = {
+        'project-discovery': ['skInspect', 'skDuplicate', 'skExport', 'skDelete'],
+        'menu-custom': ['skInspect', 'skEdit', 'skDuplicate', 'skExport', 'skDelete'],
+        'menu-imported': ['skInspect', 'skDuplicate', 'skExport', 'skDelete']
+      };
+      const sides = new Set<string>();
+      for (const [w, ht] of [[1440, 900], [820, 1000], [390, 844]] as const) {
+        await openSkills(page, w);
+        await page.setViewportSize({ width: w, height: ht });
+        for (const [slug, actions] of Object.entries(expected)) {
+          for (const block of ['start', 'center', 'end'] as const) {
+            const c = card(page, slug);
+            await c.evaluate((e, b) => e.scrollIntoView({ block: b as ScrollLogicalPosition }), block);
+            const trigger = c.locator('[data-action=skMenu]');
+            await trigger.click();
+            const menuEl = page.locator('.fm-menu');
+            await expect(menuEl).toBeVisible();
+            expect(await menuEl.locator('[role=menuitem]').evaluateAll(a => a.map(x => x.getAttribute('data-action')))).toEqual(actions);
+            expect(await menuProblems(page), `${slug} ${block} ${w}`).toEqual([]);
+            sides.add(await menuEl.evaluate(e => (e as HTMLElement).dataset.placement!));
+            // anchored: menu edge sits a few px from the trigger on the placement side
+            const [m, t] = [await menuEl.boundingBox(), await trigger.boundingBox()];
+            expect(Math.min(Math.abs(m!.y - (t!.y + t!.height)), Math.abs(m!.y + m!.height - t!.y))).toBeLessThanOrEqual(8);
+            if (slug === 'project-discovery') {
+              const del = menuEl.locator('[data-action=skDelete]');
+              await expect(del).toHaveAttribute('aria-disabled', 'true');
+              await expect(del).toBeInViewport();
+            }
+            await page.keyboard.press('Escape');
+            await expect(menuEl).toHaveCount(0);
+            await expect(trigger).toBeFocused();
+          }
+        }
+      }
+      expect([...sides].sort(), 'both opening directions are exercised').toEqual(['above', 'below']);
+      // one menu at a time, outside click closes, scrolling keeps the menu on its trigger, keyboard navigation
+      await openSkills(page, 1440);
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await card(page, 'debugging').locator('[data-action=skMenu]').click();
+      await card(page, 'code-review').locator('[data-action=skMenu]').click();
+      await expect(page.locator('.fm-menu')).toHaveCount(1);
+      await page.keyboard.press('ArrowDown');
+      await expect(page.locator('.fm-menu [role=menuitem]').nth(1)).toBeFocused();
+      await page.keyboard.press('End');
+      await expect(page.locator('.fm-menu [role=menuitem]').last()).toBeFocused();
+      await page.keyboard.press('Home');
+      await expect(page.locator('.fm-menu [role=menuitem]').first()).toBeFocused();
+      const trg = card(page, 'code-review').locator('[data-action=skMenu]');
+      await page.evaluate(() => scrollBy(0, 30));
+      await page.waitForTimeout(150);
+      const [m2, t2] = [await page.locator('.fm-menu').boundingBox(), await trg.boundingBox()];
+      expect(Math.min(Math.abs(m2!.y - (t2!.y + t2!.height)), Math.abs(m2!.y + m2!.height - t2!.y))).toBeLessThanOrEqual(8);
+      await page.setViewportSize({ width: 700, height: 520 }); // resizing re-places the open menu inside the new viewport
+      await page.waitForTimeout(200);
+      // either the menu was re-placed inside the new viewport, or its trigger left the viewport and the menu closed
+      if (await page.locator('.fm-menu').count()) expect(await menuProblems(page), 'after resize').toEqual([]);
+      else expect(await trg.isVisible() && await trg.evaluate(e => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })).toBe(false);
+      await page.mouse.click(6, 300);
+      await expect(page.locator('.fm-menu')).toHaveCount(0);
+      await page.setViewportSize({ width: 1440, height: 900 });
+      // choosing an action closes the menu and does not trigger the card underneath
+      await menu(page, 'menu-custom', 'skInspect');
+      await expect(page.locator('.fm-menu')).toHaveCount(0);
+      await expect(page.locator('dialog[open]')).toHaveCount(1);
+      await page.keyboard.press('Escape');
+      await expect(page.locator('dialog[open]')).toHaveCount(0);
+      // Delete works for disposable Custom and Imported skills (never owner-created ones) and the Built-in one stays locked
+      for (const slug of ['menu-custom', 'menu-imported']) {
+        await menu(page, slug, 'skDelete');
+        await page.locator('dialog.confirm-dialog[open] [data-action=confirmOk]').click();
+        await expect(card(page, slug)).toHaveCount(0);
+      }
+      await expect(card(page, 'project-discovery')).toBeVisible();
     });
   });
 }

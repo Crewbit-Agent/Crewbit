@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { tick } from 'svelte';
   import Icon from './Icon.svelte';
   import ProjectBadge from './ProjectBadge.svelte';
+  import FloatingMenu from './FloatingMenu.svelte';
   import { stages } from './projects';
   import type { Project } from './lib/api/auth';
 
@@ -15,7 +15,6 @@
   let query = '', sort = 'recent', list = false, page = 1;
   let menu: Project | undefined;
   let trigger: HTMLButtonElement;
-  let pop: HTMLDivElement;
   $: en = locale === 'en';
   $: search = en ? 'Search projects' : 'Cari proyek';
   $: create = en ? 'New project' : 'Proyek baru';
@@ -27,21 +26,13 @@
   $: current = Math.min(page,pages);
   $: date = new Intl.DateTimeFormat(locale,{day:'numeric',month:'short',year:'numeric'});
 
-  async function show(item:Project, button:HTMLButtonElement) {
+  function show(item:Project, button:HTMLButtonElement) {
     if (item === menu) { menu = undefined; return; }
     trigger = button;
     menu = item;
-    await tick();
-    const r = button.getBoundingClientRect();
-    pop.style.left = Math.max(12,Math.min(innerWidth-pop.offsetWidth-12,r.left<innerWidth/2?r.left:r.right-pop.offsetWidth))+'px';
-    pop.style.top = (r.bottom+8+pop.offsetHeight<innerHeight-12?r.bottom+8:Math.max(10,r.top-8-pop.offsetHeight))+'px';
-    pop.querySelector('button')?.focus({preventScroll:true});
   }
+  function closeMenu(restore:boolean) { menu = undefined; if (restore) trigger?.focus(); }
 </script>
-<svelte:window on:keydown={e => { if (menu && e.key === 'Escape') { menu = undefined; trigger.focus(); } }}
-  on:pointerdown={e => { if (menu && e.target instanceof Node && !pop.contains(e.target) && !trigger.contains(e.target)) menu = undefined; }}
-  on:scroll={() => menu = undefined} on:resize={() => menu = undefined} />
-
 {#snippet add()}
   <button type="button" class="btn primary" data-action="createProject" on:click={startProject}><Icon name="plus" /><span>{create}</span></button>
 {/snippet}
@@ -131,13 +122,13 @@
 </div>
 {#if menu}
   {@const item = menu}
-  <div class="popover pop-project" bind:this={pop}>
+  <FloatingMenu anchor={trigger} cls="popover pop-project" label={(en ? 'Actions' : 'Aksi')+' · '+item.name} on:close={e => closeMenu(e.detail.restore)}>
     <div class="menu-label break">{item.name}</div>
-    <button type="button" class="menu-item" on:click={() => switchProject(item)}><Icon name="arrow-up-right" /><span class="od-fill">{en ? 'Open project' : 'Buka proyek'}</span></button>
-    <button type="button" class="menu-item" on:click={() => navigate('repository',item)}><Icon name="refresh-cw" /><span class="od-fill">{en ? 'Continue setup' : 'Lanjutkan penyiapan'}</span></button>
-    {#if item.status !== 'archived'}<button type="button" class="menu-item" disabled><Icon name="pencil" /><span class="od-fill">{en ? 'Edit project' : 'Edit proyek'}</span></button>{/if}
-    <button type="button" class="menu-item" disabled><Icon name="copy" /><span class="od-fill">{en ? 'Clone from template' : 'Salin dari template'}</span></button>
+    <button type="button" role="menuitem" class="menu-item" on:click={() => switchProject(item)}><Icon name="arrow-up-right" /><span class="od-fill">{en ? 'Open project' : 'Buka proyek'}</span></button>
+    <button type="button" role="menuitem" class="menu-item" on:click={() => navigate('repository',item)}><Icon name="refresh-cw" /><span class="od-fill">{en ? 'Continue setup' : 'Lanjutkan penyiapan'}</span></button>
+    {#if item.status !== 'archived'}<button type="button" role="menuitem" class="menu-item" disabled><Icon name="pencil" /><span class="od-fill">{en ? 'Edit project' : 'Edit proyek'}</span></button>{/if}
+    <button type="button" role="menuitem" class="menu-item" disabled><Icon name="copy" /><span class="od-fill">{en ? 'Clone from template' : 'Salin dari template'}</span></button>
     <hr />
-    <button type="button" class="menu-item" disabled><Icon name={item.status === 'archived' ? 'archive-restore' : 'archive'} /><span class="od-fill">{item.status === 'archived' ? (en ? 'Restore' : 'Pulihkan') : (en ? 'Archive' : 'Arsipkan')}</span></button>
-  </div>
+    <button type="button" role="menuitem" class="menu-item" disabled><Icon name={item.status === 'archived' ? 'archive-restore' : 'archive'} /><span class="od-fill">{item.status === 'archived' ? (en ? 'Restore' : 'Pulihkan') : (en ? 'Archive' : 'Arsipkan')}</span></button>
+  </FloatingMenu>
 {/if}
