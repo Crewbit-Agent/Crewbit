@@ -1,0 +1,13 @@
+/* Shared card-icon standard (#190, owner-approved 2026-12-27). Additive; opendesign/*.css stays byte-identical.
+ * Rule: a decorative card icon renders straight on its card surface (no tile, tint, border, shadow or radius).
+ * Sizes come from one variable, --ic: standard 36px (default), compact 28px, featured 40px. The Skills page is the
+ * visual reference (36px glyph, no wrapper). The doubled class keeps the cascade deterministic against the source
+ * sheets' per-context `.x .tile-icon` rules without !important. Functional backgrounds (.agent-mark avatars,
+ * .pill/.count badges, .ib buttons, active nav, switches) are deliberately NOT touched here. */
+:root .tile-icon.tile-icon{--ic:36px;inline-size:var(--ic);block-size:var(--ic);padding:0;border:0;border-radius:0;background:none;box-shadow:none;backdrop-filter:none}
+:root .tile-icon.tile-icon::before,:root .tile-icon.tile-icon::after{background:none;box-shadow:none}
+:root .tile-icon.tile-icon>.od-icon{inline-size:var(--ic);block-size:var(--ic)}
+:root :is(.empty,.aw-hero) .tile-icon.tile-icon{--ic:40px}
+:root :is(.mon-kpi,.attention-row,.timeline,.rs-worker,.ig-choice,.od-row-top,.version-row,.k-mode-list) .tile-icon.tile-icon{--ic:28px}
+/* Official marks keep their own artwork: no stroke rules, aspect ratio preserved, sized to the same optical box. */
+:root .tile-icon.tile-icon>.brand-logo{inline-size:calc(var(--ic)*.86);block-size:calc(var(--ic)*.86)}

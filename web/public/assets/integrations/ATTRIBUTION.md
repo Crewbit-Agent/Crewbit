@@ -17,10 +17,10 @@ below were identified but their legal wording was not independently reviewed in 
 | `telegram.svg` | Telegram | https://telegram.org/img/t_logo.svg | artwork as published (blue gradient) |
 | `obsidian.svg` | Obsidian Vault | https://obsidian.md/images/obsidian-logo-gradient.svg (terms: https://obsidian.md/brand) | artwork as published |
 | `mcp.svg` | MCP Server | https://modelcontextprotocol.io/favicon.svg (same file as `docs/favicon.svg` in github.com/modelcontextprotocol/modelcontextprotocol) | artwork as published |
+| `hermes-dark.png`, `hermes-light.png` | Hermes Agent | github.com/NousResearch/hermes-agent, `apps/bootstrap-installer/src-tauri/icons/icon.icon/Assets/art-dark.png` and `art-light.png` (the project's own app-icon artwork; repository licence MIT, Copyright (c) 2025 Nous Research). Only downscaled 1024 -> 128 px (sips); no recolouring or redrawing | official dark/light variants swapped by theme; no official vector exists |
 | `opencode.svg` | OpenCode | https://opencode.ai/favicon.svg, inner artwork | artwork as published |
 
 ## Generic icons kept (no suitable, verifiable official asset)
-- **Hermes Agent**: github.com/NousResearch/hermes-agent ships only a README banner PNG; no standalone logo asset.
-- **Codex**: developers.openai.com/codex publishes only a generic favicon PNG; no Codex-specific logo asset was found.
-- **Claude Code**: no Claude Code-specific logo asset found; the Claude/Anthropic marks are not used as a substitute (product-specific asset required).
+- **Codex**: re-checked 2026-12-27. github.com/openai/codex contains no logo asset and developers.openai.com/codex only serves a 48 px favicon that is the generic OpenAI mark on a blue disc, not a Codex product logo. Using it (or `openai.svg`) would present another product's identity.
+- **Claude Code**: re-checked 2026-12-27. github.com/anthropics/claude-code has no logo asset; the only product-labelled image is the docs-site favicon, a Claude spark on an intrinsic dark rounded tile with no stated redistribution licence. It is not bundled; the generic terminal glyph stays until Anthropic publishes a redistributable Claude Code mark.
 - **HTTP Agent Adapter, Custom LLM Provider, Local Markdown, In-app, Email, Webhooks**: generic by design (no product brand).
