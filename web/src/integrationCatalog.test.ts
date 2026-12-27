@@ -63,9 +63,12 @@ import {brandLogos,catalog} from './integrationCatalog';
 
 test('brand logo registry: known ids, local sanitized SVG files, generic fallbacks elsewhere (#149)',()=>{
   const known=new Set<string>(catalog.map(c=>c[0]));
-  expect(Object.keys(brandLogos).sort()).toEqual(['anthropic','discord','github','mcp','obsidian','open_code','openai','telegram']);
+  expect(Object.keys(brandLogos).sort()).toEqual(['anthropic','discord','github','hermes','mcp','obsidian','open_code','openai','telegram']);
   for(const id of Object.keys(brandLogos))expect(known.has(id),id).toBe(true);
-  for(const {file} of Object.values(brandLogos)){
+  // Hermes ships MIT-licensed raster art in dark/light variants (no official vector exists); everything else is SVG.
+  for(const v of ['dark','light'])expect(existsSync(`public/assets/integrations/hermes-${v}.png`),v).toBe(true);
+  for(const {file,kind} of Object.values(brandLogos)){
+    if(kind==='themed')continue;
     const path=`public/assets/integrations/${file}.svg`;
     expect(existsSync(path),path).toBe(true);
     const svg=readFileSync(path,'utf8');
@@ -75,7 +78,8 @@ test('brand logo registry: known ids, local sanitized SVG files, generic fallbac
   // no brand file is registered twice, and entries without a verified official asset keep their glyph
   expect(new Set(Object.values(brandLogos).map(l=>l.file)).size).toBe(Object.keys(brandLogos).length);
   const items=integrationCatalog(undefined,true);
-  for(const id of ['hermes','codex','claude_code','adapter','custom-model','markdown','in-app','email','webhooks'])expect(items.find(m=>m.id===id)?.logo,id).toBeUndefined();
+  for(const id of ['codex','claude_code','adapter','custom-model','markdown','in-app','email','webhooks'])expect(items.find(m=>m.id===id)?.logo,id).toBeUndefined();
+  expect(items.find(m=>m.id==='hermes')?.logo).toEqual({file:'hermes',kind:'themed'});
   expect(items.find(m=>m.id==='github')?.logo).toEqual({file:'github',kind:'mono'});
 });
 

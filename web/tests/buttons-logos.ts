@@ -2,8 +2,8 @@ import { expect, test, type Page } from '@playwright/test';
 import { project, signIn, snap } from './ui-regressions';
 
 // Global button alignment and official integration logos (#149). Registered from foundation.spec.ts.
-const BRANDS = ['open_code', 'mcp', 'anthropic', 'openai', 'github', 'obsidian', 'telegram', 'discord'];
-const GENERIC = ['hermes', 'codex', 'claude_code', 'adapter', 'custom-model', 'markdown', 'in-app', 'email', 'webhooks'];
+const BRANDS = ['hermes', 'open_code', 'mcp', 'anthropic', 'openai', 'github', 'obsidian', 'telegram', 'discord'];
+const GENERIC = ['codex', 'claude_code', 'adapter', 'custom-model', 'markdown', 'in-app', 'email', 'webhooks'];
 const open = async (page: Page, route: string, width: number, height = 900) => {
   await page.setViewportSize({ width, height });
   await page.goto('/#/' + route);
@@ -112,7 +112,7 @@ export function registerButtonLogoTests() {
           const probe = (id: string) => {
             const c = byId(id), tile = c.querySelector('.sys-card-glyph')!.getBoundingClientRect(), logo = c.querySelector('.brand-logo'), icon = c.querySelector('.sys-card-glyph svg.od-icon');
             const el = logo ?? icon!, r = el.getBoundingClientRect(), cs = getComputedStyle(el);
-            return { kind: logo ? 'brand' : 'icon', dx: (r.left + r.right) / 2 - (tile.left + tile.right) / 2, dy: (r.top + r.bottom) / 2 - (tile.top + tile.bottom) / 2, w: r.width, h: r.height, tw: tile.width, th: tile.height, inside: r.left >= tile.left && r.right <= tile.right && r.top >= tile.top && r.bottom <= tile.bottom, img: cs.backgroundImage + ' ' + (cs.maskImage || cs.webkitMaskImage || ''), bg: cs.backgroundColor, cardH: c.getBoundingClientRect().height, cardW: c.getBoundingClientRect().width, ariaHidden: el.getAttribute('aria-hidden') };
+            return { kind: logo ? 'brand' : 'icon', dx: (r.left + r.right) / 2 - (tile.left + tile.right) / 2, dy: (r.top + r.bottom) / 2 - (tile.top + tile.bottom) / 2, w: r.width, h: r.height, tw: tile.width, th: tile.height, inside: r.left >= tile.left && r.right <= tile.right && r.top >= tile.top && r.bottom <= tile.bottom, img: cs.backgroundImage + ' ' + (cs.maskImage || cs.webkitMaskImage || ''), bg: cs.backgroundColor, tileBg: getComputedStyle(c.querySelector('.sys-card-glyph')!).backgroundColor, cardH: c.getBoundingClientRect().height, cardW: c.getBoundingClientRect().width, ariaHidden: el.getAttribute('aria-hidden') };
           };
           return { brands: Object.fromEntries(brands.map((b: string) => [b, probe(b)])), generic: Object.fromEntries(generic.map((b: string) => [b, probe(b)])), sw: document.documentElement.scrollWidth, vw: innerWidth };
         }, { brands: BRANDS.map(b => (b === 'open_code' ? 'open_code' : b)), generic: GENERIC });
@@ -122,15 +122,21 @@ export function registerButtonLogoTests() {
           expect(Math.abs(p.dx), `${id} ${width} ${theme} h-centre`).toBeLessThanOrEqual(0.6);
           expect(Math.abs(p.dy), `${id} ${width} ${theme} v-centre`).toBeLessThanOrEqual(0.6);
           expect(p.inside).toBe(true);
-          expect([p.w, p.h]).toEqual([22, 22]);
-          expect([p.tw, p.th]).toEqual([44, 44]);
-          expect(p.img).toContain(`/assets/integrations/${id === 'open_code' ? 'opencode' : id}.svg`);
+          // card-icon standard (#190): 36px background-free box, official artwork at 0.86 of it, aspect ratio kept
+          expect(p.w).toBeCloseTo(30.96, 1);
+          expect(p.h).toBeCloseTo(30.96, 1);
+          expect([p.tw, p.th]).toEqual([36, 36]);
+          expect(p.tileBg, `${id} tile is transparent`).toBe('rgba(0, 0, 0, 0)');
+          if (id === 'hermes') expect(p.img).toContain(`/assets/integrations/hermes-${theme}.png`);
+          else expect(p.img).toContain(`/assets/integrations/${id === 'open_code' ? 'opencode' : id}.svg`);
           expect(p.ariaHidden).toBe('true');
         }
         for (const id of ['anthropic', 'openai', 'github']) expect(g.brands[id]!.bg, `${id} ${theme}`).toBe(theme === 'dark' ? 'rgb(255, 255, 255)' : 'rgb(0, 0, 0)');
         expect(g.brands.discord!.bg).toBe('rgb(88, 101, 242)');
         for (const [id, p] of Object.entries(g.generic)) {
           expect(p.kind, `${id} keeps its generic icon`).toBe('icon');
+          expect([p.tw, p.th], `${id} generic icon box`).toEqual([36, 36]);
+          expect(p.tileBg, `${id} tile is transparent`).toBe('rgba(0, 0, 0, 0)');
           expect(Math.abs(p.dx)).toBeLessThanOrEqual(0.6);
           expect(Math.abs(p.dy)).toBeLessThanOrEqual(0.6);
         }
@@ -144,6 +150,11 @@ export function registerButtonLogoTests() {
       expect(r.status(), f).toBe(200);
       expect(r.headers()['content-type']).toContain('image/svg');
       expect(await r.text()).not.toMatch(/https?:\/\/(?!www\.w3\.org)|<script|href=/i);
+    }
+    for (const v of ['dark', 'light']) {
+      const r = await page.request.get(`/assets/integrations/hermes-${v}.png`);
+      expect(r.status(), v).toBe(200);
+      expect(r.headers()['content-type']).toContain('image/png');
     }
     expect((await page.request.get('/assets/integrations/ATTRIBUTION.md')).status()).toBe(200);
     await open(page, 'integrations', 1440);

@@ -1,4 +1,4 @@
-/* Owner-approved additive stylesheet (#149): official integration marks inside the existing .sys-card-glyph tile.
+/* Owner-approved additive stylesheet (#149, #190): official integration marks, rendered background-free via card-icons.css.
  * Local same-origin SVGs only (CSP img-src 'self'); no runtime external requests. Sources: public/assets/integrations/ATTRIBUTION.md */
 :root{--brand-mono:#fff}
 :root[data-theme=light]{--brand-mono:#000}
@@ -13,3 +13,6 @@
 .brand-obsidian{--logo:url(/assets/integrations/obsidian.svg)}
 .brand-telegram{--logo:url(/assets/integrations/telegram.svg)}
 .brand-discord{--logo:url(/assets/integrations/discord.svg)}
+.brand-logo.themed{background-image:var(--logo-dark);background-size:contain;background-position:center;background-repeat:no-repeat}
+:root[data-theme=light] .brand-logo.themed{background-image:var(--logo-light)}
+.brand-hermes{--logo-dark:url(/assets/integrations/hermes-dark.png);--logo-light:url(/assets/integrations/hermes-light.png)}

@@ -41,8 +41,9 @@ export const providerProtocol:Readonly<Record<string,readonly [string,string]>>=
 // Single source of truth for integration marks. Only verified official assets (see
 // public/assets/integrations/ATTRIBUTION.md) are listed; every other integration keeps its generic glyph from `catalog`.
 // kind: 'color' paints the artwork as shipped; 'mono' paints the official one-colour mark in the theme's black/white;
-// 'discord' paints the official mark in Discord's blurple. Files live in public/assets/integrations/<file>.svg.
-export const brandLogos:Readonly<Record<string,{file:string;kind:'color'|'mono'|'discord'}>>={
+// 'discord' paints the official mark in Discord's blurple; 'themed' swaps the official dark/light raster variants (hermes-dark.png / hermes-light.png). Files live in public/assets/integrations/<file>.svg.
+export const brandLogos:Readonly<Record<string,{file:string;kind:'color'|'mono'|'discord'|'themed'}>>={
+  hermes:{file:'hermes',kind:'themed'},
   open_code:{file:'opencode',kind:'color'},
   mcp:{file:'mcp',kind:'color'},
   anthropic:{file:'anthropic',kind:'mono'},
