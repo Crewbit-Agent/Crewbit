@@ -4380,6 +4380,8 @@ export interface components {
             row_version: number;
             created_at: number;
             updated_at: number;
+            /** @description Notification integration instance that receives this member's reports; null means Notification In-app. */
+            report_channel_integration_id?: string | null;
         };
         CrewAssignedSkill: {
             skill_id: string;
@@ -4411,9 +4413,11 @@ export interface components {
         };
         CrewFields: {
             name?: string;
+            /** @description Optional internal title; defaults to 'Crew Member'. Grants no authority. */
             role?: string;
             avatar?: string;
             description?: string;
+            /** @description Required (1-4000 characters) when creating a member that is not a duplicate. */
             responsibilities?: string;
             objectives?: string;
             instructions?: string;
@@ -4423,12 +4427,16 @@ export interface components {
             manager_id?: string;
             /** @enum {string} */
             brain_mode?: "none" | "integration" | "engine_managed";
+            /** @description Empty selects Notification In-app; otherwise an enabled notification integration instance that opted in to alerts. */
+            report_channel_integration_id?: string;
         };
         CrewEdit: {
             name?: string;
+            /** @description Optional internal title; defaults to 'Crew Member'. Grants no authority. */
             role?: string;
             avatar?: string;
             description?: string;
+            /** @description Required (1-4000 characters) when creating a member that is not a duplicate. */
             responsibilities?: string;
             objectives?: string;
             instructions?: string;
@@ -4439,6 +4447,8 @@ export interface components {
             /** @enum {string} */
             brain_mode?: "none" | "integration" | "engine_managed";
             row_version: number;
+            /** @description Empty selects Notification In-app; otherwise an enabled notification integration instance that opted in to alerts. */
+            report_channel_integration_id?: string;
         };
         CrewEnabled: {
             enabled: boolean;

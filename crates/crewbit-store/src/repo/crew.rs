@@ -38,7 +38,11 @@ pub const NON_ENGINE_KINDS: [&str; 10] = [
     "discord",
     "webhooks",
 ];
+/// Integration kinds that can deliver Crew reports; Notification In-app is the implicit default (no reference).
+pub const NOTIFY_KINDS: [&str; 4] = ["telegram", "discord", "email", "webhooks"];
 pub const BRAIN_KINDS: [&str; 3] = ["anthropic", "openai", "custom-model"];
+/// Neutral internal title used when none is given (the owner no longer types one).
+pub const DEFAULT_ROLE: &str = "Crew Member";
 pub const MAX_SKILLS: i64 = 64;
 
 #[derive(Debug)]
@@ -108,6 +112,7 @@ pub struct CrewMember {
     pub brain_integration_id: Option<String>,
     pub brain_model: Option<String>,
     pub manager_id: Option<String>,
+    pub report_channel_integration_id: Option<String>,
     pub recruited_by: Option<String>,
     pub duplicated_from: Option<String>,
     pub creation_source: String,
@@ -120,7 +125,7 @@ pub struct CrewMember {
 }
 macro_rules! cols {
     () => {
-        "id,name,role,avatar,description,responsibilities,objectives,instructions,enabled,engine_integration_id,brain_mode,brain_integration_id,brain_model,manager_id,recruited_by,duplicated_from,creation_source,created_by_kind,created_by_id,archived_at,row_version,created_at,updated_at"
+        "id,name,role,avatar,description,responsibilities,objectives,instructions,enabled,engine_integration_id,brain_mode,brain_integration_id,brain_model,manager_id,report_channel_integration_id,recruited_by,duplicated_from,creation_source,created_by_kind,created_by_id,archived_at,row_version,created_at,updated_at"
     };
 }
 
@@ -140,6 +145,8 @@ pub struct Fields {
     pub brain_integration_id: Option<String>,
     pub brain_model: Option<String>,
     pub manager_id: Option<String>,
+    /// Empty string selects Notification In-app; otherwise a notification integration instance.
+    pub report_channel_integration_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
@@ -262,7 +269,11 @@ impl CrewRepository {
             m.name = text(v, "name", 1, 80)?;
         }
         if let Some(v) = &f.role {
-            m.role = text(v, "role", 1, 80)?;
+            // The title is internal metadata (the table requires one); it is optional input and never grants authority.
+            m.role = text(v, "role", 0, 80)?;
+            if m.role.is_empty() {
+                DEFAULT_ROLE.clone_into(&mut m.role);
+            }
         }
         if let Some(v) = &f.avatar {
             m.avatar = text(v, "avatar", 0, 32)?;
@@ -271,7 +282,7 @@ impl CrewRepository {
             m.description = text(v, "description", 0, 600)?;
         }
         if let Some(v) = &f.responsibilities {
-            m.responsibilities = text(v, "responsibilities", 0, 4000)?;
+            m.responsibilities = text(v, "responsibilities", 1, 4000)?;
         }
         if let Some(v) = &f.objectives {
             m.objectives = text(v, "objectives", 0, 4000)?;
@@ -321,6 +332,13 @@ impl CrewRepository {
             // Engine-managed or no Brain: stale provider references are dropped, never kept hidden.
             m.brain_integration_id = None;
             m.brain_model = None;
+        } else if m.brain_integration_id.is_none() {
+            return Err(CrewError::bad(
+                "brain_integration_id",
+                "CREW_BRAIN_PROVIDER_REQUIRED",
+            ));
+        } else if m.brain_model.is_none() {
+            return Err(CrewError::bad("brain_model", "CREW_MODEL_REQUIRED"));
         } else if let (Some(i), Some(model)) = (&m.brain_integration_id, &m.brain_model) {
             // An exact identifier must be one the integration actually discovered or the owner configured.
             let known: Option<i64> = sqlx::query_scalar(
@@ -360,6 +378,36 @@ impl CrewRepository {
                 m.manager_id = Some(v.clone());
             }
         }
+        if let Some(v) = &f.report_channel_integration_id {
+            if v.is_empty() {
+                m.report_channel_integration_id = None;
+            } else if m.report_channel_integration_id.as_ref() != Some(v) {
+                // Only a newly chosen channel is checked; a saved reference that later became unavailable is kept as-is.
+                let row: Option<(String, bool, Option<i64>)> = sqlx::query_as(
+                    "SELECT kind, enabled, json_extract(config_json,'$.notify_alerts') FROM integrations WHERE id=?",
+                )
+                .bind(v)
+                .fetch_optional(&mut *c)
+                .await?;
+                match row {
+                    Some((kind, enabled, alerts)) if NOTIFY_KINDS.contains(&kind.as_str()) => {
+                        if !enabled || alerts != Some(1) {
+                            return Err(CrewError::bad(
+                                "report_channel_integration_id",
+                                "CREW_REPORT_CHANNEL_UNAVAILABLE",
+                            ));
+                        }
+                    }
+                    _ => {
+                        return Err(CrewError::bad(
+                            "report_channel_integration_id",
+                            "CREW_REPORT_CHANNEL_INVALID",
+                        ));
+                    }
+                }
+                m.report_channel_integration_id = Some(v.clone());
+            }
+        }
         Ok(())
     }
 
@@ -374,7 +422,7 @@ impl CrewRepository {
     async fn write(c: &mut sqlx::SqliteConnection, m: &CrewMember, expect: i64) -> R<()> {
         let r = sqlx::query(
             "UPDATE crew_members SET name=?,role=?,avatar=?,description=?,responsibilities=?,objectives=?,instructions=?,
-             engine_integration_id=?,brain_mode=?,brain_integration_id=?,brain_model=?,manager_id=?,
+             engine_integration_id=?,brain_mode=?,brain_integration_id=?,brain_model=?,manager_id=?,report_channel_integration_id=?,
              row_version=row_version+1,updated_at=? WHERE id=? AND row_version=?",
         )
         .bind(&m.name)
@@ -389,6 +437,7 @@ impl CrewRepository {
         .bind(&m.brain_integration_id)
         .bind(&m.brain_model)
         .bind(&m.manager_id)
+        .bind(&m.report_channel_integration_id)
         .bind(now())
         .bind(&m.id)
         .bind(expect)
@@ -421,7 +470,7 @@ impl CrewRepository {
         let mut m = CrewMember {
             id: uuid::Uuid::new_v4().to_string(),
             name: String::new(),
-            role: String::new(),
+            role: DEFAULT_ROLE.to_owned(),
             avatar: String::new(),
             description: String::new(),
             responsibilities: String::new(),
@@ -433,6 +482,7 @@ impl CrewRepository {
             brain_integration_id: None,
             brain_model: None,
             manager_id: None,
+            report_channel_integration_id: None,
             recruited_by: None,
             duplicated_from: duplicated_from.map(str::to_owned),
             creation_source: source.to_owned(),
@@ -443,14 +493,21 @@ impl CrewRepository {
             created_at: t,
             updated_at: t,
         };
-        if f.name.is_none() || f.role.is_none() {
-            return Err(CrewError::bad("name", "CREW_NAME_ROLE_REQUIRED"));
+        if f.name.is_none() {
+            return Err(CrewError::bad("name", "CREW_NAME_REQUIRED"));
+        }
+        // A copy inherits what the source already has; every other new member must state what it is responsible for.
+        if duplicated_from.is_none() && f.responsibilities.is_none() {
+            return Err(CrewError::bad(
+                "responsibilities",
+                "CREW_RESPONSIBILITIES_REQUIRED",
+            ));
         }
         Self::apply(&mut tx, &mut m, f).await?;
         sqlx::query(concat!(
             "INSERT INTO crew_members(",
             cols!(),
-            ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+            ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
         ))
         .bind(&m.id)
         .bind(&m.name)
@@ -466,6 +523,7 @@ impl CrewRepository {
         .bind(&m.brain_integration_id)
         .bind(&m.brain_model)
         .bind(&m.manager_id)
+        .bind(&m.report_channel_integration_id)
         .bind(&m.recruited_by)
         .bind(&m.duplicated_from)
         .bind(&m.creation_source)
@@ -666,7 +724,7 @@ impl CrewRepository {
             role: Some(src.role.clone()),
             avatar: Some(src.avatar.clone()),
             description: Some(src.description.clone()),
-            responsibilities: Some(src.responsibilities.clone()),
+            responsibilities: Some(src.responsibilities.clone()).filter(|r| !r.is_empty()),
             objectives: Some(src.objectives.clone()),
             instructions: Some(src.instructions.clone()),
             engine_integration_id: src.engine_integration_id.clone(),
@@ -674,6 +732,7 @@ impl CrewRepository {
             brain_integration_id: src.brain_integration_id.clone(),
             brain_model: src.brain_model.clone(),
             manager_id: None,
+            report_channel_integration_id: None,
         };
         let copy = Self::create(pool, actor, &f, "duplicated", Some(id)).await?;
         sqlx::query(
@@ -682,7 +741,14 @@ impl CrewRepository {
         )
         .bind(&copy.id).bind(actor.kind).bind(actor.id).bind(now()).bind(id)
         .execute(pool).await?;
-        Ok(copy)
+        if src.report_channel_integration_id.is_some() {
+            sqlx::query("UPDATE crew_members SET report_channel_integration_id=? WHERE id=?")
+                .bind(&src.report_channel_integration_id)
+                .bind(&copy.id)
+                .execute(pool)
+                .await?;
+        }
+        Self::get(pool, &copy.id).await.map(|d| d.member)
     }
 
     /// Assign a Skill (pinned to its current revision). Assigning grants no permission.
@@ -992,6 +1058,7 @@ mod tests {
         Fields {
             name: Some(name.into()),
             role: Some(role.into()),
+            responsibilities: Some("Does the work.".into()),
             ..Fields::default()
         }
     }
@@ -1400,5 +1467,76 @@ mod tests {
         .await
         .unwrap();
         assert_eq!((m.brain_integration_id, m.brain_model), (None, None));
+    }
+
+    #[tokio::test]
+    async fn role_is_optional_responsibilities_required_and_report_channel_is_validated() {
+        let (s, _d) = store().await;
+        let p = &s.pool;
+        let no_role = Fields {
+            name: Some("Ro".into()),
+            responsibilities: Some("Reviews.".into()),
+            ..Fields::default()
+        };
+        let m = CrewRepository::create(p, Actor::OWNER, &no_role, "human", None)
+            .await
+            .unwrap();
+        assert_eq!(m.role, DEFAULT_ROLE);
+        assert_eq!(m.report_channel_integration_id, None);
+        let bare = Fields {
+            name: Some("Bare".into()),
+            ..Fields::default()
+        };
+        assert!(matches!(
+            CrewRepository::create(p, Actor::OWNER, &bare, "human", None).await,
+            Err(CrewError::Invalid {
+                code: "CREW_RESPONSIBILITIES_REQUIRED",
+                ..
+            })
+        ));
+        let sets = |id: &str| Fields {
+            report_channel_integration_id: Some(id.into()),
+            ..Fields::default()
+        };
+        integration(p, "tg", "telegram", "connected", "{}").await;
+        integration(p, "gh", "github", "connected", "{}").await;
+        // not opted in for alerts, wrong kind, unknown
+        for (id, code) in [
+            ("tg", "CREW_REPORT_CHANNEL_UNAVAILABLE"),
+            ("gh", "CREW_REPORT_CHANNEL_INVALID"),
+            ("nope", "CREW_REPORT_CHANNEL_INVALID"),
+        ] {
+            let v = ver(p, &m.id).await;
+            assert!(
+                matches!(CrewRepository::update(p, Actor::OWNER, &m.id, &sets(id), v).await,
+                    Err(CrewError::Invalid { code: c, .. }) if c == code),
+                "{id}"
+            );
+        }
+        sqlx::query("UPDATE integrations SET config_json='{\"notify_alerts\":true}' WHERE id='tg'")
+            .execute(p)
+            .await
+            .unwrap();
+        let v = ver(p, &m.id).await;
+        let u = CrewRepository::update(p, Actor::OWNER, &m.id, &sets("tg"), v)
+            .await
+            .unwrap();
+        assert_eq!(u.report_channel_integration_id.as_deref(), Some("tg"));
+        // it is independent of the manager reference, survives the channel being disabled, and can return to In-app
+        sqlx::query("UPDATE integrations SET enabled=0,status='disabled' WHERE id='tg'")
+            .execute(p)
+            .await
+            .unwrap();
+        let v = ver(p, &m.id).await;
+        let u = CrewRepository::update(p, Actor::OWNER, &m.id, &sets("tg"), v)
+            .await
+            .unwrap();
+        assert_eq!(u.report_channel_integration_id.as_deref(), Some("tg"));
+        assert_eq!(u.manager_id, None);
+        let v = ver(p, &m.id).await;
+        let u = CrewRepository::update(p, Actor::OWNER, &m.id, &sets(""), v)
+            .await
+            .unwrap();
+        assert_eq!(u.report_channel_integration_id, None);
     }
 }

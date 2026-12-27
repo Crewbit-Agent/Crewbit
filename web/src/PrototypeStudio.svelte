@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Req from './Req.svelte';
   import {onMount,onDestroy} from 'svelte';
   import Icon from './Icon.svelte';
   import DialogClose from './DialogClose.svelte';
@@ -257,7 +258,7 @@
   <div class="dialog-head"><h2 id="page-title">{add}</h2><DialogClose {en} /></div>
   <form on:submit|preventDefault={create}><div class="dialog-body"><div class="od-stack g12">
     {#if error}<p role="alert">{error}</p>{/if}
-    <label class="od-field field">{en?'Name':'Nama'}<input id="field-name" required maxlength="100" bind:value={title}/></label>
-    <label class="od-field field">{en?'Path':'Jalur'}<input id="field-path" required pattern="[a-z0-9][a-z0-9_\-]*" maxlength="80" bind:value={slug}/></label>
+    <label class="od-field field"><span>{en?'Name':'Nama'}<Req {en}/></span><input id="field-name" required maxlength="100" bind:value={title}/></label>
+    <label class="od-field field"><span>{en?'Path':'Jalur'}<Req {en}/></span><input id="field-path" required pattern="[a-z0-9][a-z0-9_\-]*" maxlength="80" bind:value={slug}/></label>
   </div></div><div class="dialog-foot"><button class="btn secondary" type="button" disabled={busy} on:click={()=>dialog.close()}>{en?'Cancel':'Batal'}</button><button class="btn primary" disabled={busy||!title.trim()}>{en?'Create':'Buat'}</button></div></form>
 </dialog>

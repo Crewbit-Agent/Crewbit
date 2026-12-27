@@ -3,3 +3,52 @@
 .cr-section>legend{padding:0;margin-block-end:8px;font-weight:700;font-size:var(--body)}
 .cr-avatar{font-size:26px;line-height:1;font-weight:700;color:var(--text)}
 datalist{display:none}
+/* Create/Edit form (#186): compact identity row, integration choices and the Skill selector. Tokens only. */
+.cr-row{display:grid;grid-template-columns:minmax(0,1fr) 96px;gap:12px}
+.cr-choices{display:grid;gap:6px}
+.cr-choice{display:flex;align-items:center;gap:10px;min-width:0;padding:8px 10px;border:1px solid var(--line);border-radius:12px;background:var(--surface);cursor:pointer}
+.cr-choice:hover{border-color:color-mix(in srgb,var(--primary) 40%,var(--line))}
+.cr-choice.on{border-color:var(--primary);background:color-mix(in srgb,var(--primary) 9%,var(--surface))}
+.cr-choice:focus-within{outline:2px solid var(--focus);outline-offset:1px}
+.cr-choice input,.cr-skill input{flex:none;width:16px;height:16px;margin:0;accent-color:var(--primary)}
+.cr-choice input{order:3;margin-inline-start:auto}
+.cr-mark{display:grid;place-items:center;flex:none;width:24px;height:24px;color:var(--secondary)}
+.cr-mark .brand-logo{width:20px;height:20px}
+.cr-choice-text{display:grid;min-width:0;line-height:1.3}
+.cr-choice-text b{font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cr-choice-text small{color:var(--secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cr-choice-text .cr-note{color:var(--danger)}
+.cr-hint{color:var(--secondary);font-size:var(--sm)}
+.cr-warn{color:var(--danger);font-size:var(--sm)}
+.cr-skills{display:grid;gap:10px;min-width:0}
+.cr-skill-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.cr-chips{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none}
+.cr-chip{display:inline-flex;align-items:center;gap:4px;max-width:100%;padding:3px 4px 3px 10px;border:1px solid color-mix(in srgb,var(--primary) 45%,var(--line));border-radius:var(--pill);background:color-mix(in srgb,var(--primary) 9%,var(--surface));font-size:var(--sm)}
+.cr-chip>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cr-chip small{color:var(--secondary)}
+.cr-chip.cr-off{border-color:var(--danger)}
+.cr-chip-x{display:grid;place-items:center;width:20px;height:20px;border-radius:50%;color:var(--secondary)}
+.cr-chip-x:hover{background:var(--subtle);color:var(--text)}
+.cr-origins{flex-wrap:wrap;gap:6px}
+.cr-origins .aw-stat-chip{min-height:32px;padding:4px 10px}
+.cr-skill-tools{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
+.cr-skill-tools .drop{min-width:0;max-width:200px}
+.cr-clear{min-height:28px;width:28px;padding:0}
+.cr-skill-list{display:grid;gap:4px;max-height:244px;overflow:auto;padding-right:2px;overscroll-behavior:contain}
+.cr-skill{display:flex;align-items:center;gap:10px;min-width:0;padding:6px 10px;border:1px solid transparent;border-radius:10px;cursor:pointer}
+.cr-skill:hover{background:var(--subtle)}
+.cr-skill.on{border-color:color-mix(in srgb,var(--primary) 45%,var(--line));background:color-mix(in srgb,var(--primary) 9%,var(--surface))}
+.cr-skill:focus-within{outline:2px solid var(--focus);outline-offset:-1px}
+.cr-skill.cr-off .cr-skill-text small{color:var(--danger)}
+.cr-skill-icon{display:grid;place-items:center;flex:none;width:24px;height:24px;color:var(--secondary)}
+.cr-skill.on .cr-skill-icon{color:var(--primary)}
+.cr-skill-text{display:grid;flex:1;min-width:0;line-height:1.3}
+.cr-skill-text b{font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cr-skill-text small{color:var(--secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cr-skill-empty{margin:6px 2px}
+.sk-dialog form .field-error,.cr-err{color:var(--danger);font-size:var(--sm)}
+.cr-chip small{margin-inline-start:4px}
+.cr-skill-text small code{font-size:inherit}
+.cr-choice input,.cr-skill input{align-self:center;min-height:0;padding:0;border-radius:50%}
+.cr-skill input{border-radius:4px}
+@media (max-width:520px){.cr-skill-tools{grid-template-columns:minmax(0,1fr)}.cr-skill-tools .drop{max-width:none}.cr-row{grid-template-columns:minmax(0,1fr) 84px}}

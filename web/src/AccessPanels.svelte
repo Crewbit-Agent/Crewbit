@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Req from './Req.svelte';
   import Icon from './Icon.svelte';
   import AuthIcon from './AuthIcon.svelte';
   import {changePassword,hasSessionToken} from './lib/api/auth';
@@ -47,7 +48,7 @@
             {@const invalid = mismatch && slot === 'confirm'}
             {@const title = slot === 'next' ? (en ? 'New password' : 'Password baru') : slot === 'confirm' ? (en ? 'Confirm new password' : 'Konfirmasi password baru') : (en?'Current password':'Password saat ini')}
             <div class="field od-field">
-              <label for={id}>{title}</label>
+              <label for={id}>{title}<Req {en}/></label>
               <div class="cb-auth-input">
                 <input type={visible[slot] ? 'text' : 'password'} {id} data-auth-field={slot}
                   autocomplete={slot!=='current' ? 'new-password' : 'current-password'} autocapitalize="none" spellcheck="false"

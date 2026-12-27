@@ -113,3 +113,8 @@ Root cause of the clipped Skill menus: the menu was a `position:absolute` child 
 
 ## Additive stylesheet: Crew management (#186)
 `web/src/crew.css` (additive, imported last; `opendesign/*.css` stays byte-identical) only adds editor fieldset spacing, the Crew avatar (`.cr-avatar`, a functional avatar background) and hides the helper `datalist`. Crew cards reuse the approved Skills card classes, card icons follow the #190 rules and the card menu is the shared `FloatingMenu`. No token, layout, typography or source selector is changed.
+
+## Approved deviation: mandatory-field indicator and Crew form components (#186, owner directive 2026-12-27)
+- **Mandatory fields**: `web/src/Req.svelte` renders one red asterisk (existing `.required` rule, `var(--danger)`) right after the label text plus a screen-reader word, and the control keeps `required`/`aria-required`. It is applied only where validation really rejects an empty value, in the Crew, Skill, Knowledge, Wiki, Catalog, Automation, Prototype, Roadmap and change-password forms (the accepted login/setup screen keeps its approved snapshot baseline and is not changed without an owner decision); forms that already used `<span class="required">*</span>` keep it.
+- `web/src/crew.css` (additive) also styles `ChoiceList.svelte` (compact radio rows with official brand logos or Apple-inspired glyphs, no icon backgrounds) and `SkillPicker.svelte` (reuses `.search`, `.drop` and the Skills page `.aw-stat-chip` origin filters; neutral metadata, green only for selection). Tokens only; no new colours.
+

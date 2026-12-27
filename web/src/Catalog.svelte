@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Req from './Req.svelte';
   import {onMount} from 'svelte';
   import Icon from './Icon.svelte';
   import DialogClose from './DialogClose.svelte';
@@ -141,9 +142,9 @@
     <form on:submit|preventDefault={()=>write()}>
       <div class="dialog-body"><div class="od-stack g16">
         {#if error}<p role="alert">{error}</p>{/if}
-        <label class="od-field field">{en?'Template name':'Nama template'}<input id="field-title" required maxlength="120" disabled={busy} bind:value={title}/></label>
+        <label class="od-field field"><span>{en?'Template name':'Nama template'}<Req {en}/></span><input id="field-title" required maxlength="120" disabled={busy} bind:value={title}/></label>
         <label class="od-field field">{en?'Category':'Kategori'}<select id="field-kind" disabled={busy||!!active} bind:value={category}>{#each Object.entries(kinds) as [key,label] (key)}<option value={key}>{label[en?0:1]}</option>{/each}</select></label>
-        <label class="od-field field">Markdown<textarea id="field-body" rows="11" required maxlength="30000" disabled={busy} bind:value={body}></textarea></label>
+        <label class="od-field field"><span>Markdown<Req {en}/></span><textarea id="field-body" rows="11" required maxlength="30000" disabled={busy} bind:value={body}></textarea></label>
       </div></div>
       <div class="dialog-foot"><button type="button" class="btn secondary" disabled={busy} on:click={()=>modal.close()}>{close}</button><button class="btn primary" disabled={busy||!title.trim()||!body.trim()}>{en?'Save':'Simpan'}</button></div>
     </form>

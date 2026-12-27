@@ -47,7 +47,12 @@ type Msg = [string, string];
 const MESSAGES: Record<string, Msg> = {
   CREW_FIELD_LENGTH: ['A field is empty or too long.', 'Ada kolom yang kosong atau terlalu panjang.'],
   CREW_FIELD_CONTROL_CHARACTER: ['A field contains control characters.', 'Ada kolom yang berisi karakter kontrol.'],
-  CREW_NAME_ROLE_REQUIRED: ['Name and role are required.', 'Nama dan peran wajib diisi.'],
+  CREW_NAME_REQUIRED: ['Enter a name.', 'Isi nama.'],
+  CREW_RESPONSIBILITIES_REQUIRED: ['Describe the responsibilities.', 'Isi tanggung jawab.'],
+  CREW_BRAIN_PROVIDER_REQUIRED: ['Select a Brain provider.', 'Pilih penyedia Brain.'],
+  CREW_MODEL_REQUIRED: ['Enter a model.', 'Isi model.'],
+  CREW_REPORT_CHANNEL_INVALID: ['That notification channel is not valid.', 'Kanal notifikasi itu tidak valid.'],
+  CREW_REPORT_CHANNEL_UNAVAILABLE: ['That notification channel is not enabled for alerts.', 'Kanal notifikasi itu tidak diaktifkan untuk alert.'],
   CREW_MANAGER_SELF: ['A Crew Member cannot report to themselves.', 'Crew Member tidak dapat melapor ke dirinya sendiri.'],
   CREW_MANAGER_CYCLE: ['That manager would create a reporting loop.', 'Manajer itu akan membuat siklus pelaporan.'],
   CREW_MANAGER_INVALID: ['The selected manager does not exist or is archived.', 'Manajer yang dipilih tidak ada atau diarsipkan.'],
@@ -85,6 +90,9 @@ export const reasonText = (code: string, en: boolean) => (REASONS[code] ? REASON
 export const readinessLabel = (s: string, en: boolean) =>
   ({ draft: ['Draft', 'Draf'], incomplete: ['Incomplete', 'Belum lengkap'], ready: ['Ready', 'Siap'], unavailable: ['Unavailable', 'Tidak tersedia'], disabled: ['Disabled', 'Nonaktif'] } as Record<string, Msg>)[s]?.[en ? 0 : 1] ?? s;
 export const readinessTone = (s: string) => (s === 'ready' ? 'success' : s === 'unavailable' ? 'warning' : 'neutral');
-export const ROLE_SUGGESTIONS = ['CEO', 'CTO', 'Product Manager', 'Project Manager', 'System Architect', 'UI/UX Designer', 'Backend Developer', 'Frontend Developer', 'Mobile Developer', 'QA Engineer', 'Security Engineer', 'DevOps Engineer', 'Technical Writer'];
+/** Internal title the backend assigns when none is given; the form no longer asks for one. */
+export const DEFAULT_ROLE = 'Crew Member';
+/** Integration kinds that can deliver reports; Notification In-app is the implicit default and has no instance. */
+export const NOTIFY_KINDS = ['telegram', 'discord', 'email', 'webhooks'];
 export const ENGINE_KINDS = ['hermes', 'open_code', 'codex', 'claude_code', 'adapter', 'custom'];
 export const BRAIN_KINDS = ['anthropic', 'openai', 'custom-model'];

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Req from './Req.svelte';
   import {onMount} from 'svelte';
   import Icon from './Icon.svelte';
   import DialogClose from './DialogClose.svelte';
@@ -286,9 +287,9 @@
       <p>{en?'Local draft only. Execution is unavailable.':'Hanya draf lokal. Eksekusi tidak tersedia.'}</p>
       {#if error}<p role="alert">{error}</p>{/if}
       {#if editing}
-        <label class="od-field field">{en?'Name':'Nama'}<input required maxlength="100" id="field-name" bind:value={name} disabled={busy}/></label>
+        <label class="od-field field"><span>{en?'Name':'Nama'}<Req {en}/></span><input required maxlength="100" id="field-name" bind:value={name} disabled={busy}/></label>
         {#if !agent}<label class="od-field field">{en?'Category':'Kategori'}<select id="field-category" bind:value={category} disabled={busy}>{#each categories[kind] as k (k)}<option value={k}>{en?k:labels[k]??k}</option>{/each}</select></label>{/if}
-        <label class="od-field field">{agent?(en?'Instructions':'Instruksi'):skill?'SKILL.md':en?'Steps (one per line, up to 32, 200 characters each)':'Langkah (satu per baris, maksimal 32, masing-masing 200 karakter)'}
+        <label class="od-field field"><span>{agent?(en?'Instructions':'Instruksi'):skill?'SKILL.md':en?'Steps (one per line, up to 32, 200 characters each)':'Langkah (satu per baris, maksimal 32, masing-masing 200 karakter)'}<Req {en}/></span>
           <textarea required rows="10" maxlength="30000" id="field-content" bind:value={content} disabled={busy}></textarea>
         </label>
       {:else}

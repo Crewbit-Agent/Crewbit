@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
+import { createServer } from 'node:http';
 import { signIn, snap } from './ui-regressions';
 
 // Functional Crew Management, slice 1 (#186). Registered from foundation.spec.ts so it shares the disposable Rust server.
@@ -28,10 +29,21 @@ export function registerCrewTests() {
       expect((await page.request.post('/api/v1/crew', { headers: { origin }, data: { name: 'No Csrf', role: 'QA' } })).status()).toBe(403);
       const h = await headersFor(page, origin);
       const post = async (path: string, data: Json = {}) => page.request.post(path, { headers: h, data });
-      const mk = async (name: string, extra: Json = {}) => (await (await post('/api/v1/crew', { name, role: 'Engineer', ...extra })).json()) as Json & { id: string; row_version: number };
+      const patch0 = (id: string, data: Json) => page.request.patch(`/api/v1/crew/${id}`, { headers: h, data });
+      const mk = async (name: string, extra: Json = {}) => (await (await post('/api/v1/crew', { name, role: 'Engineer', responsibilities: 'Owns the work.', ...extra })).json()) as Json & { id: string; row_version: number };
       // identity validation and unknown fields
       expect((await post('/api/v1/crew', { name: '', role: 'x' })).status()).toBe(400);
       expect((await post('/api/v1/crew', { name: 'x', role: 'x', permissions: ['everything'] })).status()).toBe(422);
+      // Role is optional internal metadata; Responsibilities and (when a provider Brain is chosen) its provider/model are required
+      let r0 = await post('/api/v1/crew', { name: 'Needs Duties' });
+      expect([r0.status(), (await r0.json()).field_errors?.[0]?.code]).toEqual([400, 'CREW_RESPONSIBILITIES_REQUIRED']);
+      const norole = await (await post('/api/v1/crew', { name: 'Api NoRole', responsibilities: 'Reviews.' })).json();
+      expect([norole.role, norole.report_channel_integration_id]).toEqual(['Crew Member', null]);
+      r0 = await patch0(norole.id, { row_version: norole.row_version, brain_mode: 'integration' });
+      expect([r0.status(), (await r0.json()).field_errors?.[0]?.code]).toEqual([400, 'CREW_BRAIN_PROVIDER_REQUIRED']);
+      r0 = await patch0(norole.id, { row_version: norole.row_version, report_channel_integration_id: 'nope' });
+      expect([r0.status(), (await r0.json()).field_errors?.[0]?.code]).toEqual([400, 'CREW_REPORT_CHANNEL_INVALID']);
+      expect((await page.request.delete(`/api/v1/crew/${norole.id}`, { headers: h })).status()).toBe(204);
       const ada = await mk('Api Ada', { role: 'CEO' });
       expect(ada).toMatchObject({ creation_source: 'human', created_by_kind: 'owner', enabled: true });
       const bo = await mk('Api Bo', { role: 'CTO', manager_id: ada.id });
@@ -104,7 +116,7 @@ export function registerCrewTests() {
       await page.locator('[data-action=crNew]').first().click();
       const dlg = page.locator('dialog[open]');
       await dlg.locator('#cr-name').fill('Ui Ada');
-      await dlg.locator('#cr-role-input').fill('Backend Developer');
+      await dlg.locator('#cr-responsibilities').fill('Builds the API.');
       await dlg.locator('#cr-description').fill('Builds the API.');
       await dlg.locator('#cr-skill-query').fill('debugging');
       await dlg.locator('[data-crew-skill=debugging]').check();
@@ -123,13 +135,13 @@ export function registerCrewTests() {
       // second member reports to the first; reporting loops are refused with a clear message
       await page.locator('[data-action=crNew]').first().click();
       await dlg.locator('#cr-name').fill('Ui Bo');
-      await dlg.locator('#cr-role-input').fill('QA Engineer');
-      await dlg.locator('#cr-manager').selectOption({ label: 'Ui Ada · Backend Developer' });
+      await dlg.locator('#cr-responsibilities').fill('Tests the API.');
+      await dlg.locator('#cr-manager').selectOption({ label: 'Ui Ada' });
       await dlg.locator('[data-action=crSave]').click();
       await expect(card(page, 'Ui Bo')).toContainText('Reports to Ui Ada');
       await card(page, 'Ui Ada').locator('[data-action=crMenu]').click();
       await page.locator('.fm-menu [data-action=crEdit]').click();
-      await dlg.locator('#cr-manager').selectOption({ label: 'Ui Bo · QA Engineer' });
+      await dlg.locator('#cr-manager').selectOption({ label: 'Ui Bo' });
       await dlg.locator('[data-action=crSave]').click();
       await expect(dlg.locator('[data-cr-error]')).toContainText('reporting loop');
       await page.keyboard.press('Escape');
@@ -186,6 +198,183 @@ export function registerCrewTests() {
         const list = (await (await page.request.get('/api/v1/crew?q=' + encodeURIComponent(name))).json()).items as Array<{ id: string }>;
         for (const m of list) await page.request.delete(`/api/v1/crew/${m.id}`, { headers: h });
       }
+    });
+
+    test('Create/Edit form: required indicators, trimmed sections, report channels and the Skill selector (#186)', async ({ page, baseURL }) => {
+      test.setTimeout(240_000);
+      const origin = new URL(baseURL!).origin;
+      await signIn(page, origin);
+      const h = await headersFor(page, origin);
+      // a disposable loopback receiver (not an external service) lets one webhook channel become genuinely connected
+      const receiver = createServer((_q, res) => { res.statusCode = 204; res.end(); });
+      await new Promise<void>(r => receiver.listen(0, '127.0.0.1', r));
+      const port = (receiver.address() as { port: number }).port;
+      const mkInt = async (name: string, connect: boolean) => {
+        const r = await page.request.post('/api/v1/integrations', { headers: h, data: { kind: 'webhooks', name, config: { url: `http://127.0.0.1:${port}/hook`, allow_local: true, notify_alerts: true }, secret: 'k'.repeat(24) } });
+        const id = (await r.json()).id as string;
+        if (connect) await page.request.post(`/api/v1/integrations/${id}/connect`, { headers: h, data: {} });
+        return id;
+      };
+      const hot = await mkInt('Ops hook', true);
+      const cold = await mkInt('Cold hook', false);
+      const skill = async (name: string) => (await (await page.request.post('/api/v1/skills', { headers: h, data: { name, description: 'Disposable form test skill.', category: 'general', instructions: 'Step 1' } })).json()) as { id: string };
+      const a = await skill('Form Skill A'), b = await skill('Form Skill B'), off = await skill('Form Skill Off');
+      const ada = await (await page.request.post('/api/v1/crew', { headers: h, data: { name: 'Form Ada', responsibilities: 'Existing duties.', role: 'Legacy Title' } })).json();
+      await page.request.put(`/api/v1/crew/${ada.id}/skills/${off.id}`, { headers: h });
+      await page.request.post(`/api/v1/skills/${off.id}/enabled`, { headers: h, data: { enabled: false } });
+      await relogin(page);
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto('/#/agents');
+      await page.locator('[data-action=crNew]').first().click();
+      const dlg = page.locator('dialog[open]');
+      await page.waitForTimeout(450);
+      // no Role, no helper text, no combined or Organization headings; Engine and Brain keep their own labels
+      await expect(dlg.locator('#cr-role-input')).toHaveCount(0);
+      const text = (await dlg.innerText());
+      for (const gone of ['Role', 'descriptive only', 'Engine & Brain', 'Organization', 'no credentials are stored here', 'optional, a short symbol']) expect(text).not.toContain(gone);
+      await expect(dlg.getByText('Engine', { exact: true })).toBeVisible();
+      await expect(dlg.locator('label:has(#cr-brain-mode)')).toContainText('Brain');
+      // red asterisk only on what the backend rejects when empty; conditional ones appear with the provider Brain
+      await expect(dlg.locator('.required')).toHaveCount(2);
+      await expect(dlg.locator('label:has(#cr-name) .required')).toHaveCount(1);
+      await expect(dlg.locator('label:has(#cr-responsibilities) .required')).toHaveCount(1);
+      await expect(dlg.locator('label:has(#cr-description) .required, label:has(#cr-objectives) .required, label:has(#cr-instructions) .required, label:has(#cr-avatar) .required')).toHaveCount(0);
+      const red = await dlg.locator('.required').first().evaluate(e => [getComputedStyle(e).color, getComputedStyle(e.parentElement!).color]);
+      expect(red[0]).not.toBe(red[1]);
+      await dlg.locator('#cr-brain-mode').selectOption('integration');
+      await expect(dlg.locator('.required')).toHaveCount(4);
+      await dlg.locator('#cr-brain-mode').selectOption('none');
+      await expect(dlg.locator('.required')).toHaveCount(2);
+      // inline localized validation, first invalid field is focused
+      await dlg.locator('[data-action=crSave]').click();
+      await expect(dlg.locator('#cr-name-err')).toHaveText('Enter a name.');
+      await expect(dlg.locator('#cr-resp-err')).toBeVisible();
+      await expect(dlg.locator('#cr-name')).toBeFocused();
+      await snap(page, 'crew-form-validation');
+      // report channel: Notification In-app is selected by default; only a connected, alert-enabled channel is offered
+      await expect(dlg.locator('input[name=channel][value=""]')).toBeChecked();
+      await expect(dlg.locator('input[name=channel]')).toHaveCount(2);
+      await expect(dlg.locator(`input[name=channel][value="${hot}"]`)).toHaveCount(1);
+      await expect(dlg.locator(`input[name=channel][value="${cold}"]`)).toHaveCount(0);
+      // Skill selector: counts, search, origin filter, chips, persistence of the selection across filters
+      await expect(dlg.locator('[data-crew-skill-count]')).toContainText('0 selected');
+      await expect(dlg.locator('[data-crew-selected]')).toHaveCount(0);
+      await expect(dlg.locator('[data-skill-row="form-skill-off"]')).toHaveCount(0); // disabled Skills are not offered
+      const rows = dlg.locator('[data-crew-skill-list] [data-skill-row]');
+      const total = await rows.count();
+      expect(total).toBeGreaterThanOrEqual(28);
+      await dlg.locator('[data-action=crSkillOrigin][data-value=builtin]').click();
+      expect(await rows.count()).toBe(26);
+      await dlg.locator('[data-action=crSkillOrigin][data-value=all]').click();
+      await dlg.locator('#cr-skill-query').fill('Form Skill');
+      await expect(rows).toHaveCount(2);
+      await dlg.locator('[data-crew-skill=form-skill-a]').check();
+      await dlg.locator('[data-crew-skill=form-skill-b]').check();
+      await expect(dlg.locator('[data-crew-skill-count]')).toContainText('2 selected');
+      await dlg.locator('#cr-skill-query').fill('zzzz-no-match');
+      await expect(dlg.locator('.cr-skill-empty')).toBeVisible();
+      await expect(dlg.locator('[data-crew-selected] .cr-chip')).toHaveCount(2); // selection survives the search
+      await dlg.locator('.cr-clear').click();
+      await expect(dlg.locator('#cr-skill-query')).toHaveValue('');
+      await dlg.locator('[data-action=crSkillOrigin][data-value=imported]').click();
+      await expect(dlg.locator('[data-crew-selected] .cr-chip')).toHaveCount(2); // and the origin filter
+      await dlg.locator('[data-action=crSkillOrigin][data-value=all]').click();
+      await dlg.locator('[data-action=crSkillRemove][data-skill=form-skill-b]').click();
+      await expect(dlg.locator('[data-crew-skill-count]')).toContainText('1 selected');
+      expect((await page.request.get(`/api/v1/skills/${b.id}`)).status()).toBe(200); // removing a chip never deletes the Skill
+      await dlg.locator('#cr-name').fill('Form Bo');
+      await dlg.locator('#cr-responsibilities').fill('Reviews every change.');
+      await dlg.locator(`input[name=channel][value="${hot}"]`).check();
+      await dlg.locator('[data-action=crSave]').click();
+      await expect(card(page, 'Form Bo')).toBeVisible();
+      const bo = (await (await page.request.get('/api/v1/crew?q=Form%20Bo')).json()).items[0];
+      expect([bo.report_channel_integration_id, bo.manager_id, bo.role, bo.skills.map((s: Json) => s.skill_id)]).toEqual([hot, null, 'Crew Member', [a.id]]);
+      // reopening shows the saved values; a legacy Role is preserved when editing
+      await card(page, 'Form Ada').locator('[data-action=crMenu]').click();
+      await page.locator('.fm-menu [data-action=crEdit]').click();
+      await page.waitForTimeout(450);
+      await expect(dlg.locator('#cr-responsibilities')).toHaveValue('Existing duties.');
+      await expect(dlg.locator('input[name=channel][value=""]')).toBeChecked();
+      // an assigned Skill that was disabled stays visible with its real state and can be removed
+      await expect(dlg.locator('[data-crew-selected] .cr-chip.cr-off')).toContainText('Disabled');
+      await expect(dlg.locator('[data-skill-row="form-skill-off"]')).toContainText('Disabled');
+      await snap(page, 'crew-form-edit-disabled-skill');
+      await dlg.locator('[data-action=crSkillRemove][data-skill=form-skill-off]').click();
+      await expect(dlg.locator('[data-skill-row="form-skill-off"]')).toHaveCount(0);
+      await dlg.locator('[data-action=crSave]').click();
+      await expect(dlg).toHaveCount(0);
+      expect((await (await page.request.get(`/api/v1/crew/${ada.id}`)).json()).skills).toEqual([]);
+      expect((await (await page.request.get(`/api/v1/crew/${ada.id}`)).json()).role).toBe('Legacy Title');
+      // the saved channel is kept (with an honest state) when it later becomes unavailable
+      const h2 = await headersFor(page, origin);
+      const dis = await page.request.post(`/api/v1/integrations/${hot}/disable`, { headers: h2, data: {} });
+      expect(dis.status(), await dis.text()).toBe(200);
+      await relogin(page);
+      await page.goto('/#/agents');
+      await card(page, 'Form Bo').locator('[data-action=crMenu]').click();
+      await page.locator('.fm-menu [data-action=crEdit]').click();
+      await page.waitForTimeout(450);
+      await expect(dlg.locator(`input[name=channel][value="${hot}"]`)).toBeChecked();
+      await expect(dlg.locator(`[data-choice="${hot}"]`)).toContainText('Unavailable');
+      await page.waitForTimeout(100);
+      expect(await new AxeBuilder({ page }).include('dialog[open]').analyze().then(r => r.violations.map(v => [v.id, v.nodes[0]?.html.slice(0, 160)]))).toEqual([]);
+      // layout: header and footer stay in the viewport, the body scrolls, nothing overflows (desktop, tablet, mobile)
+      for (const [w, hh] of [[1440, 900], [820, 1100], [390, 780]] as [number, number][]) {
+        await page.setViewportSize({ width: w, height: hh });
+        await page.waitForTimeout(150);
+        const g = await dlg.evaluate(d => {
+          const r = (q: string) => d.querySelector(q)!.getBoundingClientRect();
+          const body = d.querySelector('.dialog-body') as HTMLElement;
+          return { head: r('.dialog-head').top >= 0, foot: r('.dialog-foot').bottom <= innerHeight + 1, overflowX: d.scrollWidth > d.clientWidth + 1 || body.scrollWidth > body.clientWidth + 1, scrolls: body.scrollHeight > body.clientHeight };
+        });
+        expect(g, `${w}x${hh}`).toMatchObject({ head: true, foot: true, overflowX: false });
+        expect(g.scrolls).toBe(true);
+        await snap(page, `crew-form-${w}`);
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
+      await snap(page, 'crew-form-dark');
+      await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'));
+      // Indonesian labels and validation
+      await page.evaluate(() => { (document.querySelector('dialog[open]') as HTMLDialogElement).close(); });
+      await page.locator('#shell .lang-direct').click();
+      await page.locator('.popover .menu-item', { hasText: 'Bahasa Indonesia' }).click();
+      await page.locator('[data-action=crNew]').first().click();
+      await page.waitForTimeout(450);
+      await dlg.locator('[data-action=crSave]').click();
+      await expect(dlg.locator('#cr-name-err')).toHaveText('Isi nama.');
+      await expect(dlg.locator('label:has(#cr-name)')).toContainText('(wajib)');
+      await page.evaluate(() => { (document.querySelector('dialog[open]') as HTMLDialogElement).close(); });
+      await page.locator('#shell .lang-direct').click();
+      await page.locator('.popover .menu-item', { hasText: 'English' }).click();
+      // two Skills sharing a display name stay independently selectable (identified by id; the registry itself keeps names unique)
+      await page.route('**/api/v1/skills', async route => {
+        const res = await route.fetch();
+        const body = await res.json();
+        const first = body.items.find((s: Json) => s.origin === 'builtin');
+        body.items.push({ ...first, id: 'twin-id', slug: 'twin-slug', origin: 'custom' });
+        await route.fulfill({ response: res, json: body });
+      });
+      await page.reload();
+      await relogin(page);
+      await page.goto('/#/agents');
+      await page.locator('[data-action=crNew]').first().click();
+      await page.waitForTimeout(450);
+      const twin = dlg.locator('[data-crew-skill=twin-slug]');
+      await expect(twin).toHaveCount(1);
+      await twin.check();
+      await expect(dlg.locator('[data-crew-skill-count]')).toContainText('1 selected');
+      await expect(dlg.locator('.cr-chip')).toContainText('Custom');
+      expect(await dlg.locator('input[data-crew-skill]:checked').count()).toBe(1);
+      await snap(page, 'crew-form-twin-names');
+      await page.unroute('**/api/v1/skills');
+      await page.evaluate(() => { (document.querySelector('dialog[open]') as HTMLDialogElement).close(); });
+      // cleanup
+      const h3 = await headersFor(page, origin);
+      for (const m of [bo.id, ada.id]) await page.request.delete(`/api/v1/crew/${m}`, { headers: h3 });
+      for (const sk of [a, b, off]) await page.request.delete(`/api/v1/skills/${sk.id}`, { headers: h3 });
+      for (const i of [hot, cold]) await page.request.delete(`/api/v1/integrations/${i}`, { headers: h3 });
+      await new Promise(r => receiver.close(r));
     });
   });
 }

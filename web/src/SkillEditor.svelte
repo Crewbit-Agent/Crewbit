@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Req from './Req.svelte';
   // Custom Skill editor (#184): structured fields; the server composes and validates SKILL.md.
   import Icon from './Icon.svelte';
   import DialogClose from './DialogClose.svelte';
@@ -61,18 +62,18 @@
           <button type="button" class="btn secondary compact danger" data-action="skDiscard" on:click={discard}>{en?'Discard':'Buang'}</button></p>
       {/if}
       {#if general}<p role="alert" class="sk-error" data-sk-error>{general}</p>{/if}
-      <label class="od-field field">{en?'Name':'Nama'}
+      <label class="od-field field"><span>{en?'Name':'Nama'}<Req {en}/></span>
         <input required maxlength="100" id="sk-name" bind:value={name} disabled={busy||loading} aria-invalid={!!errors.name} aria-describedby="sk-name-hint"/>
         <small id="sk-name-hint" class="muted">{en?'Identifier':'Pengenal'}: <code>{autoSlug||'—'}</code>{id?(en?' (fixed)':' (tetap)'):''}</small>
         {#if errors.name}<small class="sk-error" role="alert">{errors.name}</small>{/if}</label>
-      <label class="od-field field">{en?'Description (what it does and when to use it)':'Deskripsi (fungsi dan kapan digunakan)'}
+      <label class="od-field field"><span>{en?'Description (what it does and when to use it)':'Deskripsi (fungsi dan kapan digunakan)'}<Req {en}/></span>
         <textarea required rows="3" maxlength="1024" id="sk-description" bind:value={description} disabled={busy||loading} aria-invalid={!!errors.description}></textarea>
         <small class="muted">{description.length}/1024</small>
         {#if errors.description}<small class="sk-error" role="alert">{errors.description}</small>{/if}</label>
       <label class="od-field field">{en?'Category':'Kategori'}
         <select id="sk-category" bind:value={category} disabled={busy||loading}>{#each categories as c (c)}<option value={c}>{categoryLabel(c,en)}</option>{/each}</select>
         {#if errors.category}<small class="sk-error" role="alert">{errors.category}</small>{/if}</label>
-      <div class="od-field field"><div class="od-cluster between"><label for="sk-instructions">{en?'Instructions (Markdown)':'Instruksi (Markdown)'}</label>
+      <div class="od-field field"><div class="od-cluster between"><label for="sk-instructions">{en?'Instructions (Markdown)':'Instruksi (Markdown)'}<Req {en}/></label>
         <div class="segments" role="group" aria-label={en?'Editor view':'Tampilan editor'}>
           <button type="button" data-action="skTab" data-value="edit" aria-pressed={tab==='edit'} on:click={()=>tab='edit'}>{en?'Edit':'Sunting'}</button>
           <button type="button" data-action="skTab" data-value="preview" aria-pressed={tab==='preview'} on:click={()=>tab='preview'}>{en?'Preview':'Pratinjau'}</button></div></div>
