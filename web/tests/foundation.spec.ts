@@ -6,6 +6,7 @@ import {registerFixedNavTests} from './fixed-nav';
 import {registerGlobalHeaderTests} from './global-header';
 import {registerWorkspaceSelectorTests} from './workspace-selector';
 import {registerSkillTests} from './skills';
+import {registerCrewTests} from './crew';
 import {registerBreadcrumbTests} from './breadcrumb';
 import {registerBottomNavTests} from './bottom-nav';
 import {registerIntegrationTests} from './integrations';
@@ -949,6 +950,7 @@ test('catalog: immutable drafts, pin CAS and archived project coverage',async({p
 test('automation: manual drafts, isolated revisions and no activation',async({page,request,baseURL})=>{
   const {origin,headers}=await libraryFixture(page,baseURL!,'automation');
   const kinds=['agents','workflows'];
+  const uiKinds=['workflows']; // the Crew page is now the functional Crew Management (#186); agent drafts keep only their API
   const input={name:'Map',content:'Plan',category:'custom'};
   for(const kind of kinds){
     const url='/api/v1/'+kind;
@@ -961,7 +963,7 @@ test('automation: manual drafts, isolated revisions and no activation',async({pa
   }
   if (matrix || process.env.CREWBIT_COMPARE_AUTOMATION === '1'){
     test.setTimeout(300000);
-    for(const kind of kinds){
+    for(const kind of uiKinds){
       await page.goto('/#/'+kind);
       await expect(page.locator('.aw-page .empty')).toBeVisible();
       await (await import('./compare-shell')).compareShell(page,false,kind);
@@ -973,27 +975,20 @@ test('automation: manual drafts, isolated revisions and no activation',async({pa
   await page.locator('#wf-trigger').selectOption('schedule');
   await expect(page.locator('.aw-page .empty')).toBeVisible();
   await expect(page.locator('.aw-page [data-action=wfReset]')).toBeVisible();
-  await page.goto('/#/agents');
-  await page.locator('[data-action=agNew]').click();
+  await page.goto('/#/workflows');
+  await page.locator('[data-action=wfNew]').click();
   await page.locator('#auth-login-password').fill(ownerSecret);
   await page.locator('[data-auth-submit]').click();
   const modal=page.locator('dialog[open]');
-  for(const kind of kinds){
+  for(const kind of uiKinds){
     await page.setViewportSize({width:kind==='workflows'?390:1440,height:900});
     await page.evaluate(k=>{location.hash='#/'+k;},kind);
-    const prefix=kind==='agents'?'ag':'wf';
+    const prefix='wf';
     await page.locator('[data-action='+prefix+'New]').click();
     await modal.locator('#field-name').fill(kind+' atlas');
     await modal.locator('#field-content').fill('Review\nPlan');
     await modal.locator('.btn.primary').click();
-    if(kind==='agents'){
-      const card=page.locator('.aw-card-main');
-      await expect(card).toContainText('agents atlas');
-      await expect(page.locator('[data-action=agQuick]')).toBeDisabled();
-      await expect(page.locator('.aw-team-row')).not.toHaveCount(0);
-      await page.locator('[data-action=agView][data-value=list]').click();
-      await expect(card).toHaveCount(0);
-    }else{
+    {
       const card=page.locator('.aw-card-main');
       await expect(card).toContainText(kind+' atlas');
       await expect(page.locator('[data-action='+prefix+'View][data-value=cards]')).toHaveAttribute('aria-pressed','true');
@@ -1012,23 +1007,11 @@ test('automation: manual drafts, isolated revisions and no activation',async({pa
     await expect(link).toHaveCount(0);
     await page.locator('[data-action='+prefix+'Reset]').click();
     await expect(link).toBeVisible();
-    if(kind==='agents'){
-      expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
-      await page.setViewportSize({width:390,height:844});
-      await page.locator('[data-action=agView][data-value=cards]').click();
-      const card=page.locator('.aw-card-main');
-      await expect(card).toContainText('v2');
-      await card.click();
-      await expect(modal).toBeVisible();
-      await page.keyboard.press('Escape');
-      await expect(modal).toBeHidden();
-      expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-    }
     expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
   }
   const login=await page.request.post('/api/v1/auth/login',{headers:{origin},data:{password:ownerSecret}});
   const fresh={origin,'X-CSRF-Token':(await login.json()).csrf_token};
-  for(const kind of kinds){
+  for(const kind of uiKinds){
     const url='/api/v1/'+kind;
     const [item]=await (await page.request.get(url)).json();
     expect(item.steps).toBe(kind==='workflows'?2:0);
@@ -1299,6 +1282,7 @@ registerFixedNavTests();
 registerGlobalHeaderTests();
 registerWorkspaceSelectorTests();
 registerSkillTests();
+registerCrewTests();
 registerBreadcrumbTests();
 registerBottomNavTests();
 registerIntegrationTests();

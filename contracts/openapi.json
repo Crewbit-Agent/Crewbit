@@ -4660,6 +4660,359 @@
           }
         }
       }
+    },
+    "/api/v1/crew": {
+      "get": {
+        "summary": "Owner-only Crew: list and filter (q, role, engine_kind, enabled, archived)",
+        "parameters": [
+          {
+            "name": "q",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "in": "query"
+          },
+          {
+            "name": "role",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "in": "query"
+          },
+          {
+            "name": "engine_kind",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "in": "query"
+          },
+          {
+            "name": "enabled",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            },
+            "in": "query"
+          },
+          {
+            "name": "archived",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            },
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrewList"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Owner-only Crew: create a human-created Crew Member",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CrewFields"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrewMember"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/crew/{id}": {
+      "get": {
+        "summary": "Owner-only Crew: detail with Skills, reports and readiness",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrewDetail"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "summary": "Owner-only Crew: edit (optimistic row_version; manager cycles refused)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CrewEdit"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrewMember"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Owner-only Crew: remove permanently (refused while others depend on it)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          }
+        }
+      }
+    },
+    "/api/v1/crew/{id}/enabled": {
+      "post": {
+        "summary": "Owner-only Crew: enable or disable",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CrewEnabled"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrewMember"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/crew/{id}/archived": {
+      "post": {
+        "summary": "Owner-only Crew: archive or restore (never deletes history)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CrewArchived"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrewMember"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/crew/{id}/duplicate": {
+      "post": {
+        "summary": "Owner-only Crew: duplicate with Skill assignments",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrewMember"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/crew/{id}/activity": {
+      "get": {
+        "summary": "Owner-only Crew: recorded activity from the audit trail",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrewActivityList"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/crew/{id}/skills/{skill_id}": {
+      "put": {
+        "summary": "Owner-only Crew: assign a Skill, pinned to its current revision",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "path"
+          },
+          {
+            "name": "skill_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrewDetail"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Owner-only Crew: remove an assignment (the Skill is untouched)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "path"
+          },
+          {
+            "name": "skill_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -8037,6 +8390,429 @@
               "updated",
               "unchanged"
             ]
+          }
+        }
+      },
+      "CrewMember": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "role",
+          "enabled",
+          "brain_mode",
+          "creation_source",
+          "created_by_kind",
+          "created_by_id",
+          "row_version",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "avatar": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "responsibilities": {
+            "type": "string"
+          },
+          "objectives": {
+            "type": "string"
+          },
+          "instructions": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "engine_integration_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "brain_mode": {
+            "type": "string",
+            "enum": [
+              "none",
+              "integration",
+              "engine_managed"
+            ]
+          },
+          "brain_integration_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "brain_model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "manager_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "recruited_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "duplicated_from": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "creation_source": {
+            "type": "string",
+            "enum": [
+              "human",
+              "crew_recruited",
+              "duplicated"
+            ]
+          },
+          "created_by_kind": {
+            "type": "string",
+            "enum": [
+              "owner",
+              "crew"
+            ]
+          },
+          "created_by_id": {
+            "type": "string"
+          },
+          "archived_at": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "row_version": {
+            "type": "integer"
+          },
+          "created_at": {
+            "type": "integer"
+          },
+          "updated_at": {
+            "type": "integer"
+          }
+        }
+      },
+      "CrewAssignedSkill": {
+        "type": "object",
+        "required": [
+          "skill_id",
+          "slug",
+          "name",
+          "origin",
+          "enabled",
+          "pinned_revision",
+          "pinned_digest",
+          "current_revision",
+          "stale",
+          "assigned_at"
+        ],
+        "properties": {
+          "skill_id": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "pinned_revision": {
+            "type": "integer"
+          },
+          "pinned_digest": {
+            "type": "string"
+          },
+          "current_revision": {
+            "type": "integer"
+          },
+          "stale": {
+            "type": "boolean"
+          },
+          "assigned_at": {
+            "type": "integer"
+          }
+        }
+      },
+      "CrewReadiness": {
+        "type": "object",
+        "required": [
+          "state",
+          "reasons"
+        ],
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "incomplete",
+              "ready",
+              "unavailable",
+              "disabled"
+            ]
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "code",
+                "fix"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "fix": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "CrewDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CrewMember"
+          },
+          {
+            "type": "object",
+            "required": [
+              "skills",
+              "direct_reports",
+              "readiness"
+            ],
+            "properties": {
+              "skills": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CrewAssignedSkill"
+                }
+              },
+              "direct_reports": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "readiness": {
+                "$ref": "#/components/schemas/CrewReadiness"
+              }
+            }
+          }
+        ]
+      },
+      "CrewList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CrewDetail"
+            }
+          }
+        }
+      },
+      "CrewFields": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "avatar": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "responsibilities": {
+            "type": "string"
+          },
+          "objectives": {
+            "type": "string"
+          },
+          "instructions": {
+            "type": "string"
+          },
+          "engine_integration_id": {
+            "type": "string"
+          },
+          "brain_integration_id": {
+            "type": "string"
+          },
+          "brain_model": {
+            "type": "string"
+          },
+          "manager_id": {
+            "type": "string"
+          },
+          "brain_mode": {
+            "type": "string",
+            "enum": [
+              "none",
+              "integration",
+              "engine_managed"
+            ]
+          }
+        }
+      },
+      "CrewEdit": {
+        "type": "object",
+        "required": [
+          "row_version"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "avatar": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "responsibilities": {
+            "type": "string"
+          },
+          "objectives": {
+            "type": "string"
+          },
+          "instructions": {
+            "type": "string"
+          },
+          "engine_integration_id": {
+            "type": "string"
+          },
+          "brain_integration_id": {
+            "type": "string"
+          },
+          "brain_model": {
+            "type": "string"
+          },
+          "manager_id": {
+            "type": "string"
+          },
+          "brain_mode": {
+            "type": "string",
+            "enum": [
+              "none",
+              "integration",
+              "engine_managed"
+            ]
+          },
+          "row_version": {
+            "type": "integer"
+          }
+        }
+      },
+      "CrewEnabled": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        }
+      },
+      "CrewArchived": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "archived"
+        ],
+        "properties": {
+          "archived": {
+            "type": "boolean"
+          }
+        }
+      },
+      "CrewActivityList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "actor_type",
+                "actor_id",
+                "action",
+                "result",
+                "occurred_at"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "actor_type": {
+                  "type": "string"
+                },
+                "actor_id": {
+                  "type": "string"
+                },
+                "action": {
+                  "type": "string"
+                },
+                "result": {
+                  "type": "string"
+                },
+                "detail": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "occurred_at": {
+                  "type": "integer"
+                }
+              }
+            }
           }
         }
       }

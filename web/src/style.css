@@ -1,7 +1,7 @@
 /* Immutable OpenDesign stylesheet entrypoint.
  * Files below are byte-for-byte copies of the authoritative source.
  * Keep import order aligned with the original export; do not add overrides.
- * Sole exceptions: fixed-nav.css, global-header.css and bottom-nav.css (#140), form-controls.css and settings-layout.css (#147), buttons.css and brand-logos.css (#149), modal.css (#151), banners.css (#153), integration-form.css and integration-card.css (#22), skills.css (#184), card-icons.css (#190), floating-menu.css (#184), owner-approved deviations.
+ * Sole exceptions: fixed-nav.css, global-header.css and bottom-nav.css (#140), form-controls.css and settings-layout.css (#147), buttons.css and brand-logos.css (#149), modal.css (#151), banners.css (#153), integration-form.css and integration-card.css (#22), skills.css (#184), card-icons.css (#190), floating-menu.css (#184), crew.css (#186), owner-approved deviations.
  */
 @import './opendesign/layout.css';
 @import './opendesign/system.css';
@@ -35,3 +35,4 @@
 @import './skills.css';
 @import './card-icons.css';
 @import './floating-menu.css';
+@import './crew.css';

@@ -3220,6 +3220,376 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/crew": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Owner-only Crew: list and filter (q, role, engine_kind, enabled, archived) */
+        get: {
+            parameters: {
+                query?: {
+                    q?: string;
+                    role?: string;
+                    engine_kind?: string;
+                    enabled?: boolean;
+                    archived?: boolean;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CrewList"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /** Owner-only Crew: create a human-created Crew Member */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CrewFields"];
+                };
+            };
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CrewMember"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/crew/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Owner-only Crew: detail with Skills, reports and readiness */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CrewDetail"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        /** Owner-only Crew: remove permanently (refused while others depend on it) */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Removed */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        /** Owner-only Crew: edit (optimistic row_version; manager cycles refused) */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CrewEdit"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CrewMember"];
+                    };
+                };
+            };
+        };
+        trace?: never;
+    };
+    "/api/v1/crew/{id}/enabled": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Owner-only Crew: enable or disable */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CrewEnabled"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CrewMember"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/crew/{id}/archived": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Owner-only Crew: archive or restore (never deletes history) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CrewArchived"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CrewMember"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/crew/{id}/duplicate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Owner-only Crew: duplicate with Skill assignments */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CrewMember"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/crew/{id}/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Owner-only Crew: recorded activity from the audit trail */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CrewActivityList"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/crew/{id}/skills/{skill_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Owner-only Crew: assign a Skill, pinned to its current revision */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    skill_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CrewDetail"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        /** Owner-only Crew: remove an assignment (the Skill is untouched) */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    skill_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Removed */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3982,6 +4352,110 @@ export interface components {
             skill: components["schemas"]["SkillSummary"];
             /** @enum {unknown} */
             outcome: "created" | "updated" | "unchanged";
+        };
+        CrewMember: {
+            id: string;
+            name: string;
+            role: string;
+            avatar?: string;
+            description?: string;
+            responsibilities?: string;
+            objectives?: string;
+            instructions?: string;
+            enabled: boolean;
+            engine_integration_id?: string | null;
+            /** @enum {string} */
+            brain_mode: "none" | "integration" | "engine_managed";
+            brain_integration_id?: string | null;
+            brain_model?: string | null;
+            manager_id?: string | null;
+            recruited_by?: string | null;
+            duplicated_from?: string | null;
+            /** @enum {string} */
+            creation_source: "human" | "crew_recruited" | "duplicated";
+            /** @enum {string} */
+            created_by_kind: "owner" | "crew";
+            created_by_id: string;
+            archived_at?: number | null;
+            row_version: number;
+            created_at: number;
+            updated_at: number;
+        };
+        CrewAssignedSkill: {
+            skill_id: string;
+            slug: string;
+            name: string;
+            origin: string;
+            enabled: boolean;
+            pinned_revision: number;
+            pinned_digest: string;
+            current_revision: number;
+            stale: boolean;
+            assigned_at: number;
+        };
+        CrewReadiness: {
+            /** @enum {string} */
+            state: "draft" | "incomplete" | "ready" | "unavailable" | "disabled";
+            reasons: {
+                code: string;
+                fix: string;
+            }[];
+        };
+        CrewDetail: components["schemas"]["CrewMember"] & {
+            skills: components["schemas"]["CrewAssignedSkill"][];
+            direct_reports: string[];
+            readiness: components["schemas"]["CrewReadiness"];
+        };
+        CrewList: {
+            items: components["schemas"]["CrewDetail"][];
+        };
+        CrewFields: {
+            name?: string;
+            role?: string;
+            avatar?: string;
+            description?: string;
+            responsibilities?: string;
+            objectives?: string;
+            instructions?: string;
+            engine_integration_id?: string;
+            brain_integration_id?: string;
+            brain_model?: string;
+            manager_id?: string;
+            /** @enum {string} */
+            brain_mode?: "none" | "integration" | "engine_managed";
+        };
+        CrewEdit: {
+            name?: string;
+            role?: string;
+            avatar?: string;
+            description?: string;
+            responsibilities?: string;
+            objectives?: string;
+            instructions?: string;
+            engine_integration_id?: string;
+            brain_integration_id?: string;
+            brain_model?: string;
+            manager_id?: string;
+            /** @enum {string} */
+            brain_mode?: "none" | "integration" | "engine_managed";
+            row_version: number;
+        };
+        CrewEnabled: {
+            enabled: boolean;
+        };
+        CrewArchived: {
+            archived: boolean;
+        };
+        CrewActivityList: {
+            items: {
+                id: string;
+                actor_type: string;
+                actor_id: string;
+                action: string;
+                result: string;
+                detail?: string | null;
+                occurred_at: number;
+            }[];
         };
     };
     responses: {

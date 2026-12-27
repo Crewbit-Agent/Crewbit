@@ -57,7 +57,8 @@ fn skill_err(e: &SkillError, rid: &str) -> Response {
         | SkillError::ReadOnly
         | SkillError::RevisionConflict
         | SkillError::NameTaken
-        | SkillError::NameReserved => ErrorCode::Conflict,
+        | SkillError::NameReserved
+        | SkillError::InUse => ErrorCode::Conflict,
         SkillError::Invalid(_) => ErrorCode::InvalidRequest,
         SkillError::Db(_) => {
             tracing::error!("skill registry database error");

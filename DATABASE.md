@@ -57,7 +57,10 @@ Notation PK=id unless stated; FK references indicated; UQ unique; columns listed
 | skill_revisions (#184) | skill_id, revision, title, description, skill_md (verbatim), digest (SHA-256 of package), has_scripts, file_count, total_bytes, source_revision, created_at; PK(skill_id,revision), immutable (UPDATE trigger), cascade-deleted with the skill |
 | skill_files (#184) | skill_id, revision, path, size, sha256, is_script, content BLOB; PK(skill_id,revision,path), immutable, bounded (≤64 files, ≤256 KiB each, ≤2 MiB per package) |
 | skill_legacy_migrations (#184) | draft_id, skill_id: one-time carry-over of old `automation_drafts` skills |
-| crew_member_skills (planned, Functional Crew Management; see SKILLS.md) | crew_member_id, skill_id REFERENCES skills ON DELETE RESTRICT, PK pair; replaces the earlier `agent_skills` plan |
+| crew_members (#186, migration 0022) | id, name, role, avatar, description, responsibilities, objectives, instructions, enabled, engine_integration_id → integrations (SET NULL), brain_mode(none/integration/engine_managed), brain_integration_id → integrations (SET NULL), brain_model, manager_id → crew_members (RESTRICT, CHECK ≠ id, acyclic trigger), recruited_by (RESTRICT), duplicated_from, creation_source(human/crew_recruited/duplicated), created_by_kind/id, archived_at, row_version, created_at, updated_at. Stores references only: no credentials and no copy of SKILL.md |
+| crew_member_skills (#186, migration 0022) | crew_id → crew_members (CASCADE), skill_id → skills (**RESTRICT**), pinned_revision, pinned_digest, assigned_by_kind/id, assigned_at; PK(crew_id, skill_id). Replaces the earlier `agent_skills` plan |
+
+Crew activity is not a separate table: it is written to the existing append-only `audit_events` (scope `crew`, target = member id).
 | workflows | id, name, scope_project_id, current_version_id, enabled, trigger_config_json |
 | workflow_versions | id, workflow_id, version_no, graph_json, digest; UQ(workflow_id,version_no), immutable |
 | workflow_runs | id, workflow_version_id, project_id, task_id nullable, state, correlation_id, started_at, ended_at |

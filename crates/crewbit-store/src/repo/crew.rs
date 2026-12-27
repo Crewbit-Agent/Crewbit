@@ -1,0 +1,1404 @@
+//! Crew Members (#186, slice 1): identity, organisation, Engine/Brain references and Skill assignments.
+//!
+//! A Crew Member stores *references* only: the Engine and Brain are existing integration instances (credentials stay in
+//! the vault), Skills are registry ids pinned to the revision/digest assigned. Nothing here grants a permission, runs
+//! work or reports activity that did not happen; readiness is computed from persisted evidence.
+#![allow(clippy::too_many_lines)]
+
+use crate::error::StoreError;
+use serde::Serialize;
+use sqlx::{Connection, SqlitePool};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+/// Who performs an operation. Crew actors never receive owner capabilities; the server derives this from the
+/// authenticated context, never from request fields.
+#[derive(Debug, Clone, Copy)]
+pub struct Actor<'a> {
+    pub kind: &'a str,
+    pub id: &'a str,
+}
+impl Actor<'_> {
+    pub const OWNER: Actor<'static> = Actor {
+        kind: "owner",
+        id: "owner",
+    };
+}
+
+/// Integration kinds that can never be an execution Engine (model providers, tool protocol, channels,
+/// vaults and SCM); every other kind is a runtime and is still subject to the readiness evidence check.
+pub const NON_ENGINE_KINDS: [&str; 10] = [
+    "anthropic",
+    "openai",
+    "custom-model",
+    "mcp",
+    "github",
+    "obsidian",
+    "email",
+    "telegram",
+    "discord",
+    "webhooks",
+];
+pub const BRAIN_KINDS: [&str; 3] = ["anthropic", "openai", "custom-model"];
+pub const MAX_SKILLS: i64 = 64;
+
+#[derive(Debug)]
+pub enum CrewError {
+    NotFound,
+    Invalid {
+        field: &'static str,
+        code: &'static str,
+    },
+    /// Version mismatch: the member changed since the caller read it.
+    Conflict,
+    /// Refused because other records depend on the member (direct reports, recruits).
+    InUse,
+    Db(StoreError),
+}
+impl CrewError {
+    const fn bad(field: &'static str, code: &'static str) -> Self {
+        Self::Invalid { field, code }
+    }
+    #[must_use]
+    pub const fn code(&self) -> &'static str {
+        match self {
+            Self::NotFound => "CREW_NOT_FOUND",
+            Self::Invalid { code, .. } => code,
+            Self::Conflict => "CREW_VERSION_CONFLICT",
+            Self::InUse => "CREW_IN_USE",
+            Self::Db(_) => "INTERNAL_ERROR",
+        }
+    }
+    #[must_use]
+    pub const fn field(&self) -> &'static str {
+        match self {
+            Self::Invalid { field, .. } => field,
+            _ => "crew",
+        }
+    }
+}
+impl From<sqlx::Error> for CrewError {
+    fn from(e: sqlx::Error) -> Self {
+        if let sqlx::Error::Database(d) = &e {
+            let m = d.message();
+            if m.contains("crew reporting cycle") {
+                return Self::bad("manager_id", "CREW_MANAGER_CYCLE");
+            }
+            if m.contains("FOREIGN KEY") {
+                return Self::InUse;
+            }
+        }
+        Self::Db(e.into())
+    }
+}
+type R<T> = std::result::Result<T, CrewError>;
+
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct CrewMember {
+    pub id: String,
+    pub name: String,
+    pub role: String,
+    pub avatar: String,
+    pub description: String,
+    pub responsibilities: String,
+    pub objectives: String,
+    pub instructions: String,
+    pub enabled: bool,
+    pub engine_integration_id: Option<String>,
+    pub brain_mode: String,
+    pub brain_integration_id: Option<String>,
+    pub brain_model: Option<String>,
+    pub manager_id: Option<String>,
+    pub recruited_by: Option<String>,
+    pub duplicated_from: Option<String>,
+    pub creation_source: String,
+    pub created_by_kind: String,
+    pub created_by_id: String,
+    pub archived_at: Option<i64>,
+    pub row_version: i64,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+macro_rules! cols {
+    () => {
+        "id,name,role,avatar,description,responsibilities,objectives,instructions,enabled,engine_integration_id,brain_mode,brain_integration_id,brain_model,manager_id,recruited_by,duplicated_from,creation_source,created_by_kind,created_by_id,archived_at,row_version,created_at,updated_at"
+    };
+}
+
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Fields {
+    pub name: Option<String>,
+    pub role: Option<String>,
+    pub avatar: Option<String>,
+    pub description: Option<String>,
+    pub responsibilities: Option<String>,
+    pub objectives: Option<String>,
+    pub instructions: Option<String>,
+    /// Empty string clears the reference.
+    pub engine_integration_id: Option<String>,
+    pub brain_mode: Option<String>,
+    pub brain_integration_id: Option<String>,
+    pub brain_model: Option<String>,
+    pub manager_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct AssignedSkill {
+    pub skill_id: String,
+    pub slug: String,
+    pub name: String,
+    pub origin: String,
+    pub enabled: bool,
+    pub pinned_revision: i64,
+    pub pinned_digest: String,
+    pub current_revision: i64,
+    /// The registry has a newer revision than the one assigned.
+    pub stale: bool,
+    pub assigned_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Reason {
+    pub code: &'static str,
+    /// Owner-facing path to fix it (a route key), when one exists.
+    pub fix: &'static str,
+}
+#[derive(Debug, Clone, Serialize)]
+pub struct Readiness {
+    /// `draft` | `incomplete` | `ready` | `unavailable` | `disabled`. Configuration only; never current activity.
+    pub state: &'static str,
+    pub reasons: Vec<Reason>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CrewDetail {
+    #[serde(flatten)]
+    pub member: CrewMember,
+    pub skills: Vec<AssignedSkill>,
+    pub direct_reports: Vec<String>,
+    pub readiness: Readiness,
+}
+
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct Activity {
+    pub id: String,
+    pub actor_type: String,
+    pub actor_id: String,
+    pub action: String,
+    pub result: String,
+    pub detail: Option<String>,
+    pub occurred_at: i64,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Filter {
+    pub q: Option<String>,
+    pub role: Option<String>,
+    pub engine_kind: Option<String>,
+    pub enabled: Option<bool>,
+    pub archived: bool,
+}
+
+fn now() -> i64 {
+    i64::try_from(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis()),
+    )
+    .unwrap_or(0)
+}
+fn text(v: &str, field: &'static str, min: usize, max: usize) -> R<String> {
+    let t = v.trim();
+    let n = t.chars().count();
+    if n < min || n > max {
+        return Err(CrewError::bad(field, "CREW_FIELD_LENGTH"));
+    }
+    if t.chars().any(|c| c.is_control() && c != '\n' && c != '\t') {
+        return Err(CrewError::bad(field, "CREW_FIELD_CONTROL_CHARACTER"));
+    }
+    Ok(t.to_owned())
+}
+
+pub struct CrewRepository;
+
+impl CrewRepository {
+    async fn audit(
+        c: &mut sqlx::SqliteConnection,
+        actor: Actor<'_>,
+        action: &str,
+        target: &str,
+        diff: Option<&serde_json::Value>,
+    ) -> R<()> {
+        crate::EventsRepository
+            .append_audit(
+                c,
+                actor.kind,
+                actor.id,
+                "crew",
+                action,
+                Some(target),
+                "success",
+                diff,
+                "crew",
+                now(),
+            )
+            .await
+            .map_err(CrewError::Db)
+    }
+
+    async fn integration_kind(c: &mut sqlx::SqliteConnection, id: &str) -> R<Option<String>> {
+        Ok(
+            sqlx::query_scalar("SELECT kind FROM integrations WHERE id=?")
+                .bind(id)
+                .fetch_optional(c)
+                .await?,
+        )
+    }
+
+    /// Apply validated field changes to `m` (already loaded). Checks every reference; nothing is silently substituted.
+    #[allow(clippy::too_many_lines)]
+    async fn apply(c: &mut sqlx::SqliteConnection, m: &mut CrewMember, f: &Fields) -> R<()> {
+        if let Some(v) = &f.name {
+            m.name = text(v, "name", 1, 80)?;
+        }
+        if let Some(v) = &f.role {
+            m.role = text(v, "role", 1, 80)?;
+        }
+        if let Some(v) = &f.avatar {
+            m.avatar = text(v, "avatar", 0, 32)?;
+        }
+        if let Some(v) = &f.description {
+            m.description = text(v, "description", 0, 600)?;
+        }
+        if let Some(v) = &f.responsibilities {
+            m.responsibilities = text(v, "responsibilities", 0, 4000)?;
+        }
+        if let Some(v) = &f.objectives {
+            m.objectives = text(v, "objectives", 0, 4000)?;
+        }
+        if let Some(v) = &f.instructions {
+            m.instructions = text(v, "instructions", 0, 16000)?;
+        }
+        if let Some(v) = &f.engine_integration_id {
+            if v.is_empty() {
+                m.engine_integration_id = None;
+            } else {
+                let kind = Self::integration_kind(c, v).await?;
+                if kind.is_none_or(|k| NON_ENGINE_KINDS.contains(&k.as_str())) {
+                    return Err(CrewError::bad(
+                        "engine_integration_id",
+                        "CREW_ENGINE_INVALID",
+                    ));
+                }
+                m.engine_integration_id = Some(v.clone());
+            }
+        }
+        if let Some(mode) = &f.brain_mode {
+            if !matches!(mode.as_str(), "none" | "integration" | "engine_managed") {
+                return Err(CrewError::bad("brain_mode", "CREW_BRAIN_MODE_INVALID"));
+            }
+            m.brain_mode.clone_from(mode);
+        }
+        if let Some(v) = &f.brain_integration_id {
+            if v.is_empty() {
+                m.brain_integration_id = None;
+            } else {
+                let kind = Self::integration_kind(c, v).await?;
+                if !kind.is_some_and(|k| BRAIN_KINDS.contains(&k.as_str())) {
+                    return Err(CrewError::bad("brain_integration_id", "CREW_BRAIN_INVALID"));
+                }
+                m.brain_integration_id = Some(v.clone());
+            }
+        }
+        if let Some(v) = &f.brain_model {
+            m.brain_model = if v.is_empty() {
+                None
+            } else {
+                Some(text(v, "brain_model", 1, 200)?)
+            };
+        }
+        if m.brain_mode != "integration" {
+            // Engine-managed or no Brain: stale provider references are dropped, never kept hidden.
+            m.brain_integration_id = None;
+            m.brain_model = None;
+        } else if let (Some(i), Some(model)) = (&m.brain_integration_id, &m.brain_model) {
+            // An exact identifier must be one the integration actually discovered or the owner configured.
+            let known: Option<i64> = sqlx::query_scalar(
+                "SELECT 1 FROM integration_models WHERE integration_id=? AND model_id=?",
+            )
+            .bind(i)
+            .bind(model)
+            .fetch_optional(&mut *c)
+            .await?;
+            let configured: Option<String> = sqlx::query_scalar(
+                "SELECT json_extract(config_json,'$.model') FROM integrations WHERE id=?",
+            )
+            .bind(i)
+            .fetch_optional(&mut *c)
+            .await?
+            .flatten();
+            if known.is_none() && configured.as_deref() != Some(model.as_str()) {
+                return Err(CrewError::bad("brain_model", "CREW_MODEL_UNKNOWN"));
+            }
+        }
+        if let Some(v) = &f.manager_id {
+            if v.is_empty() {
+                m.manager_id = None;
+            } else {
+                if *v == m.id {
+                    return Err(CrewError::bad("manager_id", "CREW_MANAGER_SELF"));
+                }
+                let live: Option<i64> = sqlx::query_scalar(
+                    "SELECT 1 FROM crew_members WHERE id=? AND archived_at IS NULL",
+                )
+                .bind(v)
+                .fetch_optional(&mut *c)
+                .await?;
+                if live.is_none() {
+                    return Err(CrewError::bad("manager_id", "CREW_MANAGER_INVALID"));
+                }
+                m.manager_id = Some(v.clone());
+            }
+        }
+        Ok(())
+    }
+
+    async fn load(c: &mut sqlx::SqliteConnection, id: &str) -> R<CrewMember> {
+        sqlx::query_as(concat!("SELECT ", cols!(), " FROM crew_members WHERE id=?"))
+            .bind(id)
+            .fetch_optional(c)
+            .await?
+            .ok_or(CrewError::NotFound)
+    }
+
+    async fn write(c: &mut sqlx::SqliteConnection, m: &CrewMember, expect: i64) -> R<()> {
+        let r = sqlx::query(
+            "UPDATE crew_members SET name=?,role=?,avatar=?,description=?,responsibilities=?,objectives=?,instructions=?,
+             engine_integration_id=?,brain_mode=?,brain_integration_id=?,brain_model=?,manager_id=?,
+             row_version=row_version+1,updated_at=? WHERE id=? AND row_version=?",
+        )
+        .bind(&m.name)
+        .bind(&m.role)
+        .bind(&m.avatar)
+        .bind(&m.description)
+        .bind(&m.responsibilities)
+        .bind(&m.objectives)
+        .bind(&m.instructions)
+        .bind(&m.engine_integration_id)
+        .bind(&m.brain_mode)
+        .bind(&m.brain_integration_id)
+        .bind(&m.brain_model)
+        .bind(&m.manager_id)
+        .bind(now())
+        .bind(&m.id)
+        .bind(expect)
+        .execute(c)
+        .await?;
+        if r.rows_affected() == 0 {
+            return Err(CrewError::Conflict);
+        }
+        Ok(())
+    }
+
+    /// Create a Crew Member. `source` is `human` or `duplicated`; Crew-recruited members arrive with the
+    /// recruitment service (a later slice) and are refused here.
+    ///
+    /// # Errors
+    /// Validation failures and unknown references.
+    pub async fn create(
+        pool: &SqlitePool,
+        actor: Actor<'_>,
+        f: &Fields,
+        source: &str,
+        duplicated_from: Option<&str>,
+    ) -> R<CrewMember> {
+        if actor.kind != "owner" || source == "crew_recruited" {
+            return Err(CrewError::bad("actor", "CREW_ACTOR_NOT_AUTHORISED"));
+        }
+        let mut conn = pool.acquire().await?;
+        let mut tx = conn.begin().await?;
+        let t = now();
+        let mut m = CrewMember {
+            id: uuid::Uuid::new_v4().to_string(),
+            name: String::new(),
+            role: String::new(),
+            avatar: String::new(),
+            description: String::new(),
+            responsibilities: String::new(),
+            objectives: String::new(),
+            instructions: String::new(),
+            enabled: true,
+            engine_integration_id: None,
+            brain_mode: "none".into(),
+            brain_integration_id: None,
+            brain_model: None,
+            manager_id: None,
+            recruited_by: None,
+            duplicated_from: duplicated_from.map(str::to_owned),
+            creation_source: source.to_owned(),
+            created_by_kind: actor.kind.to_owned(),
+            created_by_id: actor.id.to_owned(),
+            archived_at: None,
+            row_version: 1,
+            created_at: t,
+            updated_at: t,
+        };
+        if f.name.is_none() || f.role.is_none() {
+            return Err(CrewError::bad("name", "CREW_NAME_ROLE_REQUIRED"));
+        }
+        Self::apply(&mut tx, &mut m, f).await?;
+        sqlx::query(concat!(
+            "INSERT INTO crew_members(",
+            cols!(),
+            ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+        ))
+        .bind(&m.id)
+        .bind(&m.name)
+        .bind(&m.role)
+        .bind(&m.avatar)
+        .bind(&m.description)
+        .bind(&m.responsibilities)
+        .bind(&m.objectives)
+        .bind(&m.instructions)
+        .bind(m.enabled)
+        .bind(&m.engine_integration_id)
+        .bind(&m.brain_mode)
+        .bind(&m.brain_integration_id)
+        .bind(&m.brain_model)
+        .bind(&m.manager_id)
+        .bind(&m.recruited_by)
+        .bind(&m.duplicated_from)
+        .bind(&m.creation_source)
+        .bind(&m.created_by_kind)
+        .bind(&m.created_by_id)
+        .bind(m.archived_at)
+        .bind(m.row_version)
+        .bind(m.created_at)
+        .bind(m.updated_at)
+        .execute(&mut *tx)
+        .await?;
+        Self::audit(
+            &mut tx,
+            actor,
+            "crew.created",
+            &m.id,
+            Some(&serde_json::json!({"source": source, "role": m.role})),
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(m)
+    }
+
+    /// Edit identity, Engine/Brain references and the manager. Optimistic concurrency via `expected_version`.
+    ///
+    /// # Errors
+    /// Not found, version conflict, validation (including reporting cycles).
+    pub async fn update(
+        pool: &SqlitePool,
+        actor: Actor<'_>,
+        id: &str,
+        f: &Fields,
+        expected_version: i64,
+    ) -> R<CrewMember> {
+        if actor.kind != "owner" {
+            return Err(CrewError::bad("actor", "CREW_ACTOR_NOT_AUTHORISED"));
+        }
+        let mut conn = pool.acquire().await?;
+        let mut tx = conn.begin().await?;
+        let before = Self::load(&mut tx, id).await?;
+        if before.archived_at.is_some() {
+            return Err(CrewError::bad("crew", "CREW_ARCHIVED"));
+        }
+        let mut m = before.clone();
+        Self::apply(&mut tx, &mut m, f).await?;
+        Self::write(&mut tx, &m, expected_version).await?;
+        let mut changed = vec![];
+        for (k, a, b) in [
+            (
+                "engine",
+                &before.engine_integration_id,
+                &m.engine_integration_id,
+            ),
+            (
+                "brain",
+                &before.brain_integration_id,
+                &m.brain_integration_id,
+            ),
+            ("manager", &before.manager_id, &m.manager_id),
+        ] {
+            if a != b {
+                changed.push(k);
+            }
+        }
+        if before.brain_model != m.brain_model || before.brain_mode != m.brain_mode {
+            changed.push("brain_model");
+        }
+        let action = if changed.contains(&"engine") {
+            "crew.engine_changed"
+        } else {
+            "crew.updated"
+        };
+        Self::audit(
+            &mut tx,
+            actor,
+            action,
+            id,
+            Some(&serde_json::json!({"changed": changed})),
+        )
+        .await?;
+        tx.commit().await?;
+        Self::load(&mut conn, id).await
+    }
+
+    /// # Errors
+    /// Not found.
+    pub async fn set_enabled(
+        pool: &SqlitePool,
+        actor: Actor<'_>,
+        id: &str,
+        enabled: bool,
+    ) -> R<CrewMember> {
+        if actor.kind != "owner" {
+            return Err(CrewError::bad("actor", "CREW_ACTOR_NOT_AUTHORISED"));
+        }
+        let mut conn = pool.acquire().await?;
+        let mut tx = conn.begin().await?;
+        let r = sqlx::query("UPDATE crew_members SET enabled=?,row_version=row_version+1,updated_at=? WHERE id=? AND archived_at IS NULL")
+            .bind(enabled).bind(now()).bind(id).execute(&mut *tx).await?;
+        if r.rows_affected() == 0 {
+            return Err(CrewError::NotFound);
+        }
+        Self::audit(
+            &mut tx,
+            actor,
+            if enabled {
+                "crew.enabled"
+            } else {
+                "crew.disabled"
+            },
+            id,
+            None,
+        )
+        .await?;
+        tx.commit().await?;
+        Self::load(&mut conn, id).await
+    }
+
+    /// Archive hides a member from active use and keeps its history and relationships. It never deletes.
+    ///
+    /// # Errors
+    /// Not found; refused while active direct reports remain (reassign them first).
+    pub async fn set_archived(
+        pool: &SqlitePool,
+        actor: Actor<'_>,
+        id: &str,
+        archived: bool,
+    ) -> R<CrewMember> {
+        if actor.kind != "owner" {
+            return Err(CrewError::bad("actor", "CREW_ACTOR_NOT_AUTHORISED"));
+        }
+        let mut conn = pool.acquire().await?;
+        let mut tx = conn.begin().await?;
+        let _ = Self::load(&mut tx, id).await?;
+        if archived {
+            let reports: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM crew_members WHERE manager_id=? AND archived_at IS NULL",
+            )
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await?;
+            if reports > 0 {
+                return Err(CrewError::InUse);
+            }
+        }
+        sqlx::query("UPDATE crew_members SET archived_at=?,enabled=CASE WHEN ? THEN 0 ELSE enabled END,row_version=row_version+1,updated_at=? WHERE id=?")
+            .bind(if archived { Some(now()) } else { None }).bind(archived).bind(now()).bind(id)
+            .execute(&mut *tx).await?;
+        Self::audit(
+            &mut tx,
+            actor,
+            if archived {
+                "crew.archived"
+            } else {
+                "crew.restored"
+            },
+            id,
+            None,
+        )
+        .await?;
+        tx.commit().await?;
+        Self::load(&mut conn, id).await
+    }
+
+    /// Permanent removal: owner only, and refused while anyone reports to or was recruited by the member.
+    ///
+    /// # Errors
+    /// Not found, or [`CrewError::InUse`].
+    pub async fn remove(pool: &SqlitePool, actor: Actor<'_>, id: &str) -> R<()> {
+        if actor.kind != "owner" {
+            return Err(CrewError::bad("actor", "CREW_ACTOR_NOT_AUTHORISED"));
+        }
+        let mut conn = pool.acquire().await?;
+        let mut tx = conn.begin().await?;
+        let _ = Self::load(&mut tx, id).await?;
+        sqlx::query("DELETE FROM crew_members WHERE id=?")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        Self::audit(&mut tx, actor, "crew.removed", id, None).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Duplicate identity, instructions, Engine/Brain references and Skill assignments; the copy starts without a
+    /// manager, recruiter or activity and is attributed to the actor.
+    ///
+    /// # Errors
+    /// Not found.
+    pub async fn duplicate(pool: &SqlitePool, actor: Actor<'_>, id: &str) -> R<CrewMember> {
+        let src = {
+            let mut c = pool.acquire().await?;
+            Self::load(&mut c, id).await?
+        };
+        let name = format!("{} (copy)", src.name.chars().take(70).collect::<String>());
+        let f = Fields {
+            name: Some(name),
+            role: Some(src.role.clone()),
+            avatar: Some(src.avatar.clone()),
+            description: Some(src.description.clone()),
+            responsibilities: Some(src.responsibilities.clone()),
+            objectives: Some(src.objectives.clone()),
+            instructions: Some(src.instructions.clone()),
+            engine_integration_id: src.engine_integration_id.clone(),
+            brain_mode: Some(src.brain_mode.clone()),
+            brain_integration_id: src.brain_integration_id.clone(),
+            brain_model: src.brain_model.clone(),
+            manager_id: None,
+        };
+        let copy = Self::create(pool, actor, &f, "duplicated", Some(id)).await?;
+        sqlx::query(
+            "INSERT INTO crew_member_skills(crew_id,skill_id,pinned_revision,pinned_digest,assigned_by_kind,assigned_by_id,assigned_at)
+             SELECT ?,skill_id,pinned_revision,pinned_digest,?,?,? FROM crew_member_skills WHERE crew_id=?",
+        )
+        .bind(&copy.id).bind(actor.kind).bind(actor.id).bind(now()).bind(id)
+        .execute(pool).await?;
+        Ok(copy)
+    }
+
+    /// Assign a Skill (pinned to its current revision). Assigning grants no permission.
+    ///
+    /// # Errors
+    /// Unknown member or Skill, duplicate assignment, or the per-member cap.
+    pub async fn assign_skill(
+        pool: &SqlitePool,
+        actor: Actor<'_>,
+        crew_id: &str,
+        skill_id: &str,
+    ) -> R<()> {
+        if actor.kind != "owner" {
+            return Err(CrewError::bad("actor", "CREW_ACTOR_NOT_AUTHORISED"));
+        }
+        let mut conn = pool.acquire().await?;
+        let mut tx = conn.begin().await?;
+        let m = Self::load(&mut tx, crew_id).await?;
+        if m.archived_at.is_some() {
+            return Err(CrewError::bad("crew", "CREW_ARCHIVED"));
+        }
+        let pin: Option<(i64, String)> = sqlx::query_as(
+            "SELECT s.current_revision, r.digest FROM skills s JOIN skill_revisions r ON r.skill_id=s.id AND r.revision=s.current_revision WHERE s.id=?",
+        )
+        .bind(skill_id).fetch_optional(&mut *tx).await?;
+        let Some((rev, digest)) = pin else {
+            return Err(CrewError::bad("skill_id", "CREW_SKILL_NOT_FOUND"));
+        };
+        let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM crew_member_skills WHERE crew_id=?")
+            .bind(crew_id)
+            .fetch_one(&mut *tx)
+            .await?;
+        if n >= MAX_SKILLS {
+            return Err(CrewError::bad("skill_id", "CREW_SKILL_LIMIT"));
+        }
+        let r = sqlx::query("INSERT OR IGNORE INTO crew_member_skills(crew_id,skill_id,pinned_revision,pinned_digest,assigned_by_kind,assigned_by_id,assigned_at) VALUES (?,?,?,?,?,?,?)")
+            .bind(crew_id).bind(skill_id).bind(rev).bind(digest).bind(actor.kind).bind(actor.id).bind(now())
+            .execute(&mut *tx).await?;
+        if r.rows_affected() == 0 {
+            return Err(CrewError::bad("skill_id", "CREW_SKILL_DUPLICATE"));
+        }
+        Self::audit(
+            &mut tx,
+            actor,
+            "crew.skill_assigned",
+            crew_id,
+            Some(&serde_json::json!({"skill_id": skill_id, "revision": rev})),
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Remove an assignment; the Skill itself is untouched.
+    ///
+    /// # Errors
+    /// Not found.
+    pub async fn unassign_skill(
+        pool: &SqlitePool,
+        actor: Actor<'_>,
+        crew_id: &str,
+        skill_id: &str,
+    ) -> R<()> {
+        if actor.kind != "owner" {
+            return Err(CrewError::bad("actor", "CREW_ACTOR_NOT_AUTHORISED"));
+        }
+        let mut conn = pool.acquire().await?;
+        let mut tx = conn.begin().await?;
+        let r = sqlx::query("DELETE FROM crew_member_skills WHERE crew_id=? AND skill_id=?")
+            .bind(crew_id)
+            .bind(skill_id)
+            .execute(&mut *tx)
+            .await?;
+        if r.rows_affected() == 0 {
+            return Err(CrewError::NotFound);
+        }
+        Self::audit(
+            &mut tx,
+            actor,
+            "crew.skill_unassigned",
+            crew_id,
+            Some(&serde_json::json!({"skill_id": skill_id})),
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    async fn skills_of(c: &mut sqlx::SqliteConnection, id: &str) -> R<Vec<AssignedSkill>> {
+        Ok(sqlx::query_as(
+            "SELECT cs.skill_id,s.slug,r.title AS name,s.origin,s.enabled,cs.pinned_revision,cs.pinned_digest,
+                    s.current_revision,(s.current_revision<>cs.pinned_revision) AS stale,cs.assigned_at
+             FROM crew_member_skills cs JOIN skills s ON s.id=cs.skill_id
+             JOIN skill_revisions r ON r.skill_id=s.id AND r.revision=s.current_revision
+             WHERE cs.crew_id=? ORDER BY r.title COLLATE NOCASE,s.id",
+        )
+        .bind(id).fetch_all(c).await?)
+    }
+
+    /// Truthful configuration readiness. `ready` needs an enabled Engine whose integration records verified execution
+    /// and a verified Brain with a known model (or an engine-managed Brain); detection alone is never enough.
+    ///
+    /// # Errors
+    /// Storage failures.
+    pub async fn readiness(
+        c: &mut sqlx::SqliteConnection,
+        m: &CrewMember,
+        skills: &[AssignedSkill],
+    ) -> R<Readiness> {
+        if !m.enabled || m.archived_at.is_some() {
+            return Ok(Readiness {
+                state: "disabled",
+                reasons: vec![],
+            });
+        }
+        let mut missing = vec![];
+        let mut unavailable = vec![];
+        let mut draft = true;
+        match &m.engine_integration_id {
+            None => missing.push(Reason {
+                code: "ENGINE_NOT_ASSIGNED",
+                fix: "integrations",
+            }),
+            Some(id) => {
+                draft = false;
+                let row: Option<(bool, String, String)> = sqlx::query_as(
+                    "SELECT enabled,status,details_json FROM integrations WHERE id=?",
+                )
+                .bind(id)
+                .fetch_optional(&mut *c)
+                .await?;
+                match row {
+                    None => unavailable.push(Reason {
+                        code: "ENGINE_INTEGRATION_MISSING",
+                        fix: "integrations",
+                    }),
+                    Some((false, ..)) => unavailable.push(Reason {
+                        code: "ENGINE_DISABLED",
+                        fix: "integrations",
+                    }),
+                    Some((_, status, details)) => {
+                        let ok = serde_json::from_str::<serde_json::Value>(&details)
+                            .is_ok_and(|d| d["execution_ready"] == true);
+                        if status == "unavailable" {
+                            unavailable.push(Reason {
+                                code: "ENGINE_UNAVAILABLE",
+                                fix: "integrations",
+                            });
+                        } else if !ok {
+                            missing.push(Reason {
+                                code: "ENGINE_EXECUTION_UNVERIFIED",
+                                fix: "integrations",
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        match m.brain_mode.as_str() {
+            "engine_managed" => draft = false,
+            "integration" => {
+                draft = false;
+                match (&m.brain_integration_id, &m.brain_model) {
+                    (None, _) => unavailable.push(Reason {
+                        code: "BRAIN_INTEGRATION_MISSING",
+                        fix: "integrations",
+                    }),
+                    (Some(_), None) => missing.push(Reason {
+                        code: "BRAIN_MODEL_NOT_SELECTED",
+                        fix: "crew",
+                    }),
+                    (Some(id), Some(_)) => {
+                        let row: Option<(bool, String)> =
+                            sqlx::query_as("SELECT enabled,status FROM integrations WHERE id=?")
+                                .bind(id)
+                                .fetch_optional(&mut *c)
+                                .await?;
+                        match row {
+                            None | Some((false, _)) => unavailable.push(Reason {
+                                code: "BRAIN_DISABLED",
+                                fix: "integrations",
+                            }),
+                            Some((_, s)) if s == "unavailable" => unavailable.push(Reason {
+                                code: "BRAIN_UNAVAILABLE",
+                                fix: "integrations",
+                            }),
+                            Some((_, s)) if s != "connected" => missing.push(Reason {
+                                code: "BRAIN_NOT_VERIFIED",
+                                fix: "integrations",
+                            }),
+                            Some(_) => {}
+                        }
+                    }
+                }
+            }
+            _ => missing.push(Reason {
+                code: "BRAIN_NOT_ASSIGNED",
+                fix: "crew",
+            }),
+        }
+        if skills.iter().any(|s| !s.enabled) {
+            unavailable.push(Reason {
+                code: "SKILL_DISABLED",
+                fix: "skills",
+            });
+        }
+        if !unavailable.is_empty() {
+            unavailable.extend(missing);
+            return Ok(Readiness {
+                state: "unavailable",
+                reasons: unavailable,
+            });
+        }
+        if missing.is_empty() {
+            return Ok(Readiness {
+                state: "ready",
+                reasons: vec![],
+            });
+        }
+        Ok(Readiness {
+            state: if draft { "draft" } else { "incomplete" },
+            reasons: missing,
+        })
+    }
+
+    async fn detail_of(c: &mut sqlx::SqliteConnection, m: CrewMember) -> R<CrewDetail> {
+        let skills = Self::skills_of(c, &m.id).await?;
+        let direct_reports = sqlx::query_scalar("SELECT id FROM crew_members WHERE manager_id=? AND archived_at IS NULL ORDER BY name COLLATE NOCASE,id")
+            .bind(&m.id).fetch_all(&mut *c).await?;
+        let readiness = Self::readiness(c, &m, &skills).await?;
+        Ok(CrewDetail {
+            member: m,
+            skills,
+            direct_reports,
+            readiness,
+        })
+    }
+
+    /// Recorded events for one member from the shared append-only audit trail (newest first).
+    ///
+    /// # Errors
+    /// Storage failures.
+    pub async fn activity(pool: &SqlitePool, id: &str, limit: i64) -> R<Vec<Activity>> {
+        Ok(sqlx::query_as(
+            "SELECT id,actor_type,actor_id,action,result,safe_diff_json AS detail,occurred_at FROM audit_events
+             WHERE scope='crew' AND target=? ORDER BY occurred_at DESC,id DESC LIMIT ?",
+        )
+        .bind(id)
+        .bind(limit.clamp(1, 200))
+        .fetch_all(pool)
+        .await?)
+    }
+
+    /// # Errors
+    /// Not found.
+    pub async fn get(pool: &SqlitePool, id: &str) -> R<CrewDetail> {
+        let mut c = pool.acquire().await?;
+        let m = Self::load(&mut c, id).await?;
+        Self::detail_of(&mut c, m).await
+    }
+
+    /// # Errors
+    /// Storage failures.
+    pub async fn list(pool: &SqlitePool, f: &Filter) -> R<Vec<CrewDetail>> {
+        let mut c = pool.acquire().await?;
+        let like =
+            f.q.as_deref()
+                .map(|q| format!("%{}%", q.replace(['%', '_'], "")));
+        let rows: Vec<CrewMember> = sqlx::query_as(concat!(
+            "SELECT ", cols!(), " FROM crew_members m WHERE ((?1 AND archived_at IS NOT NULL) OR (NOT ?1 AND archived_at IS NULL))
+               AND (?2 IS NULL OR name LIKE ?2 OR role LIKE ?2 OR description LIKE ?2)
+               AND (?3 IS NULL OR role = ?3 COLLATE NOCASE)
+               AND (?4 IS NULL OR enabled = ?4)
+               AND (?5 IS NULL OR engine_integration_id IN (SELECT id FROM integrations WHERE kind = ?5))
+             ORDER BY name COLLATE NOCASE, id LIMIT 500"
+        ))
+        .bind(f.archived).bind(like).bind(&f.role).bind(f.enabled).bind(&f.engine_kind)
+        .fetch_all(&mut *c).await?;
+        let mut out = Vec::with_capacity(rows.len());
+        for m in rows {
+            out.push(Self::detail_of(&mut c, m).await?);
+        }
+        Ok(out)
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::many_single_char_names)]
+mod tests {
+    use super::*;
+    use crate::SkillRepository;
+    use crate::Store;
+
+    async fn store() -> (Store, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let s = Store::open(dir.path().join("t.db")).await.unwrap();
+        (s, dir)
+    }
+    async fn ver(p: &SqlitePool, id: &str) -> i64 {
+        CrewRepository::get(p, id).await.unwrap().member.row_version
+    }
+    async fn upd(p: &SqlitePool, id: &str, fields: Fields) -> R<CrewMember> {
+        let v = ver(p, id).await;
+        CrewRepository::update(p, Actor::OWNER, id, &fields, v).await
+    }
+    fn f(name: &str, role: &str) -> Fields {
+        Fields {
+            name: Some(name.into()),
+            role: Some(role.into()),
+            ..Fields::default()
+        }
+    }
+    async fn integration(p: &SqlitePool, id: &str, kind: &str, status: &str, details: &str) {
+        sqlx::query("INSERT INTO integrations(id,kind,name,enabled,status,details_json,created_at,updated_at) VALUES(?,?,?,1,?,?,1,1)")
+            .bind(id).bind(kind).bind(id).bind(status).bind(details).execute(p).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn identity_organisation_and_cycles() {
+        let (s, _d) = store().await;
+        let p = &s.pool;
+        let a = CrewRepository::create(p, Actor::OWNER, &f("Ada", "CEO"), "human", None)
+            .await
+            .unwrap();
+        let b = CrewRepository::create(
+            p,
+            Actor::OWNER,
+            &Fields {
+                manager_id: Some(a.id.clone()),
+                ..f("Bo", "CTO")
+            },
+            "human",
+            None,
+        )
+        .await
+        .unwrap();
+        let c = CrewRepository::create(
+            p,
+            Actor::OWNER,
+            &Fields {
+                manager_id: Some(b.id.clone()),
+                ..f("Cy", "Dev")
+            },
+            "human",
+            None,
+        )
+        .await
+        .unwrap();
+        assert_eq!(b.manager_id.as_deref(), Some(a.id.as_str()));
+        // self, circular and unknown managers are all refused with distinct codes
+        let e = |r: R<CrewMember>| r.unwrap_err().code();
+        assert_eq!(
+            e(CrewRepository::update(
+                p,
+                Actor::OWNER,
+                &a.id,
+                &Fields {
+                    manager_id: Some(a.id.clone()),
+                    ..Fields::default()
+                },
+                ver(p, &a.id).await
+            )
+            .await),
+            "CREW_MANAGER_SELF"
+        );
+        assert_eq!(
+            e(CrewRepository::update(
+                p,
+                Actor::OWNER,
+                &a.id,
+                &Fields {
+                    manager_id: Some(c.id.clone()),
+                    ..Fields::default()
+                },
+                ver(p, &a.id).await
+            )
+            .await),
+            "CREW_MANAGER_CYCLE"
+        );
+        assert_eq!(
+            e(CrewRepository::update(
+                p,
+                Actor::OWNER,
+                &a.id,
+                &Fields {
+                    manager_id: Some("nobody".into()),
+                    ..Fields::default()
+                },
+                ver(p, &a.id).await
+            )
+            .await),
+            "CREW_MANAGER_INVALID"
+        );
+        assert_eq!(
+            CrewRepository::update(p, Actor::OWNER, &a.id, &Fields::default(), 0)
+                .await
+                .unwrap_err()
+                .code(),
+            "CREW_VERSION_CONFLICT"
+        );
+        // the database refuses a cycle even for a direct write that bypasses the repository
+        let raw = sqlx::query("UPDATE crew_members SET manager_id=? WHERE id=?")
+            .bind(&c.id)
+            .bind(&a.id)
+            .execute(p)
+            .await;
+        assert!(
+            raw.unwrap_err()
+                .to_string()
+                .contains("crew reporting cycle")
+        );
+        // manager reassignment and clearing; a manager with reports cannot be archived or removed
+        assert_eq!(
+            CrewRepository::set_archived(p, Actor::OWNER, &b.id, true)
+                .await
+                .unwrap_err()
+                .code(),
+            "CREW_IN_USE"
+        );
+        assert_eq!(
+            CrewRepository::remove(p, Actor::OWNER, &b.id)
+                .await
+                .unwrap_err()
+                .code(),
+            "CREW_IN_USE"
+        );
+        let c2 = CrewRepository::update(
+            p,
+            Actor::OWNER,
+            &c.id,
+            &Fields {
+                manager_id: Some(String::new()),
+                ..Fields::default()
+            },
+            1,
+        )
+        .await
+        .unwrap();
+        assert!(c2.manager_id.is_none());
+        assert_eq!(
+            CrewRepository::get(p, &b.id)
+                .await
+                .unwrap()
+                .direct_reports
+                .len(),
+            0
+        );
+        CrewRepository::set_archived(p, Actor::OWNER, &b.id, true)
+            .await
+            .unwrap();
+        // Crew actors can never create or change members, and recruitment is not available yet
+        let crew = Actor {
+            kind: "crew",
+            id: &a.id,
+        };
+        assert_eq!(
+            CrewRepository::create(p, crew, &f("X", "Y"), "human", None)
+                .await
+                .unwrap_err()
+                .code(),
+            "CREW_ACTOR_NOT_AUTHORISED"
+        );
+        assert_eq!(
+            CrewRepository::create(p, Actor::OWNER, &f("X", "Y"), "crew_recruited", None)
+                .await
+                .unwrap_err()
+                .code(),
+            "CREW_ACTOR_NOT_AUTHORISED"
+        );
+        assert_eq!(
+            CrewRepository::set_enabled(p, crew, &a.id, false)
+                .await
+                .unwrap_err()
+                .code(),
+            "CREW_ACTOR_NOT_AUTHORISED"
+        );
+        assert_eq!(
+            CrewRepository::create(
+                p,
+                Actor::OWNER,
+                &Fields {
+                    name: Some("  ".into()),
+                    ..f("", "r")
+                },
+                "human",
+                None
+            )
+            .await
+            .unwrap_err()
+            .code(),
+            "CREW_FIELD_LENGTH"
+        );
+        let n: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM audit_events WHERE scope='crew' AND action='crew.created'",
+        )
+        .fetch_one(p)
+        .await
+        .unwrap();
+        assert_eq!(n, 3);
+    }
+
+    #[tokio::test]
+    async fn skills_are_assigned_pinned_and_protect_the_registry() {
+        let (s, _d) = store().await;
+        let p = &s.pool;
+        SkillRepository::seed(p).await.unwrap();
+        let a = CrewRepository::create(p, Actor::OWNER, &f("Ada", "Dev"), "human", None)
+            .await
+            .unwrap();
+        let builtin: String =
+            sqlx::query_scalar("SELECT id FROM skills WHERE origin='builtin' LIMIT 1")
+                .fetch_one(p)
+                .await
+                .unwrap();
+        let custom = SkillRepository::create_custom(
+            p,
+            "Crew Owned",
+            "Crew test skill.",
+            "general",
+            "Do it.",
+        )
+        .await
+        .unwrap()
+        .id;
+        CrewRepository::assign_skill(p, Actor::OWNER, &a.id, &builtin)
+            .await
+            .unwrap();
+        CrewRepository::assign_skill(p, Actor::OWNER, &a.id, &custom)
+            .await
+            .unwrap();
+        assert_eq!(
+            CrewRepository::assign_skill(p, Actor::OWNER, &a.id, &custom)
+                .await
+                .unwrap_err()
+                .code(),
+            "CREW_SKILL_DUPLICATE"
+        );
+        assert_eq!(
+            CrewRepository::assign_skill(p, Actor::OWNER, &a.id, "missing")
+                .await
+                .unwrap_err()
+                .code(),
+            "CREW_SKILL_NOT_FOUND"
+        );
+        let d = CrewRepository::get(p, &a.id).await.unwrap();
+        assert_eq!(d.skills.len(), 2);
+        assert!(d.skills.iter().all(|k| !k.stale && k.pinned_revision == 1));
+        // a Skill that a Crew Member uses cannot be deleted; unassigning releases it and never deletes the Skill
+        assert_eq!(
+            SkillRepository::remove(p, &custom)
+                .await
+                .unwrap_err()
+                .code(),
+            "SKILL_IN_USE"
+        );
+        let raw = sqlx::query("DELETE FROM skills WHERE id=?")
+            .bind(&custom)
+            .execute(p)
+            .await;
+        assert!(
+            raw.is_err(),
+            "ON DELETE RESTRICT also blocks a direct delete"
+        );
+        // duplicates copy assignments (pins included) and never the manager
+        let copy = CrewRepository::duplicate(p, Actor::OWNER, &a.id)
+            .await
+            .unwrap();
+        assert_eq!(copy.creation_source, "duplicated");
+        assert_eq!(copy.duplicated_from.as_deref(), Some(a.id.as_str()));
+        assert_eq!(
+            CrewRepository::get(p, &copy.id).await.unwrap().skills.len(),
+            2
+        );
+        CrewRepository::unassign_skill(p, Actor::OWNER, &a.id, &custom)
+            .await
+            .unwrap();
+        assert_eq!(
+            SkillRepository::remove(p, &custom)
+                .await
+                .unwrap_err()
+                .code(),
+            "SKILL_IN_USE"
+        ); // still used by the copy
+        CrewRepository::unassign_skill(p, Actor::OWNER, &copy.id, &custom)
+            .await
+            .unwrap();
+        SkillRepository::remove(p, &custom).await.unwrap();
+        // removing a Crew Member cascades only its assignments
+        CrewRepository::remove(p, Actor::OWNER, &copy.id)
+            .await
+            .unwrap();
+        assert!(
+            SkillRepository::summary(p, &builtin)
+                .await
+                .unwrap()
+                .is_some()
+        );
+    }
+
+    #[tokio::test]
+    async fn readiness_is_evidence_based() {
+        let (s, _d) = store().await;
+        let p = &s.pool;
+        let st = |m: &CrewDetail| {
+            (
+                m.readiness.state,
+                m.readiness
+                    .reasons
+                    .iter()
+                    .map(|r| r.code)
+                    .collect::<Vec<_>>(),
+            )
+        };
+        let a = CrewRepository::create(p, Actor::OWNER, &f("Ada", "Dev"), "human", None)
+            .await
+            .unwrap();
+        assert_eq!(st(&CrewRepository::get(p, &a.id).await.unwrap()).0, "draft");
+        integration(
+            p,
+            "eng",
+            "codex",
+            "detected",
+            r#"{"execution_ready":false}"#,
+        )
+        .await;
+        integration(p, "brain", "openai", "connected", "{}").await;
+        sqlx::query("INSERT INTO integration_models(integration_id,position,model_id) VALUES('brain',0,'gpt-x')").execute(p).await.unwrap();
+        // an unknown model identifier is refused, never substituted; unrelated integration kinds are refused
+        let bad = Fields {
+            brain_mode: Some("integration".into()),
+            brain_integration_id: Some("brain".into()),
+            brain_model: Some("nope".into()),
+            ..Fields::default()
+        };
+        assert_eq!(
+            upd(p, &a.id, bad).await.unwrap_err().code(),
+            "CREW_MODEL_UNKNOWN"
+        );
+        assert_eq!(
+            upd(
+                p,
+                &a.id,
+                Fields {
+                    engine_integration_id: Some("brain".into()),
+                    ..Fields::default()
+                }
+            )
+            .await
+            .unwrap_err()
+            .code(),
+            "CREW_ENGINE_INVALID"
+        );
+        upd(
+            p,
+            &a.id,
+            Fields {
+                engine_integration_id: Some("eng".into()),
+                brain_mode: Some("integration".into()),
+                brain_integration_id: Some("brain".into()),
+                brain_model: Some("gpt-x".into()),
+                ..Fields::default()
+            },
+        )
+        .await
+        .unwrap();
+        // a detected CLI is not execution ready
+        let d = CrewRepository::get(p, &a.id).await.unwrap();
+        assert_eq!(st(&d), ("incomplete", vec!["ENGINE_EXECUTION_UNVERIFIED"]));
+        sqlx::query(
+            "UPDATE integrations SET details_json='{\"execution_ready\":true}' WHERE id='eng'",
+        )
+        .execute(p)
+        .await
+        .unwrap();
+        assert_eq!(
+            st(&CrewRepository::get(p, &a.id).await.unwrap()),
+            ("ready", vec![])
+        );
+        sqlx::query("UPDATE integrations SET status='unavailable' WHERE id='brain'")
+            .execute(p)
+            .await
+            .unwrap();
+        assert_eq!(
+            st(&CrewRepository::get(p, &a.id).await.unwrap()),
+            ("unavailable", vec!["BRAIN_UNAVAILABLE"])
+        );
+        sqlx::query("UPDATE integrations SET status='connected' WHERE id='brain'")
+            .execute(p)
+            .await
+            .unwrap();
+        // the engine integration disappearing leaves the member intact and unavailable
+        sqlx::query("DELETE FROM integrations WHERE id='eng'")
+            .execute(p)
+            .await
+            .unwrap();
+        let d = CrewRepository::get(p, &a.id).await.unwrap();
+        assert_eq!(d.member.engine_integration_id, None);
+        assert_eq!(st(&d).0, "incomplete");
+        CrewRepository::set_enabled(p, Actor::OWNER, &a.id, false)
+            .await
+            .unwrap();
+        assert_eq!(
+            st(&CrewRepository::get(p, &a.id).await.unwrap()).0,
+            "disabled"
+        );
+        // engine-managed Brain drops any provider reference
+        let m = upd(
+            p,
+            &a.id,
+            Fields {
+                brain_mode: Some("engine_managed".into()),
+                ..Fields::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!((m.brain_integration_id, m.brain_model), (None, None));
+    }
+}
