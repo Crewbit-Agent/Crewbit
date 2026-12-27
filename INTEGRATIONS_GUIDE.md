@@ -122,3 +122,16 @@ Only what is still missing; enter everything through the UI.
 | **Execution ready** | a real, owner-confirmed execution succeeded for this configuration | **Verify execution** (may use quota) |
 
 Authentication verification and execution verification are separate. **OpenCode** (v2.5.1) has no non-billable status command: `opencode auth list` only lists *stored* credentials and `opencode models` only lists a catalog, and neither proves a working login, so Crewbit does not claim Connected from them and does not read your OpenCode configuration. OpenCode therefore stays **Detected** (authentication *unverified*) until you run **Verify execution**, which then shows *Execution ready*. Card status rows show only the operation state (`Connecting...`, `Verifying inference...`, `Verifying execution...`, `Connected`, `Connection failed`); credential information appears only in Inspect → Configuration (write-only).
+
+## Engine capability audit for Brain/Model override (#186)
+Evidence levels: **documented** (vendor documentation), **observed** (present in the locally installed binary or `--help`; installed versions: OpenCode 2.5.1, Codex CLI 0.162.1), **verified** (an actual Crewbit-managed execution used the selected Brain and Model — none yet). Nothing was executed against a provider for this audit and no owner configuration was read.
+
+| Engine | Mechanism evidence | Protocols a Crewbit Brain can use | Registry state today |
+| --- | --- | --- | --- |
+| OpenCode | `run --model provider/model`; inline config via `OPENCODE_CONFIG_CONTENT` and `OPENCODE_CONFIG_DIR` strings observed in the binary (custom providers are configured through that config) | OpenAI-compatible, Anthropic | unverified |
+| Codex | `-c key=value` config overrides and `-m`; `model_providers.*` with `base_url`, `env_key`, `wire_api` strings observed in the binary | OpenAI wire formats only | unverified (OpenAI) / incompatible (Anthropic) |
+| Claude Code | documented Anthropic endpoint/token/model environment configuration (not locally audited; the CLI is a shell function on this machine) | Anthropic Messages only | unverified (Anthropic) / incompatible (OpenAI) |
+| Hermes Agent | not installed here; no contract available to audit | unknown | unverified (undocumented) |
+| HTTP Agent Adapter | contract defined by each adapter | unknown | unverified (undocumented) |
+
+ACP, streaming, tool calling, structured output, session continuation, cancellation, credential isolation and per-execution configuration were **not** audited per Engine and are unverified. Do not infer them from this table.

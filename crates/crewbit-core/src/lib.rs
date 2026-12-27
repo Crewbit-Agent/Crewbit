@@ -7,6 +7,7 @@
 pub mod agent;
 pub mod config;
 pub mod error;
+pub mod fallback;
 
 pub use config::{Config, ConfigError, GithubMode, KnowledgeMode, LogLevel};
 pub use error::{ErrorCode, FieldError, Problem};

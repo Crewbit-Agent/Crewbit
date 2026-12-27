@@ -519,6 +519,17 @@ async fn models(
             let Ok(hits) = hits else {
                 return fail(ErrorCode::InternalError, &rid.0);
             };
+            // An explicitly configured model is part of the catalog even when discovery did not list it.
+            let mut hits = hits;
+            let cfg: Value = serde_json::from_str(&row.config_json).unwrap_or(Value::Null);
+            for key in ["model", "default_model"] {
+                if let Some(m) = cfg[key].as_str()
+                    && m.to_lowercase().contains(&needle)
+                    && !hits.iter().any(|h| h == m)
+                {
+                    hits.insert(0, m.to_owned());
+                }
+            }
             (
                 StatusCode::OK,
                 Json(json!({

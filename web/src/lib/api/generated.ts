@@ -3590,6 +3590,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/crew/compatibility": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Owner-only Engine/Brain compatibility for every enabled instance pair (registry verdict) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Compatibility rows */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CrewCompatibilityList"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -4364,7 +4400,10 @@ export interface components {
             instructions?: string;
             enabled: boolean;
             engine_integration_id?: string | null;
-            /** @enum {string} */
+            /**
+             * @description Derived: integration when a Brain is set, none otherwise. engine_managed exists only on legacy records and is no longer assignable.
+             * @enum {string}
+             */
             brain_mode: "none" | "integration" | "engine_managed";
             brain_integration_id?: string | null;
             brain_model?: string | null;
@@ -4382,6 +4421,9 @@ export interface components {
             updated_at: number;
             /** @description Notification integration instance that receives this member's reports; null means Notification In-app. */
             report_channel_integration_id?: string | null;
+            fallback_enabled?: boolean;
+            fallback_brain_integration_id?: string | null;
+            fallback_model?: string | null;
         };
         CrewAssignedSkill: {
             skill_id: string;
@@ -4407,6 +4449,8 @@ export interface components {
             skills: components["schemas"]["CrewAssignedSkill"][];
             direct_reports: string[];
             readiness: components["schemas"]["CrewReadiness"];
+            compatibility?: components["schemas"]["CrewCompat"] | null;
+            fallback: components["schemas"]["CrewFallbackState"];
         };
         CrewList: {
             items: components["schemas"]["CrewDetail"][];
@@ -4422,13 +4466,19 @@ export interface components {
             objectives?: string;
             instructions?: string;
             engine_integration_id?: string;
+            /** @description Enabled, connected Brain instance; empty clears Brain and Model. Setting it selects a provider Brain. */
             brain_integration_id?: string;
+            /** @description Exact model identifier from the selected Brain's catalog; required with a Brain. */
             brain_model?: string;
             manager_id?: string;
-            /** @enum {string} */
-            brain_mode?: "none" | "integration" | "engine_managed";
             /** @description Empty selects Notification In-app; otherwise an enabled notification integration instance that opted in to alerts. */
             report_channel_integration_id?: string;
+            /** @description Explicit Crewbit-controlled fallback; off by default. */
+            fallback_enabled?: boolean;
+            /** @description Fallback Brain (same eligibility as the primary); empty clears the fallback pair. */
+            fallback_brain_integration_id?: string;
+            /** @description Fallback model from the fallback Brain's catalog; the pair must differ from the primary. */
+            fallback_model?: string;
         };
         CrewEdit: {
             name?: string;
@@ -4441,14 +4491,20 @@ export interface components {
             objectives?: string;
             instructions?: string;
             engine_integration_id?: string;
+            /** @description Enabled, connected Brain instance; empty clears Brain and Model. Setting it selects a provider Brain. */
             brain_integration_id?: string;
+            /** @description Exact model identifier from the selected Brain's catalog; required with a Brain. */
             brain_model?: string;
             manager_id?: string;
-            /** @enum {string} */
-            brain_mode?: "none" | "integration" | "engine_managed";
             row_version: number;
             /** @description Empty selects Notification In-app; otherwise an enabled notification integration instance that opted in to alerts. */
             report_channel_integration_id?: string;
+            /** @description Explicit Crewbit-controlled fallback; off by default. */
+            fallback_enabled?: boolean;
+            /** @description Fallback Brain (same eligibility as the primary); empty clears the fallback pair. */
+            fallback_brain_integration_id?: string;
+            /** @description Fallback model from the fallback Brain's catalog; the pair must differ from the primary. */
+            fallback_model?: string;
         };
         CrewEnabled: {
             enabled: boolean;
@@ -4465,6 +4521,25 @@ export interface components {
                 result: string;
                 detail?: string | null;
                 occurred_at: number;
+            }[];
+        };
+        CrewCompat: {
+            /** @enum {string} */
+            state: "compatible" | "incompatible" | "unverified" | "unavailable";
+            code: string;
+        };
+        CrewFallbackState: {
+            /** @enum {string} */
+            state: "off" | "ready" | "unavailable";
+            code?: string | null;
+        };
+        CrewCompatibilityList: {
+            items: {
+                engine_id: string;
+                brain_id: string;
+                /** @enum {string} */
+                state: "compatible" | "incompatible" | "unverified" | "unavailable";
+                code: string;
             }[];
         };
     };

@@ -8,12 +8,13 @@
   import DialogClose from './DialogClose.svelte';
   import Req from './Req.svelte';
   import ChoiceList from './ChoiceList.svelte';
+  import Combobox from './Combobox.svelte';
   import type {Choice} from './lib/choices';
   import SkillPicker from './SkillPicker.svelte';
-  import {compactState,kindTitle} from './integrationCatalog';
+  import {compactState,kindTitle,brainTitle,instanceLabel} from './integrationCatalog';
   import {AuthApiError,hasSessionToken,listIntegrations,searchIntegrationModels,type Integration} from './lib/api/auth';
   import {listSkills,type SkillSummary} from './lib/api/skills';
-  import {listCrew,getCrew,createCrew,editCrew,removeCrew,setCrewEnabled,setCrewArchived,duplicateCrew,crewActivity,assignCrewSkill,unassignCrewSkill,
+  import {listCrew,getCrew,createCrew,editCrew,removeCrew,setCrewEnabled,setCrewArchived,duplicateCrew,crewActivity,crewCompatibility,fallbackText,compatLabel,type CrewCompat,assignCrewSkill,unassignCrewSkill,
     crewProblem,crewMessage,reasonText,readinessLabel,readinessTone,DEFAULT_ROLE,ENGINE_KINDS,BRAIN_KINDS,NOTIFY_KINDS,
     type CrewDetail,type CrewActivity,type CrewFields} from './lib/api/crew';
   export let locale:'en'|'id';
@@ -37,6 +38,7 @@
   async function loadRefs(){
     try{integrations=(await listIntegrations()).items;}catch{integrations=[];}
     try{skillCatalog=(await listSkills({})).items;}catch{skillCatalog=[];}
+    try{compat=(await crewCompatibility()).items;}catch{compat=[];}
   }
   onMount(()=>{void load();void loadRefs();});
   onDestroy(()=>{clearTimeout(searchTimer);clearTimeout(noticeTimer);});
@@ -73,31 +75,46 @@
 
   // ---- editor ----
   let editor:HTMLDialogElement,editing:CrewDetail|undefined,saving=false,formError='',errs:Record<string,string>={};
-  let f={name:'',avatar:'',description:'',responsibilities:'',objectives:'',instructions:'',engine:'',brainMode:'none',brain:'',model:'',manager:'',channel:''};
-  let picked=new Set<string>(),modelHits:string[]=[],modelTimer:ReturnType<typeof setTimeout>|undefined;
+  let f={name:'',avatar:'',description:'',responsibilities:'',objectives:'',instructions:'',engine:'',brain:'',model:'',fbOn:false,fbBrain:'',fbModel:'',manager:'',channel:''};
+  let picked=new Set<string>(),compat:CrewCompat[]=[],models:{primary:string[];fallback:string[]}={primary:[],fallback:[]},modelTimer:ReturnType<typeof setTimeout>|undefined;
   function openEditor(m?:CrewDetail){
-    if(!writable())return;void loadRefs();menuFor='';editing=m;formError='';errs={};modelHits=[];
+    if(!writable())return;void loadRefs();menuFor='';editing=m;formError='';errs={};models={primary:[],fallback:[]};
     f={name:m?.name??'',avatar:m?.avatar??'',description:m?.description??'',responsibilities:m?.responsibilities??'',objectives:m?.objectives??'',instructions:m?.instructions??'',
-      engine:m?.engine_integration_id??'',brainMode:m?.brain_mode??'none',brain:m?.brain_integration_id??'',model:m?.brain_model??'',manager:m?.manager_id??'',channel:m?.report_channel_integration_id??''};
+      engine:m?.engine_integration_id??'',brain:m?.brain_integration_id??'',model:m?.brain_model??'',fbOn:m?.fallback_enabled??false,fbBrain:m?.fallback_brain_integration_id??'',fbModel:m?.fallback_model??'',manager:m?.manager_id??'',channel:m?.report_channel_integration_id??''};
     picked=new Set(m?.skills.map(s=>s.skill_id)??[]);
     editor.showModal();
   }
-  function findModels(){
-    clearTimeout(modelTimer);modelHits=[];
-    if(f.brainMode!=='integration'||!f.brain)return;
-    modelTimer=setTimeout(async()=>{try{modelHits=(await searchIntegrationModels(f.brain,f.model)).models;}catch{modelHits=[];}},250);
+  /** Models come from the stored catalog of the chosen Brain (no discovery, no inference); queried when the list opens or the search changes. */
+  function findModels(which:'primary'|'fallback',q:string){
+    clearTimeout(modelTimer);
+    const id=which==='primary'?f.brain:f.fbBrain;
+    if(!id){models={...models,[which]:[]};return;}
+    modelTimer=setTimeout(async()=>{try{models={...models,[which]:(await searchIntegrationModels(id,q)).models};}catch{models={...models,[which]:[]};}},q?200:0);
   }
-  const FIELD_ORDER=['name','responsibilities','brain_integration_id','brain_model'];
+  const clearErr=(...k:string[])=>{errs=Object.fromEntries(Object.entries(errs).filter(([x])=>!k.includes(x)));};
+  /** A Brain change keeps the Model only if that exact identifier exists in the new Brain's catalog. */
+  async function brainChanged(which:'primary'|'fallback'){
+    const id=which==='primary'?f.brain:f.fbBrain,model=which==='primary'?f.model:f.fbModel;
+    if(which==='primary')clearErr('brain_integration_id','brain_model','engine_integration_id');else clearErr('fallback_brain_integration_id','fallback_model');
+    models={...models,[which]:[]};
+    let keep=false;
+    if(id&&model){try{keep=(await searchIntegrationModels(id,model)).models.includes(model);}catch{keep=false;}}
+    if(!keep){if(which==='primary')f.model='';else f.fbModel='';}
+  }
+  const FIELD_ORDER=['name','responsibilities','brain_integration_id','brain_model','fallback_brain_integration_id','fallback_model'];
   const FIELD_ID:Record<string,string>={name:'cr-name',avatar:'cr-avatar',description:'cr-description',responsibilities:'cr-responsibilities',objectives:'cr-objectives',instructions:'cr-instructions',
-    engine_integration_id:'cr-engine-field',brain_mode:'cr-brain-mode',brain_integration_id:'cr-brain-field',brain_model:'cr-model',manager_id:'cr-manager',report_channel_integration_id:'cr-channel-field'};
+    engine_integration_id:'cr-engine',brain_integration_id:'cr-brain',brain_model:'cr-model',fallback_brain_integration_id:'cr-fb-brain',fallback_model:'cr-fb-model',manager_id:'cr-manager',report_channel_integration_id:'cr-channel-field'};
   /** Mirrors what the backend rejects, so the indicators and the messages agree with the real validation. */
   function validate():Record<string,string>{
     const e:Record<string,string>={};
     if(!f.name.trim())e.name=crewMessage('CREW_NAME_REQUIRED',en);
     if(!f.responsibilities.trim())e.responsibilities=crewMessage('CREW_RESPONSIBILITIES_REQUIRED',en);
-    if(f.brainMode==='integration'){
-      if(!f.brain)e.brain_integration_id=crewMessage('CREW_BRAIN_PROVIDER_REQUIRED',en);
-      if(!f.model.trim())e.brain_model=crewMessage('CREW_MODEL_REQUIRED',en);
+    if(f.brain&&!f.model.trim())e.brain_model=crewMessage('CREW_MODEL_REQUIRED',en);
+    if(f.fbOn){
+      if(!f.fbBrain)e.fallback_brain_integration_id=crewMessage('CREW_FALLBACK_BRAIN_REQUIRED',en);
+      if(f.fbBrain&&!f.fbModel.trim())e.fallback_model=crewMessage('CREW_FALLBACK_MODEL_REQUIRED',en);
+      if(!f.brain||!f.model)e.fallback_brain_integration_id??=crewMessage('CREW_FALLBACK_NEEDS_PRIMARY',en);
+      if(f.fbBrain===f.brain&&f.fbModel===f.model&&f.fbBrain)e.fallback_model=crewMessage('CREW_FALLBACK_IDENTICAL',en);
     }
     return e;
   }
@@ -105,7 +122,7 @@
     await tick();
     const key=[...FIELD_ORDER,...Object.keys(errs)].find(k=>errs[k]);
     const host=key?editor.querySelector<HTMLElement>('#'+(FIELD_ID[key]??'cr-name')):null;
-    (host?.matches('input,select,textarea')?host:host?.querySelector<HTMLElement>('input,select,textarea'))?.focus();
+    (host?.matches('input,select,textarea,button')?host:host?.querySelector<HTMLElement>('input,select,textarea,button'))?.focus();
   }
   async function save(){
     if(saving)return;
@@ -113,7 +130,7 @@
     if(Object.keys(errs).length){await focusFirst();return;}
     saving=true;
     const body:CrewFields={name:f.name,avatar:f.avatar,description:f.description,responsibilities:f.responsibilities,objectives:f.objectives,instructions:f.instructions,
-      engine_integration_id:f.engine,brain_mode:f.brainMode as CrewFields['brain_mode'],brain_integration_id:f.brainMode==='integration'?f.brain:'',brain_model:f.brainMode==='integration'?f.model:'',manager_id:f.manager,report_channel_integration_id:f.channel};
+      engine_integration_id:f.engine,brain_integration_id:f.brain,brain_model:f.model,fallback_enabled:f.fbOn,fallback_brain_integration_id:f.fbBrain,fallback_model:f.fbModel,manager_id:f.manager,report_channel_integration_id:f.channel};
     try{
       const m=editing?await editCrew(editing.id,body,editing.row_version):await createCrew(body);
       const have=new Set(editing?.skills.map(s=>s.skill_id)??[]);
@@ -125,15 +142,19 @@
   }
   // Engine / Brain / report channel choices come from the real integration instances.
   const stateOf=(i:Integration)=>compactState(i,en);
-  function engineProblem(i:Integration|undefined):string{
-    if(!i)return '';
-    if(!i.enabled||i.status==='disabled'||i.status==='unavailable')return en?'Engine unavailable':'Engine tidak tersedia';
-    if(i.error_code&&/auth/i.test(i.error_code))return en?'Authentication required':'Autentikasi diperlukan';
-    if(!(i.details as Record<string,unknown>|undefined)?.execution_ready)return en?'Execution verification required':'Verifikasi eksekusi diperlukan';
-    return '';
-  }
-  $: engineChoices=[{value:'',label:en?'Not assigned':'Belum ditetapkan'},...engines.map(i=>({value:i.id,label:i.name||kindTitle(i.kind),detail:stateOf(i).label,kind:i.kind}))] as Choice[];
-  $: brainChoices=brains.map(i=>({value:i.id,label:i.name||kindTitle(i.kind),detail:stateOf(i).label,kind:i.kind})) as Choice[];
+  const engineTitle=(i:Integration)=>instanceLabel(i,kindTitle(i.kind));
+  $: engineChoices=engines.filter(i=>i.enabled).map(i=>({value:i.id,label:engineTitle(i),detail:stateOf(i).label,kind:i.kind})) as Choice[];
+  /** Only enabled, connected Brain instances; an incompatible one stays visible but disabled with its reason. */
+  const brainOptions=(engine:string,list:Integration[],cm:CrewCompat[],lang:boolean):Choice[]=>list.filter(i=>i.enabled&&i.status==='connected').map(i=>{
+    const v=engine?cm.find(c=>c.engine_id===engine&&c.brain_id===i.id):undefined,bad=v?.state==='incompatible';
+    return {value:i.id,label:instanceLabel(i,brainTitle(i.kind,lang)),kind:i.kind,disabled:bad,
+      detail:v?.state==='unverified'?(lang?'Connected · compatibility unverified':'Terhubung · kompatibilitas belum diverifikasi'):(lang?'Connected':'Terhubung'),
+      reason:bad?(lang?'Not compatible with this Engine':'Tidak kompatibel dengan Engine ini'):undefined};
+  });
+  $: brainChoices=brainOptions(f.engine,brains,compat,en);
+  $: fbBrainChoices=brainChoices;
+  const modelChoices=(l:string[]):Choice[]=>l.map(m=>({value:m,label:m}));
+  const savedName=(id:string)=>{const i=integrations.find(x=>x.id===id);return i?(en?`${instanceLabel(i,kindTitle(i.kind))} (unavailable)`:`${instanceLabel(i,kindTitle(i.kind))} (tidak tersedia)`):(en?'Removed integration':'Integrasi dihapus');};
   const eligible=(i:Integration)=>NOTIFY_KINDS.includes(i.kind)&&i.enabled&&(i.config as Record<string,unknown>)?.notify_alerts===true&&i.status!=='unavailable';
   $: channelChoices=[{value:'',label:en?'Notification In-app':'Notifikasi In-app',detail:en?'Crewbit notification center':'Pusat notifikasi Crewbit',kind:'in-app'},
     ...integrations.filter(i=>eligible(i)||i.id===f.channel).map(i=>({value:i.id,label:i.name||kindTitle(i.kind),detail:stateOf(i).label,kind:i.kind,
@@ -238,20 +259,30 @@
         <label class="od-field field">{en?'Objectives':'Sasaran'}<textarea rows="2" maxlength="4000" id="cr-objectives" bind:value={f.objectives} disabled={saving}></textarea></label>
         <label class="od-field field">{en?'Instructions':'Instruksi'}<textarea rows="3" maxlength="16000" id="cr-instructions" bind:value={f.instructions} disabled={saving}></textarea></label>
       </fieldset>
-      <div class="od-field field"><span id="cr-engine-label">Engine</span>
-        <div id="cr-engine-field"><ChoiceList name="engine" label="Engine" options={engineChoices} bind:value={f.engine} disabled={saving} describedby="cr-engine-note"/></div>
-        {#if !engines.length}<small class="cr-warn" id="cr-engine-note">{en?'Engine not configured.':'Engine belum dikonfigurasi.'} <a href="#/integrations">{en?'Set up an Engine':'Siapkan Engine'}</a></small>
-        {:else if f.engine&&engineProblem(integrations.find(i=>i.id===f.engine))}<small class="cr-warn" id="cr-engine-note" data-engine-problem>{engineProblem(integrations.find(i=>i.id===f.engine))}</small>{/if}
-      </div>
-      <label class="od-field field">Brain
-        <select id="cr-brain-mode" bind:value={f.brainMode} disabled={saving} on:change={findModels}><option value="none">{en?'Not configured':'Belum dikonfigurasi'}</option><option value="integration">{en?'A configured provider':'Penyedia yang dikonfigurasi'}</option><option value="engine_managed">{en?'Managed by the Engine':'Dikelola oleh Engine'}</option></select></label>
-      {#if f.brainMode==='integration'}
-        <div class="od-field field"><span>{en?'Provider':'Penyedia'}<Req {en}/></span>
-          <div id="cr-brain-field">{#if brainChoices.length}<ChoiceList name="brain" label={en?'Brain provider':'Penyedia Brain'} options={brainChoices} bind:value={f.brain} disabled={saving} invalid={!!errs.brain_integration_id} describedby={errs.brain_integration_id?'cr-brain-err':undefined}/>
-            {:else}<small class="cr-warn">{en?'No Brain provider configured.':'Belum ada penyedia Brain.'} <a href="#/integrations">{en?'Set up a provider':'Siapkan penyedia'}</a></small>{/if}</div>
-          {#if errs.brain_integration_id}<small class="cr-err" id="cr-brain-err" role="alert">{errs.brain_integration_id}</small>{/if}</div>
-        <label class="od-field field"><span>{en?'Model':'Model'}<Req {en}/></span><input id="cr-model" list="cr-model-list" autocomplete="off" bind:value={f.model} disabled={saving||!f.brain} on:input={findModels} aria-required="true" aria-invalid={!!errs.brain_model} aria-describedby={errs.brain_model?'cr-model-err':undefined}/><datalist id="cr-model-list">{#each modelHits as mo (mo)}<option value={mo}></option>{/each}</datalist>
-          {#if errs.brain_model}<small class="cr-err" id="cr-model-err" role="alert">{errs.brain_model}</small>{/if}</label>
+      <div class="od-field field"><span>Engine</span>
+        <Combobox id="cr-engine" label="Engine" options={engineChoices} bind:value={f.engine} savedLabel={savedName(f.engine)} disabled={saving} placeholder={en?'Not configured':'Belum dikonfigurasi'} emptyText={en?'Not configured':'Belum dikonfigurasi'} {en} describedby={!engineChoices.length&&!f.engine?'cr-engine-note':undefined}/>
+        {#if !engineChoices.length&&!f.engine}<small class="cr-hint" id="cr-engine-note"><a href="#/integrations">{en?'Set up an Engine':'Siapkan Engine'}</a></small>
+        {:else if f.engine&&!engineChoices.some(o=>o.value===f.engine)}<small class="cr-warn" data-engine-problem>{en?'Engine unavailable':'Engine tidak tersedia'}</small>{/if}
+        {#if errs.engine_integration_id}<small class="cr-err" role="alert">{errs.engine_integration_id}</small>{/if}</div>
+      <div class="od-field field"><span>Brain</span>
+        <Combobox id="cr-brain" label="Brain" options={brainChoices} bind:value={f.brain} savedLabel={savedName(f.brain)} disabled={saving} placeholder={en?'Not configured':'Belum dikonfigurasi'} emptyText={en?'Not configured':'Belum dikonfigurasi'} {en} invalid={!!errs.brain_integration_id} on:change={()=>void brainChanged('primary')}/>
+        {#if !brainChoices.length&&!f.brain}<small class="cr-hint"><a href="#/integrations">{en?'Set up a Brain':'Siapkan Brain'}</a></small>{/if}
+        {#if errs.brain_integration_id}<small class="cr-err" role="alert">{errs.brain_integration_id}</small>{/if}</div>
+      <div class="od-field field"><span>Model{#if f.brain}<Req {en}/>{/if}</span>
+        <Combobox id="cr-model" label="Model" options={modelChoices(models.primary)} bind:value={f.model} savedLabel={f.model} disabled={saving||!f.brain} searchable remote placeholder={f.brain?(en?'Select a model':'Pilih model'):(en?'Select a Brain first':'Pilih Brain terlebih dahulu')} emptyText={en?'No models available':'Tidak ada model'} {en} invalid={!!errs.brain_model} clearable={false} on:change={()=>clearErr('brain_model')}
+          on:open={()=>findModels('primary','')} on:search={e=>findModels('primary',e.detail)}/>
+        {#if f.brain&&!models.primary.length&&!f.model}<small class="cr-hint"><a href="#/integrations">{en?'Manage models in Integrations':'Kelola model di Integrasi'}</a></small>{/if}
+        {#if errs.brain_model}<small class="cr-err" role="alert">{errs.brain_model}</small>{/if}</div>
+      <div class="cr-switch-row"><span id="cr-fb-label"><b>{en?'Automatic fallback':'Fallback otomatis'}</b></span>
+        <button type="button" role="switch" id="cr-fb-switch" class="ig-switch" aria-checked={f.fbOn} aria-labelledby="cr-fb-label" disabled={saving} on:click={()=>f.fbOn=!f.fbOn}><span class="switch"></span></button></div>
+      {#if f.fbOn}
+        <div class="od-field field"><span>{en?'Fallback Brain':'Brain cadangan'}<Req {en}/></span>
+          <Combobox id="cr-fb-brain" label={en?'Fallback Brain':'Brain cadangan'} options={fbBrainChoices} bind:value={f.fbBrain} savedLabel={savedName(f.fbBrain)} disabled={saving} placeholder={en?'Not configured':'Belum dikonfigurasi'} emptyText={en?'Not configured':'Belum dikonfigurasi'} {en} invalid={!!errs.fallback_brain_integration_id} on:change={()=>void brainChanged('fallback')}/>
+          {#if errs.fallback_brain_integration_id}<small class="cr-err" role="alert">{errs.fallback_brain_integration_id}</small>{/if}</div>
+        <div class="od-field field"><span>{en?'Fallback Model':'Model cadangan'}<Req {en}/></span>
+          <Combobox id="cr-fb-model" label={en?'Fallback Model':'Model cadangan'} options={modelChoices(models.fallback)} bind:value={f.fbModel} savedLabel={f.fbModel} disabled={saving||!f.fbBrain} searchable remote placeholder={f.fbBrain?(en?'Select a model':'Pilih model'):(en?'Select a Brain first':'Pilih Brain terlebih dahulu')} emptyText={en?'No models available':'Tidak ada model'} {en} invalid={!!errs.fallback_model} clearable={false} on:change={()=>clearErr('fallback_model')}
+            on:open={()=>findModels('fallback','')} on:search={e=>findModels('fallback',e.detail)}/>
+          {#if errs.fallback_model}<small class="cr-err" role="alert">{errs.fallback_model}</small>{/if}</div>
       {/if}
       <label class="od-field field">{en?'Reports to':'Melapor ke'}
         <select id="cr-manager" bind:value={f.manager} disabled={saving}><option value="">{en?'Owner':'Pemilik'}</option>{#each rows.filter(r=>r.id!==editing?.id&&!r.archived_at) as r (r.id)}<option value={r.id}>{r.name}</option>{/each}</select>
@@ -275,7 +306,9 @@
       {#if detail.readiness.reasons.length}<ul data-crew-reasons>{#each detail.readiness.reasons as r (r.code)}<li data-reason={r.code}>{reasonText(r.code,en)} {#if r.fix!==""}· {/if}{#if r.fix==='integrations'}<a href="#/integrations">{en?'Open Integrations':'Buka Integrasi'}</a>{:else if r.fix==='skills'}<a href="#/skills">{en?'Open Skills':'Buka Skill'}</a>{/if}</li>{/each}</ul>{/if}</section>
     <section class="od-stack g8"><h3>Engine &amp; Brain</h3>
       <p>Engine: {intName(detail.engine_integration_id)||(en?'Not assigned':'Belum ditetapkan')}</p>
-      <p>Brain: {detail.brain_mode==='engine_managed'?(en?'Managed by the Engine':'Dikelola oleh Engine'):detail.brain_mode==='integration'?(intName(detail.brain_integration_id)||'—')+' · '+(detail.brain_model??'—'):(en?'Not configured':'Belum dikonfigurasi')}</p></section>
+      <p>Brain: {detail.brain_mode==='engine_managed'?(en?'Legacy Engine-managed (select a Brain and Model)':'Lama, dikelola Engine (pilih Brain dan Model)'):detail.brain_integration_id?(intName(detail.brain_integration_id)||'—')+' · '+(detail.brain_model??'—'):(en?'Not configured':'Belum dikonfigurasi')}</p>
+      {#if detail.compatibility}<p data-crew-compat>{en?'Compatibility':'Kompatibilitas'}: {compatLabel(detail.compatibility.state,en)}</p>{/if}
+      <p data-crew-fallback>{en?'Fallback':'Fallback'}: {detail.fallback.state==='off'?(en?'Off':'Mati'):detail.fallback.state==='ready'?(intName(detail.fallback_brain_integration_id)||'—')+' · '+(detail.fallback_model??'—'):(fallbackText(detail.fallback.code,en)||(en?'Unavailable':'Tidak tersedia'))}</p></section>
     <section class="od-stack g8"><h3>Skills ({detail.skills.length})</h3>
       {#if detail.skills.length}<ul>{#each detail.skills as s (s.skill_id)}<li>{s.name} <small class="muted">{s.origin} · r{s.pinned_revision}{s.stale?(en?' · newer revision available':' · revisi lebih baru tersedia'):''}{s.enabled?'':(en?' · disabled':' · nonaktif')}</small></li>{/each}</ul>{:else}<p class="muted">{en?'No Skills assigned.':'Belum ada Skill.'}</p>{/if}</section>
     <section class="od-stack g8"><h3>{en?'Organization':'Organisasi'}</h3>

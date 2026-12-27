@@ -32,9 +32,9 @@ pub use repo::{
     SourceKind, TaskDependency, ValidSession,
 };
 pub use repo::{
-    CrewActivity, CrewActor, CrewDetail, CrewError, CrewFields, CrewFilter, CrewMember,
-    CrewRepository, ResolvedSkill, ResolvedSkills, SeedReport, SkillCounts, SkillDetail,
-    SkillError, SkillFileInfo, SkillFilter, SkillOutcome, SkillRepository, SkillSource,
-    SkillSummary,
+    CrewActivity, CrewActor, CrewCompatRow, CrewDetail, CrewError, CrewFallbackState, CrewFields,
+    CrewFilter, CrewMember, CrewRepository, ResolvedSkill, ResolvedSkills, SeedReport, SkillCounts,
+    SkillDetail, SkillError, SkillFileInfo, SkillFilter, SkillOutcome, SkillRepository,
+    SkillSource, SkillSummary,
 };
 pub use store::{Store, StoreOptions};

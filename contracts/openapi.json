@@ -5013,6 +5013,23 @@
           }
         }
       }
+    },
+    "/api/v1/crew/compatibility": {
+      "get": {
+        "summary": "Owner-only Engine/Brain compatibility for every enabled instance pair (registry verdict)",
+        "responses": {
+          "200": {
+            "description": "Compatibility rows",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrewCompatibilityList"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -8448,7 +8465,8 @@
               "none",
               "integration",
               "engine_managed"
-            ]
+            ],
+            "description": "Derived: integration when a Brain is set, none otherwise. engine_managed exists only on legacy records and is no longer assignable."
           },
           "brain_integration_id": {
             "type": [
@@ -8519,6 +8537,21 @@
               "null"
             ],
             "description": "Notification integration instance that receives this member's reports; null means Notification In-app."
+          },
+          "fallback_enabled": {
+            "type": "boolean"
+          },
+          "fallback_brain_integration_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fallback_model": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -8616,7 +8649,8 @@
             "required": [
               "skills",
               "direct_reports",
-              "readiness"
+              "readiness",
+              "fallback"
             ],
             "properties": {
               "skills": {
@@ -8633,6 +8667,19 @@
               },
               "readiness": {
                 "$ref": "#/components/schemas/CrewReadiness"
+              },
+              "compatibility": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/CrewCompat"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "fallback": {
+                "$ref": "#/components/schemas/CrewFallbackState"
               }
             }
           }
@@ -8683,25 +8730,31 @@
             "type": "string"
           },
           "brain_integration_id": {
-            "type": "string"
+            "type": "string",
+            "description": "Enabled, connected Brain instance; empty clears Brain and Model. Setting it selects a provider Brain."
           },
           "brain_model": {
-            "type": "string"
+            "type": "string",
+            "description": "Exact model identifier from the selected Brain's catalog; required with a Brain."
           },
           "manager_id": {
             "type": "string"
           },
-          "brain_mode": {
-            "type": "string",
-            "enum": [
-              "none",
-              "integration",
-              "engine_managed"
-            ]
-          },
           "report_channel_integration_id": {
             "type": "string",
             "description": "Empty selects Notification In-app; otherwise an enabled notification integration instance that opted in to alerts."
+          },
+          "fallback_enabled": {
+            "type": "boolean",
+            "description": "Explicit Crewbit-controlled fallback; off by default."
+          },
+          "fallback_brain_integration_id": {
+            "type": "string",
+            "description": "Fallback Brain (same eligibility as the primary); empty clears the fallback pair."
+          },
+          "fallback_model": {
+            "type": "string",
+            "description": "Fallback model from the fallback Brain's catalog; the pair must differ from the primary."
           }
         }
       },
@@ -8738,21 +8791,15 @@
             "type": "string"
           },
           "brain_integration_id": {
-            "type": "string"
+            "type": "string",
+            "description": "Enabled, connected Brain instance; empty clears Brain and Model. Setting it selects a provider Brain."
           },
           "brain_model": {
-            "type": "string"
+            "type": "string",
+            "description": "Exact model identifier from the selected Brain's catalog; required with a Brain."
           },
           "manager_id": {
             "type": "string"
-          },
-          "brain_mode": {
-            "type": "string",
-            "enum": [
-              "none",
-              "integration",
-              "engine_managed"
-            ]
           },
           "row_version": {
             "type": "integer"
@@ -8760,6 +8807,18 @@
           "report_channel_integration_id": {
             "type": "string",
             "description": "Empty selects Notification In-app; otherwise an enabled notification integration instance that opted in to alerts."
+          },
+          "fallback_enabled": {
+            "type": "boolean",
+            "description": "Explicit Crewbit-controlled fallback; off by default."
+          },
+          "fallback_brain_integration_id": {
+            "type": "string",
+            "description": "Fallback Brain (same eligibility as the primary); empty clears the fallback pair."
+          },
+          "fallback_model": {
+            "type": "string",
+            "description": "Fallback model from the fallback Brain's catalog; the pair must differ from the primary."
           }
         }
       },
@@ -8829,6 +8888,89 @@
                 },
                 "occurred_at": {
                   "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      },
+      "CrewCompat": {
+        "type": "object",
+        "required": [
+          "state",
+          "code"
+        ],
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "compatible",
+              "incompatible",
+              "unverified",
+              "unavailable"
+            ]
+          },
+          "code": {
+            "type": "string"
+          }
+        }
+      },
+      "CrewFallbackState": {
+        "type": "object",
+        "required": [
+          "state"
+        ],
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "off",
+              "ready",
+              "unavailable"
+            ]
+          },
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "CrewCompatibilityList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "engine_id",
+                "brain_id",
+                "state",
+                "code"
+              ],
+              "properties": {
+                "engine_id": {
+                  "type": "string"
+                },
+                "brain_id": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "compatible",
+                    "incompatible",
+                    "unverified",
+                    "unavailable"
+                  ]
+                },
+                "code": {
+                  "type": "string"
                 }
               }
             }

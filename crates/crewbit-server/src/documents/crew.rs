@@ -13,6 +13,7 @@ use serde::Deserialize;
 pub(super) fn routes() -> Router<DocumentRouteState> {
     Router::new()
         .route("/", axum::routing::get(list).post(create))
+        .route("/compatibility", axum::routing::get(compatibility))
         .route(
             "/{id}",
             axum::routing::get(detail).patch(edit).delete(remove),
@@ -114,31 +115,28 @@ async fn create(
         Err(e) => crew_err(&e, &rid.0),
     }
 }
-#[derive(Deserialize)]
-struct Edit {
-    row_version: i64,
-    #[serde(flatten)]
-    fields: CrewFields,
-}
 async fn edit(
     State(s): State<DocumentRouteState>,
     Extension(rid): Extension<RequestId>,
     headers: HeaderMap,
     Path(id): Path<String>,
-    Json(b): Json<Edit>,
+    Json(mut body): Json<serde_json::Value>,
 ) -> Response {
     if let Err(r) = guard(&s, &headers, &rid, true).await {
         return r;
     }
-    match CrewRepository::update(
-        s.auth.pool(),
-        CrewActor::OWNER,
-        &id,
-        &b.fields,
-        b.row_version,
-    )
-    .await
-    {
+    // `row_version` is split off so the remaining object is parsed strictly: unknown fields are rejected, not ignored.
+    let Some(row_version) = body
+        .as_object_mut()
+        .and_then(|o| o.remove("row_version"))
+        .and_then(|v| v.as_i64())
+    else {
+        return problem_response(AuthProblem::new(ErrorCode::InvalidRequest, &rid.0));
+    };
+    let Ok(fields) = serde_json::from_value::<CrewFields>(body) else {
+        return problem_response(AuthProblem::new(ErrorCode::InvalidRequest, &rid.0));
+    };
+    match CrewRepository::update(s.auth.pool(), CrewActor::OWNER, &id, &fields, row_version).await {
         Ok(m) => Json(m).into_response(),
         Err(e) => crew_err(&e, &rid.0),
     }
@@ -256,6 +254,20 @@ async fn unassign(
     }
     match CrewRepository::unassign_skill(s.auth.pool(), CrewActor::OWNER, &id, &skill_id).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => crew_err(&e, &rid.0),
+    }
+}
+
+async fn compatibility(
+    State(s): State<DocumentRouteState>,
+    Extension(rid): Extension<RequestId>,
+    headers: HeaderMap,
+) -> Response {
+    if let Err(r) = guard(&s, &headers, &rid, false).await {
+        return r;
+    }
+    match CrewRepository::compatibility_matrix(s.auth.pool()).await {
+        Ok(items) => (StatusCode::OK, Json(serde_json::json!({ "items": items }))).into_response(),
         Err(e) => crew_err(&e, &rid.0),
     }
 }

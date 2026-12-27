@@ -291,3 +291,5 @@ the other. This does not change the job or deliver an external message.
 GET /api/v1/settings/appearance returns null until saved. PATCH accepts
 theme (light/dark), locale (en/id), and the last revision (zero for first
 save). Conflicting writes return 409. Both PATCH routes require CSRF.
+
+- Crew Engine/Brain/Model (#186): `GET /api/v1/crew/compatibility` returns the registry verdict for each enabled Engine × Brain instance pair. Crew writes take `brain_integration_id` + `brain_model` (the old `brain_mode` is gone and rejected as an unknown field) and `fallback_enabled`, `fallback_brain_integration_id`, `fallback_model`. New codes: CREW_ENGINE_UNAVAILABLE, CREW_BRAIN_UNAVAILABLE, CREW_ENGINE_BRAIN_INCOMPATIBLE, CREW_FALLBACK_BRAIN_REQUIRED, CREW_FALLBACK_MODEL_REQUIRED, CREW_FALLBACK_NEEDS_PRIMARY, CREW_FALLBACK_IDENTICAL. PATCH now rejects unknown fields. `GET /integrations/:id/models` also lists the configured model.
