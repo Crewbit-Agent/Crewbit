@@ -289,7 +289,7 @@ fn non_empty(v: &Value) -> bool {
 
 /// Parses one non-streaming reply. Errors are stable codes: a provider error object inside a 200 is
 /// `INFERENCE_PROVIDER_ERROR`; anything that is not the documented shape is `INFERENCE_INVALID_RESPONSE`.
-fn parse_json(proto: &str, body: &[u8]) -> Result<Reply, &'static str> {
+pub fn parse_json(proto: &str, body: &[u8]) -> Result<Reply, &'static str> {
     let v: Value = serde_json::from_slice(body).map_err(|_| "INFERENCE_INVALID_RESPONSE")?;
     if v["error"].is_object() || v["type"] == "error" {
         return Err("INFERENCE_PROVIDER_ERROR");
@@ -351,7 +351,7 @@ fn parse_json(proto: &str, body: &[u8]) -> Result<Reply, &'static str> {
 }
 
 /// Parses a buffered server-sent-event body: text deltas are concatenated, usage and stop reason collected.
-fn parse_stream(proto: &str, body: &[u8]) -> Result<Reply, &'static str> {
+pub fn parse_stream(proto: &str, body: &[u8]) -> Result<Reply, &'static str> {
     let text = std::str::from_utf8(body).map_err(|_| "INFERENCE_INVALID_RESPONSE")?;
     let mut r = Reply {
         text: String::new(),

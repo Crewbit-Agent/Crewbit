@@ -8,7 +8,7 @@
 mod catalog;
 mod github;
 mod github_ops;
-mod infer;
+pub(crate) mod infer;
 mod mcp;
 mod notifications;
 mod notify;

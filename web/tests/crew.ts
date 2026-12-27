@@ -53,6 +53,16 @@ export function registerCrewTests() {
       const rn2 = await (await patch0(rn.id, { row_version: rn.row_version, name: 'qa Lead' })).json();
       expect([rn2.name, rn2.avatar, (await (await page.request.get(`/api/v1/crew/${rn.id}`)).json()).avatar]).toEqual(['qa Lead', 'QA', 'QA']);
       expect((await page.request.delete(`/api/v1/crew/${rn.id}`, { headers: h })).status()).toBe(204);
+      // execution entry point: owner-only, CSRF-protected, strict body, and it fails closed without a configured Crew Member
+      const startBody = { project_id: 'nope', task: 'Do the thing.' };
+      expect((await page.request.post(`/api/v1/crew/${norole.id}/executions`, { headers: { origin }, data: startBody })).status()).toBe(403);
+      expect((await page.request.post(`/api/v1/crew/${norole.id}/executions`, { headers: h, data: { ...startBody, engine: 'x' } })).status()).toBe(422);
+      const refusal = async (id: string, data: Json) => { const r = await page.request.post(`/api/v1/crew/${id}/executions`, { headers: h, data }); return [r.status(), (await r.json()).field_errors?.[0]?.code]; };
+      expect(await refusal(norole.id, { project_id: 'nope', task: '' })).toEqual([400, 'TASK_INVALID']);
+      expect(await refusal(norole.id, startBody)).toEqual([404, 'PROJECT_NOT_FOUND']);
+      expect(await refusal('missing', startBody)).toEqual([404, 'PROJECT_NOT_FOUND']);
+      expect((await (await page.request.get('/api/v1/crew-executions')).json()).items).toEqual([]);
+      expect((await page.request.post('/api/v1/crew-executions/missing/cancel', { headers: h, data: {} })).status()).toBe(404);
       r0 = await patch0(norole.id, { row_version: norole.row_version, brain_integration_id: 'nope', brain_model: 'x' });
       expect([r0.status(), (await r0.json()).field_errors?.[0]?.code]).toEqual([400, 'CREW_BRAIN_INVALID']);
       r0 = await patch0(norole.id, { row_version: norole.row_version, brain_mode: 'engine_managed' });
