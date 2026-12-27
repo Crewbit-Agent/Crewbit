@@ -138,10 +138,19 @@ export function registerSkillTests() {
       await expect(page.locator('[data-skill-card]')).toHaveCount(2);
       await expect(card(page, 'ci-cd-deployment')).toBeVisible();
       await page.locator('[data-action=skReset]').first().click();
-      // built-in card menu: no Edit/Remove
+      // built-in card menu: no Edit; Delete is visible but locked and does nothing
       await card(page, 'debugging').locator('[data-action=skMenu]').click();
       await expect(page.locator('.sk-menu [data-action=skEdit]')).toHaveCount(0);
-      await expect(page.locator('.sk-menu [data-action=skRemove]')).toHaveCount(0);
+      const locked = page.locator('.sk-menu [data-action=skDelete]');
+      await expect(locked).toBeVisible();
+      await expect(locked).toHaveAttribute('aria-disabled', 'true');
+      await expect(locked).toContainText('Delete');
+      await expect(locked).toHaveAttribute('title', 'Built-in skills cannot be deleted.');
+      await snap(page, 'skills-menu-builtin');
+      await locked.click({ force: true });
+      await expect(page.locator('dialog.confirm-dialog[open]')).toHaveCount(0);
+      await expect(card(page, 'debugging')).toBeVisible();
+      await expect(card(page, 'debugging')).not.toContainText(/\br\d+\b/);
       await page.keyboard.press('Escape');
       await expect(page.locator('.sk-menu')).toHaveCount(0);
       // disable persists across reload
@@ -179,10 +188,11 @@ export function registerSkillTests() {
       await expect(inspect.locator('[data-sk-raw]')).toContainText('name: code-review-copy');
       await page.waitForTimeout(400);
       await snap(page, 'skills-inspect');
-      await expect(inspect).toContainText('#2');
+      await expect(inspect).not.toContainText('A skill is reusable instructions');
+      await expect(inspect.getByRole('heading', { name: 'Revisions' })).toHaveCount(0);
       await page.keyboard.press('Escape');
       await page.reload();
-      await expect(card(page, 'code-review-copy')).toContainText('r2');
+      await expect(card(page, 'code-review-copy')).not.toContainText(/\br\d+\b/);
       // export downloads a real zip
       await card(page, 'code-review-copy').locator('[data-action=skMenu]').click();
       const [download] = await Promise.all([page.waitForEvent('download'), page.locator('.sk-menu [data-action=skExport]').click()]);
@@ -191,12 +201,15 @@ export function registerSkillTests() {
       // native confirmation, cancel keeps it; confirm removes only this skill
       await relogin(page);
       await openSkills(page);
-      await menu(page, 'code-review-copy', 'skRemove');
+      await menu(page, 'code-review-copy', 'skDelete');
       const confirm = page.locator('dialog.confirm-dialog[open]');
-      await expect(confirm).toContainText('Remove skill?');
+      await expect(confirm).toContainText('Delete Skill?');
+      await page.waitForTimeout(400);
+      await snap(page, 'skills-delete-confirm');
+      await expect(confirm).toContainText(/Are you sure you want to delete ".+"\? This action cannot be undone\./);
       await confirm.locator('[data-action=confirmCancel]').click();
       await expect(card(page, 'code-review-copy')).toBeVisible();
-      await menu(page, 'code-review-copy', 'skRemove');
+      await menu(page, 'code-review-copy', 'skDelete');
       await page.locator('dialog.confirm-dialog[open] [data-action=confirmOk]').click();
       await expect(card(page, 'code-review-copy')).toHaveCount(0);
       await expect(page.locator('[data-skill-count=builtin]')).toHaveText('26');
@@ -234,6 +247,18 @@ export function registerSkillTests() {
       await dlg.locator('[data-action=skImportConfirm]').click();
       await expect(card(page, 'uploaded-doc')).toHaveAttribute('data-skill-origin', 'imported');
       await expect(card(page, 'uploaded-doc')).toHaveAttribute('data-skill-enabled', 'true');
+      // imported skill deletion through the real UI (counts update)
+      await pickMethod(page, 'upload');
+      dlg = page.locator('dialog[open]');
+      await dlg.locator('#sk-files').setInputFiles({ name: 'SKILL.md', mimeType: 'text/markdown', buffer: Buffer.from(skillMd('delete-me', 'Disposable.')) });
+      await dlg.locator('[data-action=skReview]').click();
+      await dlg.locator('[data-action=skImportConfirm]').click();
+      await expect(page.locator('[data-skill-count=imported]')).toHaveText('2');
+      await menu(page, 'delete-me', 'skDelete');
+      await expect(page.locator('dialog.confirm-dialog[open]')).toContainText('This action cannot be undone.');
+      await page.locator('dialog.confirm-dialog[open] [data-action=confirmOk]').click();
+      await expect(card(page, 'delete-me')).toHaveCount(0);
+      await expect(page.locator('[data-skill-count=imported]')).toHaveText('1');
       // the import cancel path leaves nothing behind
       await pickMethod(page, 'upload');
       dlg = page.locator('dialog[open]');
@@ -320,7 +345,8 @@ export function registerSkillTests() {
         for (const width of [1440, 768, 390]) {
           await openSkills(page, width);
           expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${theme} ${width}`).toBe(true);
-          if (theme === 'dark' && [1440, 390].includes(width)) await snap(page, `skills-${width}`);
+          await snap(page, `skills-${theme}-${width}`);
+          if (process.env.CREWBIT_SHOTS_DIR) await page.screenshot({ path: `${process.env.CREWBIT_SHOTS_DIR}/skills-all-${theme}-${width}.png`, fullPage: true });
         }
       }
       await page.waitForTimeout(400); // theme transition

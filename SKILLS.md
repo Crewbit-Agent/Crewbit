@@ -10,6 +10,10 @@ Workspace → **Skills** is the single registry for three origins that share one
 | **Imported** | Brought in from GitHub, an https URL, an upload or an authorised server folder, after an owner review | no (duplicate to edit) | yes → Custom | yes | yes | yes (confirmation) |
 | **Custom** | Written by the owner in the editor (or a duplicate) | yes (new revision each time) | yes | yes | yes | yes (confirmation) |
 
+### Deleting skills (UI polish #184)
+
+Every card menu shows **Delete**. For Built-in skills it stays visible but locked ("Built-in skills cannot be deleted.", `aria-disabled`), and the backend independently rejects `DELETE /api/v1/skills/builtin-*` with `SKILL_PROTECTED` (409), so the owner cannot delete them either; they can still be enabled/disabled. Custom and Imported skills are deleted from the Crewbit-managed registry only (revisions and files cascade); the original GitHub repository, URL, or local import folder is never touched. Authorization is the signed-in owner session plus CSRF. **Pending:** protection against Crew-originated deletion, the Crew-assignment `RESTRICT` conflict, and the active-execution reference check can only exist once Crew identity, assignments and executions exist (Functional Crew Management / Workflow Orchestration); no such tables exist today, so none of those conflicts can currently occur and none is claimed as verified. Skill cards and the Inspect dialog no longer display revision numbers or history; revisions, digests and `GET /skills/{id}` revision data remain in the backend and API.
+
 ## Package format (Agent Skills compatible)
 
 Crewbit uses the open Agent Skills layout: a folder with a `SKILL.md` (YAML frontmatter + Markdown) and optional `references/`, `scripts/`, `assets/` (any other files are kept too).
