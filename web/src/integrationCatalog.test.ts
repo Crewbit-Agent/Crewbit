@@ -188,3 +188,14 @@ test('OpenCode stays Detected with an honest note; verified or other engines get
   expect(engineNote(eg({...d,details:{authentication:'unverified',execution_ready:true}}),true)).toBe('');
   expect(engineNote(eg({kind:'codex',status:'connected',details:{authentication:'verified'}}),true)).toBe('');
 });
+
+import {brainTitle,instanceLabel,kindTitle} from './integrationCatalog';
+test('Engine and Brain display labels (#186): uses canonical titles and never repeats a name that equals the title',()=>{
+    expect(kindTitle('open_code')).toBe('OpenCode');
+    expect(kindTitle('claude_code')).toBe('Claude Code');
+    expect(instanceLabel({name:'OpenCode',kind:'open_code'},kindTitle('open_code'))).toBe('OpenCode');
+    expect(instanceLabel({name:'',kind:'codex'},kindTitle('codex'))).toBe('Codex');
+    expect(instanceLabel({name:'Thokcer',kind:'openai'},brainTitle('openai'))).toBe('Thokcer — OpenAI-compatible');
+    expect(instanceLabel({name:'Dahl',kind:'anthropic'},brainTitle('anthropic'))).toBe('Dahl — Anthropic-compatible');
+    expect(brainTitle('custom-model')).toBe('Custom Brain');
+});

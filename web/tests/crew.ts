@@ -39,8 +39,10 @@ export function registerCrewTests() {
       expect([r0.status(), (await r0.json()).field_errors?.[0]?.code]).toEqual([400, 'CREW_RESPONSIBILITIES_REQUIRED']);
       const norole = await (await post('/api/v1/crew', { name: 'Api NoRole', responsibilities: 'Reviews.' })).json();
       expect([norole.role, norole.report_channel_integration_id]).toEqual(['Crew Member', null]);
-      r0 = await patch0(norole.id, { row_version: norole.row_version, brain_mode: 'integration' });
-      expect([r0.status(), (await r0.json()).field_errors?.[0]?.code]).toEqual([400, 'CREW_BRAIN_PROVIDER_REQUIRED']);
+      r0 = await patch0(norole.id, { row_version: norole.row_version, brain_integration_id: 'nope', brain_model: 'x' });
+      expect([r0.status(), (await r0.json()).field_errors?.[0]?.code]).toEqual([400, 'CREW_BRAIN_INVALID']);
+      r0 = await patch0(norole.id, { row_version: norole.row_version, brain_mode: 'engine_managed' });
+      expect(r0.status()).toBe(400); // engine-managed intelligence is no longer assignable (unknown field)
       r0 = await patch0(norole.id, { row_version: norole.row_version, report_channel_integration_id: 'nope' });
       expect([r0.status(), (await r0.json()).field_errors?.[0]?.code]).toEqual([400, 'CREW_REPORT_CHANNEL_INVALID']);
       expect((await page.request.delete(`/api/v1/crew/${norole.id}`, { headers: h })).status()).toBe(204);
@@ -115,6 +117,18 @@ export function registerCrewTests() {
       // create: Skills come from the registry, nothing is created automatically
       await page.locator('[data-action=crNew]').first().click();
       const dlg = page.locator('dialog[open]');
+      // with no enabled Engine / connected Brain the selectors say only "Not configured" and cannot be opened
+      const live = (await (await page.request.get('/api/v1/integrations')).json()).items as Array<{ kind: string; enabled: boolean; status: string }>;
+      if (!live.some(i => ['open_code', 'codex', 'claude_code', 'hermes', 'adapter'].includes(i.kind) && i.enabled)) {
+        await expect(dlg.locator('#cr-engine')).toContainText('Not configured');
+        await expect(dlg.locator('#cr-engine')).toHaveAttribute('aria-expanded', 'false');
+      }
+      if (!live.some(i => ['openai', 'anthropic', 'custom-model'].includes(i.kind) && i.enabled && i.status === 'connected')) {
+        await expect(dlg.locator('#cr-brain')).toContainText('Not configured');
+        await dlg.locator('#cr-brain').click();
+        await expect(page.locator('.cr-listbox')).toHaveCount(0);
+      }
+      await expect(dlg.locator('#cr-model')).toBeDisabled();
       await dlg.locator('#cr-name').fill('Ui Ada');
       await dlg.locator('#cr-responsibilities').fill('Builds the API.');
       await dlg.locator('#cr-description').fill('Builds the API.');
@@ -233,7 +247,7 @@ export function registerCrewTests() {
       const text = (await dlg.innerText());
       for (const gone of ['Role', 'descriptive only', 'Engine & Brain', 'Organization', 'no credentials are stored here', 'optional, a short symbol']) expect(text).not.toContain(gone);
       await expect(dlg.getByText('Engine', { exact: true })).toBeVisible();
-      await expect(dlg.locator('label:has(#cr-brain-mode)')).toContainText('Brain');
+      await expect(dlg.getByText('Brain', { exact: true })).toBeVisible();
       // red asterisk only on what the backend rejects when empty; conditional ones appear with the provider Brain
       await expect(dlg.locator('.required')).toHaveCount(2);
       await expect(dlg.locator('label:has(#cr-name) .required')).toHaveCount(1);
@@ -241,9 +255,9 @@ export function registerCrewTests() {
       await expect(dlg.locator('label:has(#cr-description) .required, label:has(#cr-objectives) .required, label:has(#cr-instructions) .required, label:has(#cr-avatar) .required')).toHaveCount(0);
       const red = await dlg.locator('.required').first().evaluate(e => [getComputedStyle(e).color, getComputedStyle(e.parentElement!).color]);
       expect(red[0]).not.toBe(red[1]);
-      await dlg.locator('#cr-brain-mode').selectOption('integration');
+      await dlg.locator('#cr-fb-switch').click();
       await expect(dlg.locator('.required')).toHaveCount(4);
-      await dlg.locator('#cr-brain-mode').selectOption('none');
+      await dlg.locator('#cr-fb-switch').click();
       await expect(dlg.locator('.required')).toHaveCount(2);
       // inline localized validation, first invalid field is focused
       await dlg.locator('[data-action=crSave]').click();
@@ -375,6 +389,137 @@ export function registerCrewTests() {
       for (const sk of [a, b, off]) await page.request.delete(`/api/v1/skills/${sk.id}`, { headers: h3 });
       for (const i of [hot, cold]) await page.request.delete(`/api/v1/integrations/${i}`, { headers: h3 });
       await new Promise(r => receiver.close(r));
+    });
+
+    test('Engine → Brain → Model selectors, compatibility and explicit fallback (#186)', async ({ page, baseURL }) => {
+      test.setTimeout(240_000);
+      const origin = new URL(baseURL!).origin;
+      await signIn(page, origin);
+      const h = await headersFor(page, origin);
+      // disposable loopback model catalog (not an external service): lists two model identifiers
+      const catalog = createServer((_q, res) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ data: [{ id: 'demo-model' }, { id: 'demo-model-2' }, { id: 'other-model' }] })); });
+      await new Promise<void>(r => catalog.listen(0, '127.0.0.1', r));
+      const port = (catalog.address() as { port: number }).port;
+      const ids: string[] = [];
+      const mk = async (data: Json, connect = true) => {
+        const r = await page.request.post('/api/v1/integrations', { headers: h, data });
+        const id = (await r.json()).id as string;
+        ids.push(id);
+        if (connect) await page.request.post(`/api/v1/integrations/${id}/connect`, { headers: h, data: {} });
+        return id;
+      };
+      const brainCfg = { base_url: `http://127.0.0.1:${port}/v1`, allow_local: true };
+      const key = 'k'.repeat(24);
+      const oc = await mk({ kind: 'open_code' });
+      const cx = await mk({ kind: 'codex' });
+      const cc = await mk({ kind: 'claude_code' }, false); // never enabled: must not be offered
+      const gw = await mk({ kind: 'openai', name: 'Local gateway', config: brainCfg, secret: key });
+      const gw2 = await mk({ kind: 'openai', name: 'Second gateway', config: brainCfg, secret: key });
+      const an = await mk({ kind: 'anthropic', name: 'Claude gateway', config: brainCfg, secret: key });
+      const cold = await mk({ kind: 'openai', name: 'Cold gateway', config: brainCfg, secret: key }, false); // not connected
+      const detail = async (id: string) => (await (await page.request.get(`/api/v1/integrations/${id}`)).json()) as Json;
+      const gwOk = (await detail(gw)).status === 'connected' && (await detail(gw2)).status === 'connected';
+      test.skip(!gwOk, 'loopback Brain could not be connected in this environment');
+      const anOk = (await detail(an)).status === 'connected';
+      // backend gate: disabled/unconnected Brain and Engine are refused, incompatibility is enforced server side
+      const ada = await (await page.request.post('/api/v1/crew', { headers: h, data: { name: 'Sel Ada', responsibilities: 'Duties.' } })).json();
+      const patch = (data: Json) => page.request.patch(`/api/v1/crew/${ada.id}`, { headers: h, data: { row_version: ada.row_version, ...data } });
+      const codeOf = async (r: Awaited<ReturnType<typeof patch>>) => (await r.json()).field_errors?.[0]?.code;
+      expect(await codeOf(await patch({ brain_integration_id: cold, brain_model: 'demo-model' }))).toBe('CREW_BRAIN_UNAVAILABLE');
+      expect(await codeOf(await patch({ engine_integration_id: cc }))).toBe('CREW_ENGINE_UNAVAILABLE');
+      expect(await codeOf(await patch({ brain_integration_id: gw, brain_model: 'no-such-model' }))).toBe('CREW_MODEL_UNKNOWN');
+      expect(await codeOf(await patch({ brain_integration_id: gw }))).toBe('CREW_MODEL_REQUIRED'); // a Model is never guessed
+      expect(await codeOf(await patch({ engine_integration_id: cx, brain_integration_id: an, brain_model: 'demo-model' }))).toBe(anOk ? 'CREW_ENGINE_BRAIN_INCOMPATIBLE' : 'CREW_BRAIN_UNAVAILABLE');
+      const compat = (await (await page.request.get('/api/v1/crew/compatibility')).json()).items as Array<{ engine_id: string; brain_id: string; state: string }>;
+      expect(compat.find(c => c.engine_id === oc && c.brain_id === gw)?.state).toBe('unverified'); // documented, not yet proven by an execution
+      expect(compat.find(c => c.engine_id === cx && c.brain_id === an)?.state ?? 'incompatible').toBe('incompatible');
+      expect(compat.some(c => c.engine_id === cc)).toBe(false);
+      await page.request.delete(`/api/v1/crew/${ada.id}`, { headers: h });
+
+      await relogin(page);
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto('/#/agents');
+      await page.locator('[data-action=crNew]').first().click();
+      const dlg = page.locator('dialog[open]');
+      await page.waitForTimeout(450);
+      const opts = () => page.locator('.cr-listbox [role=option]');
+      // Engine: canonical titles only, enabled instances only, no raw kinds
+      await dlg.locator('#cr-engine').click();
+      const engineText = (await page.locator('.cr-listbox').innerText());
+      expect(engineText).toContain('OpenCode');
+      expect(engineText).toContain('Codex');
+      expect(engineText).not.toMatch(/open_code|claude_code|Claude Code/);
+      await opts().filter({ hasText: 'OpenCode' }).first().click();
+      // Model is disabled until a Brain is chosen
+      await expect(dlg.locator('#cr-model')).toBeDisabled();
+      await expect(dlg.locator('#cr-model')).toContainText('Select a Brain first');
+      await dlg.locator('#cr-brain').click();
+      const brainText = await page.locator('.cr-listbox').innerText();
+      expect(brainText).toContain('Local gateway — OpenAI-compatible');
+      expect(brainText).not.toContain('Cold gateway');
+      await expect(opts().filter({ hasText: 'Local gateway' })).toContainText('Connected');
+      await expect(opts().filter({ hasText: 'Local gateway' })).not.toContainText('verified inference');
+      await snap(page, 'crew-form-brain-list');
+      await opts().filter({ hasText: 'Local gateway' }).click();
+      // searchable Model catalog of exactly this Brain; no manual entry
+      await dlg.locator('#cr-model').click();
+      await expect(opts()).toHaveCount(3);
+      await page.locator('.cr-combo-search').fill('model-2');
+      await expect(opts()).toHaveCount(1);
+      await opts().first().click();
+      await expect(dlg.locator('#cr-model')).toContainText('demo-model-2');
+      await expect(dlg.locator('input#cr-model')).toHaveCount(0);
+      // changing the Brain clears a Model that its catalog does not contain, and keeps one it does
+      await dlg.locator('#cr-brain').click();
+      await opts().filter({ hasText: 'Second gateway' }).click();
+      await expect(dlg.locator('#cr-model')).toContainText('demo-model-2'); // same exact identifier exists in the second catalog
+      // fallback: off by default, both selectors required once on, identical pair rejected, alternative Model accepted
+      await expect(dlg.locator('#cr-fb-switch')).toHaveAttribute('aria-checked', 'false');
+      await expect(dlg.locator('#cr-fb-brain')).toHaveCount(0);
+      await dlg.locator('#cr-name').fill('Sel Bo');
+      await dlg.locator('#cr-responsibilities').fill('Selects things.');
+      await dlg.locator('#cr-fb-switch').click();
+      await dlg.locator('[data-action=crSave]').click();
+      await expect(dlg.locator('#cr-fb-brain')).toBeFocused();
+      await dlg.locator('#cr-fb-brain').click();
+      await opts().filter({ hasText: 'Second gateway' }).click();
+      await dlg.locator('#cr-fb-model').click();
+      await opts().filter({ hasText: /^\s*demo-model-2\s*$/ }).click();
+      await dlg.locator('[data-action=crSave]').click();
+      await expect(dlg.locator('.cr-err').filter({ hasText: 'must differ' })).toBeVisible();
+      await dlg.locator('#cr-fb-model').click();
+      await opts().filter({ hasText: /^\s*other-model\s*$/ }).click();
+      await snap(page, 'crew-form-fallback');
+      await dlg.locator('[data-action=crSave]').click();
+      await expect(card(page, 'Sel Bo')).toBeVisible();
+      const bo = (await (await page.request.get('/api/v1/crew?q=Sel%20Bo')).json()).items[0];
+      expect([bo.engine_integration_id, bo.brain_integration_id, bo.brain_model, bo.fallback_enabled, bo.fallback_brain_integration_id, bo.fallback_model]).toEqual([oc, gw2, 'demo-model-2', true, gw2, 'other-model']);
+      expect(bo.compatibility.state).toBe('unverified');
+      expect(bo.fallback.state).toBe('ready');
+      // saved values survive a reload; disabling fallback keeps the saved pair; a Brain that stops being connected is reported
+      await relogin(page);
+      await page.goto('/#/agents');
+      await card(page, 'Sel Bo').locator('[data-action=crMenu]').click();
+      await page.locator('.fm-menu [data-action=crEdit]').click();
+      await page.waitForTimeout(450);
+      await expect(dlg.locator('#cr-model')).toContainText('demo-model-2');
+      await expect(dlg.locator('#cr-fb-model')).toContainText('other-model');
+      await dlg.locator('#cr-fb-switch').click();
+      await dlg.locator('[data-action=crSave]').click();
+      await expect(dlg).toHaveCount(0);
+      const off = (await (await page.request.get(`/api/v1/crew/${bo.id}`)).json());
+      expect([off.fallback_enabled, off.fallback_model, off.fallback.state]).toEqual([false, 'other-model', 'off']);
+      const h2 = await headersFor(page, origin);
+      await page.request.post(`/api/v1/integrations/${gw}/disable`, { headers: h2, data: {} });
+      const still = (await (await page.request.get(`/api/v1/crew/${bo.id}`)).json()).readiness.reasons.map((x: Json) => x.code as string);
+      expect(still.filter((c: string) => c.startsWith('BRAIN_'))).toEqual([]); // gw2 is the primary; only the Engine (not execution-verified here) is reported
+      await page.request.post(`/api/v1/integrations/${gw2}/disable`, { headers: h2, data: {} });
+      const gone = await (await page.request.get(`/api/v1/crew/${bo.id}`)).json();
+      expect(gone.readiness.reasons.map((x: Json) => x.code)).toContain('BRAIN_DISABLED');
+      expect(gone.brain_model).toBe('demo-model-2'); // never replaced silently
+      await page.request.delete(`/api/v1/crew/${bo.id}`, { headers: h2 });
+      for (const i of ids) await page.request.delete(`/api/v1/integrations/${i}`, { headers: h2 });
+      await new Promise(r => catalog.close(r));
     });
   });
 }

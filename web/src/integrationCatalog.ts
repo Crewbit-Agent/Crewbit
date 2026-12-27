@@ -305,3 +305,11 @@ export function integrationMark(kind:string):{logo?:{file:string;kind:'color'|'m
   const row=catalog.find(c=>c[0]===kind);
   return {logo:brandLogos[kind],glyph:row?row[3]:'plug'};
 }
+
+/** Brain type shown beside an instance name (never the raw kind). */
+export const brainTitle=(kind:string,en=true)=>kind==='anthropic'?'Anthropic-compatible':kind==='openai'?'OpenAI-compatible':kind==='custom-model'?(en?'Custom Brain':'Brain Kustom'):kindTitle(kind);
+/** Engine/Brain display name: the instance name and the product title, never repeated when they are the same. */
+export function instanceLabel(i:{name:string;kind:string},title:string):string{
+  const n=(i.name||'').trim();
+  return !n||n.toLowerCase()===title.toLowerCase()?title:`${n} — ${title}`;
+}

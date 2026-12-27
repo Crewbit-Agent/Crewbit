@@ -5,6 +5,7 @@
 //! work or reports activity that did not happen; readiness is computed from persisted evidence.
 #![allow(clippy::too_many_lines)]
 
+use super::crew_compat;
 use crate::error::StoreError;
 use serde::Serialize;
 use sqlx::{Connection, SqlitePool};
@@ -113,6 +114,9 @@ pub struct CrewMember {
     pub brain_model: Option<String>,
     pub manager_id: Option<String>,
     pub report_channel_integration_id: Option<String>,
+    pub fallback_enabled: bool,
+    pub fallback_brain_integration_id: Option<String>,
+    pub fallback_model: Option<String>,
     pub recruited_by: Option<String>,
     pub duplicated_from: Option<String>,
     pub creation_source: String,
@@ -125,8 +129,16 @@ pub struct CrewMember {
 }
 macro_rules! cols {
     () => {
-        "id,name,role,avatar,description,responsibilities,objectives,instructions,enabled,engine_integration_id,brain_mode,brain_integration_id,brain_model,manager_id,report_channel_integration_id,recruited_by,duplicated_from,creation_source,created_by_kind,created_by_id,archived_at,row_version,created_at,updated_at"
+        "id,name,role,avatar,description,responsibilities,objectives,instructions,enabled,engine_integration_id,brain_mode,brain_integration_id,brain_model,manager_id,report_channel_integration_id,fallback_enabled,fallback_brain_integration_id,fallback_model,recruited_by,duplicated_from,creation_source,created_by_kind,created_by_id,archived_at,row_version,created_at,updated_at"
     };
+}
+
+#[derive(Debug, sqlx::FromRow)]
+struct IntegrationInfo {
+    kind: String,
+    enabled: bool,
+    status: String,
+    config_json: String,
 }
 
 #[derive(Debug, Clone, Default, serde::Deserialize)]
@@ -141,12 +153,15 @@ pub struct Fields {
     pub instructions: Option<String>,
     /// Empty string clears the reference.
     pub engine_integration_id: Option<String>,
-    pub brain_mode: Option<String>,
     pub brain_integration_id: Option<String>,
     pub brain_model: Option<String>,
     pub manager_id: Option<String>,
     /// Empty string selects Notification In-app; otherwise a notification integration instance.
     pub report_channel_integration_id: Option<String>,
+    pub fallback_enabled: Option<bool>,
+    /// Empty string clears the fallback Brain (and Model).
+    pub fallback_brain_integration_id: Option<String>,
+    pub fallback_model: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
@@ -184,6 +199,25 @@ pub struct CrewDetail {
     pub skills: Vec<AssignedSkill>,
     pub direct_reports: Vec<String>,
     pub readiness: Readiness,
+    /// Engine ↔ Brain compatibility of the primary configuration (None until both are assigned).
+    pub compatibility: Option<crew_compat::Compat>,
+    pub fallback: FallbackState,
+}
+
+/// One Engine instance paired with one Brain instance and the registry's verdict.
+#[derive(Debug, Clone, Serialize)]
+pub struct CompatRow {
+    pub engine_id: String,
+    pub brain_id: String,
+    pub state: &'static str,
+    pub code: &'static str,
+}
+
+/// Truthful state of the optional fallback pair: `off`, `ready`, or `unavailable` with the reason.
+#[derive(Debug, Clone, Serialize)]
+pub struct FallbackState {
+    pub state: &'static str,
+    pub code: Option<&'static str>,
 }
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
@@ -253,13 +287,154 @@ impl CrewRepository {
             .map_err(CrewError::Db)
     }
 
-    async fn integration_kind(c: &mut sqlx::SqliteConnection, id: &str) -> R<Option<String>> {
+    async fn integration_info(
+        c: &mut sqlx::SqliteConnection,
+        id: &str,
+    ) -> R<Option<IntegrationInfo>> {
         Ok(
-            sqlx::query_scalar("SELECT kind FROM integrations WHERE id=?")
+            sqlx::query_as("SELECT kind,enabled,status,config_json FROM integrations WHERE id=?")
                 .bind(id)
                 .fetch_optional(c)
                 .await?,
         )
+    }
+
+    /// A newly chosen Brain must be a configured, enabled and connected model provider instance.
+    async fn check_brain(c: &mut sqlx::SqliteConnection, id: &str, field: &'static str) -> R<()> {
+        match Self::integration_info(c, id).await? {
+            Some(i) if BRAIN_KINDS.contains(&i.kind.as_str()) => {
+                if i.enabled && i.status == "connected" {
+                    Ok(())
+                } else {
+                    Err(CrewError::bad(field, "CREW_BRAIN_UNAVAILABLE"))
+                }
+            }
+            _ => Err(CrewError::bad(field, "CREW_BRAIN_INVALID")),
+        }
+    }
+
+    /// An exact identifier must be one the integration actually discovered or the owner configured.
+    async fn check_model(
+        c: &mut sqlx::SqliteConnection,
+        integration: &str,
+        model: &str,
+        field: &'static str,
+    ) -> R<()> {
+        if Self::model_known(c, integration, model).await? {
+            Ok(())
+        } else {
+            Err(CrewError::bad(field, "CREW_MODEL_UNKNOWN"))
+        }
+    }
+
+    async fn model_known(
+        c: &mut sqlx::SqliteConnection,
+        integration: &str,
+        model: &str,
+    ) -> R<bool> {
+        let known: Option<i64> = sqlx::query_scalar(
+            "SELECT 1 FROM integration_models WHERE integration_id=? AND model_id=?",
+        )
+        .bind(integration)
+        .bind(model)
+        .fetch_optional(&mut *c)
+        .await?;
+        if known.is_some() {
+            return Ok(true);
+        }
+        let configured: Option<String> = sqlx::query_scalar(
+            "SELECT json_extract(config_json,'$.model') FROM integrations WHERE id=?",
+        )
+        .bind(integration)
+        .fetch_optional(&mut *c)
+        .await?
+        .flatten();
+        Ok(configured.as_deref() == Some(model))
+    }
+
+    /// One explicit fallback pair. Disabled fallback keeps its saved selection but is never validated as active.
+    async fn apply_fallback(
+        c: &mut sqlx::SqliteConnection,
+        m: &mut CrewMember,
+        f: &Fields,
+    ) -> R<()> {
+        if let Some(on) = f.fallback_enabled {
+            m.fallback_enabled = on;
+        }
+        if let Some(v) = &f.fallback_brain_integration_id {
+            if v.is_empty() {
+                m.fallback_brain_integration_id = None;
+                m.fallback_model = None;
+            } else if m.fallback_brain_integration_id.as_ref() != Some(v) {
+                Self::check_brain(c, v, "fallback_brain_integration_id").await?;
+                m.fallback_brain_integration_id = Some(v.clone());
+            }
+        }
+        if let Some(v) = &f.fallback_model {
+            m.fallback_model = if v.is_empty() {
+                None
+            } else {
+                Some(text(v, "fallback_model", 1, 200)?)
+            };
+        }
+        if !m.fallback_enabled {
+            return Ok(());
+        }
+        if let (Some(i), Some(model)) = (&m.fallback_brain_integration_id, &m.fallback_model) {
+            Self::check_model(c, i, model, "fallback_model").await?;
+        }
+        let Some(fb) = &m.fallback_brain_integration_id else {
+            return Err(CrewError::bad(
+                "fallback_brain_integration_id",
+                "CREW_FALLBACK_BRAIN_REQUIRED",
+            ));
+        };
+        let Some(fm) = &m.fallback_model else {
+            return Err(CrewError::bad(
+                "fallback_model",
+                "CREW_FALLBACK_MODEL_REQUIRED",
+            ));
+        };
+        let (Some(pb), Some(pm)) = (&m.brain_integration_id, &m.brain_model) else {
+            return Err(CrewError::bad(
+                "fallback_enabled",
+                "CREW_FALLBACK_NEEDS_PRIMARY",
+            ));
+        };
+        if pb == fb && pm == fm {
+            return Err(CrewError::bad("fallback_model", "CREW_FALLBACK_IDENTICAL"));
+        }
+        Ok(())
+    }
+
+    async fn check_compat(c: &mut sqlx::SqliteConnection, m: &CrewMember) -> R<()> {
+        let Some(engine_id) = &m.engine_integration_id else {
+            return Ok(());
+        };
+        let Some(engine) = Self::integration_info(c, engine_id).await? else {
+            return Ok(());
+        };
+        for (id, field) in [
+            (&m.brain_integration_id, "brain_integration_id"),
+            (
+                if m.fallback_enabled {
+                    &m.fallback_brain_integration_id
+                } else {
+                    &None
+                },
+                "fallback_brain_integration_id",
+            ),
+        ] {
+            let Some(id) = id else { continue };
+            let Some(brain) = Self::integration_info(c, id).await? else {
+                continue;
+            };
+            let proto = crew_compat::protocol_of(&brain.kind, &brain.config_json);
+            if crew_compat::evaluate(&engine.kind, proto, false).state == "incompatible" {
+                return Err(CrewError::bad(field, "CREW_ENGINE_BRAIN_INCOMPATIBLE"));
+            }
+        }
+        Ok(())
     }
 
     /// Apply validated field changes to `m` (already loaded). Checks every reference; nothing is silently substituted.
@@ -290,35 +465,50 @@ impl CrewRepository {
         if let Some(v) = &f.instructions {
             m.instructions = text(v, "instructions", 0, 16000)?;
         }
+        let before_engine = m.engine_integration_id.clone();
         if let Some(v) = &f.engine_integration_id {
             if v.is_empty() {
                 m.engine_integration_id = None;
-            } else {
-                let kind = Self::integration_kind(c, v).await?;
-                if kind.is_none_or(|k| NON_ENGINE_KINDS.contains(&k.as_str())) {
-                    return Err(CrewError::bad(
-                        "engine_integration_id",
-                        "CREW_ENGINE_INVALID",
-                    ));
+            } else if m.engine_integration_id.as_ref() != Some(v) {
+                // A newly chosen Engine must be a configured, enabled runtime instance.
+                match Self::integration_info(c, v).await? {
+                    Some(i) if !NON_ENGINE_KINDS.contains(&i.kind.as_str()) => {
+                        if !i.enabled {
+                            return Err(CrewError::bad(
+                                "engine_integration_id",
+                                "CREW_ENGINE_UNAVAILABLE",
+                            ));
+                        }
+                    }
+                    _ => {
+                        return Err(CrewError::bad(
+                            "engine_integration_id",
+                            "CREW_ENGINE_INVALID",
+                        ));
+                    }
                 }
                 m.engine_integration_id = Some(v.clone());
             }
         }
-        if let Some(mode) = &f.brain_mode {
-            if !matches!(mode.as_str(), "none" | "integration" | "engine_managed") {
-                return Err(CrewError::bad("brain_mode", "CREW_BRAIN_MODE_INVALID"));
-            }
-            m.brain_mode.clone_from(mode);
-        }
+        // Brain and Model: one direct reference to a Brain instance plus an exact model from its own catalog.
+        let before_brain = m.brain_integration_id.clone();
+        let before_model = m.brain_model.clone();
+        let before_fb = (
+            m.fallback_enabled,
+            m.fallback_brain_integration_id.clone(),
+            m.fallback_model.clone(),
+        );
         if let Some(v) = &f.brain_integration_id {
             if v.is_empty() {
                 m.brain_integration_id = None;
-            } else {
-                let kind = Self::integration_kind(c, v).await?;
-                if !kind.is_some_and(|k| BRAIN_KINDS.contains(&k.as_str())) {
-                    return Err(CrewError::bad("brain_integration_id", "CREW_BRAIN_INVALID"));
+                m.brain_model = None;
+                if m.brain_mode == "integration" {
+                    "none".clone_into(&mut m.brain_mode);
                 }
+            } else if m.brain_integration_id.as_ref() != Some(v) {
+                Self::check_brain(c, v, "brain_integration_id").await?;
                 m.brain_integration_id = Some(v.clone());
+                "integration".clone_into(&mut m.brain_mode);
             }
         }
         if let Some(v) = &f.brain_model {
@@ -328,36 +518,29 @@ impl CrewRepository {
                 Some(text(v, "brain_model", 1, 200)?)
             };
         }
-        if m.brain_mode != "integration" {
-            // Engine-managed or no Brain: stale provider references are dropped, never kept hidden.
-            m.brain_integration_id = None;
-            m.brain_model = None;
-        } else if m.brain_integration_id.is_none() {
-            return Err(CrewError::bad(
-                "brain_integration_id",
-                "CREW_BRAIN_PROVIDER_REQUIRED",
-            ));
-        } else if m.brain_model.is_none() {
-            return Err(CrewError::bad("brain_model", "CREW_MODEL_REQUIRED"));
-        } else if let (Some(i), Some(model)) = (&m.brain_integration_id, &m.brain_model) {
-            // An exact identifier must be one the integration actually discovered or the owner configured.
-            let known: Option<i64> = sqlx::query_scalar(
-                "SELECT 1 FROM integration_models WHERE integration_id=? AND model_id=?",
-            )
-            .bind(i)
-            .bind(model)
-            .fetch_optional(&mut *c)
-            .await?;
-            let configured: Option<String> = sqlx::query_scalar(
-                "SELECT json_extract(config_json,'$.model') FROM integrations WHERE id=?",
-            )
-            .bind(i)
-            .fetch_optional(&mut *c)
-            .await?
-            .flatten();
-            if known.is_none() && configured.as_deref() != Some(model.as_str()) {
-                return Err(CrewError::bad("brain_model", "CREW_MODEL_UNKNOWN"));
+        // Only a changed Brain/Model is validated: a saved reference that later became invalid never blocks unrelated
+        // edits (readiness reports it), but it is never carried onto a different Brain either.
+        if m.brain_integration_id != before_brain || m.brain_model != before_model {
+            if let Some(i) = &m.brain_integration_id {
+                let Some(model) = &m.brain_model else {
+                    return Err(CrewError::bad("brain_model", "CREW_MODEL_REQUIRED"));
+                };
+                Self::check_model(c, i, model, "brain_model").await?;
+            } else if m.brain_mode == "integration" {
+                "none".clone_into(&mut m.brain_mode);
             }
+        }
+        Self::apply_fallback(c, m, f).await?;
+        // Engine ↔ Brain protocol compatibility is enforced here, not only in the form.
+        if m.engine_integration_id != before_engine
+            || m.brain_integration_id != before_brain
+            || (
+                m.fallback_enabled,
+                &m.fallback_brain_integration_id,
+                &m.fallback_model,
+            ) != (before_fb.0, &before_fb.1, &before_fb.2)
+        {
+            Self::check_compat(c, m).await?;
         }
         if let Some(v) = &f.manager_id {
             if v.is_empty() {
@@ -422,7 +605,7 @@ impl CrewRepository {
     async fn write(c: &mut sqlx::SqliteConnection, m: &CrewMember, expect: i64) -> R<()> {
         let r = sqlx::query(
             "UPDATE crew_members SET name=?,role=?,avatar=?,description=?,responsibilities=?,objectives=?,instructions=?,
-             engine_integration_id=?,brain_mode=?,brain_integration_id=?,brain_model=?,manager_id=?,report_channel_integration_id=?,
+             engine_integration_id=?,brain_mode=?,brain_integration_id=?,brain_model=?,manager_id=?,report_channel_integration_id=?,fallback_enabled=?,fallback_brain_integration_id=?,fallback_model=?,
              row_version=row_version+1,updated_at=? WHERE id=? AND row_version=?",
         )
         .bind(&m.name)
@@ -438,6 +621,9 @@ impl CrewRepository {
         .bind(&m.brain_model)
         .bind(&m.manager_id)
         .bind(&m.report_channel_integration_id)
+        .bind(m.fallback_enabled)
+        .bind(&m.fallback_brain_integration_id)
+        .bind(&m.fallback_model)
         .bind(now())
         .bind(&m.id)
         .bind(expect)
@@ -483,6 +669,9 @@ impl CrewRepository {
             brain_model: None,
             manager_id: None,
             report_channel_integration_id: None,
+            fallback_enabled: false,
+            fallback_brain_integration_id: None,
+            fallback_model: None,
             recruited_by: None,
             duplicated_from: duplicated_from.map(str::to_owned),
             creation_source: source.to_owned(),
@@ -507,7 +696,7 @@ impl CrewRepository {
         sqlx::query(concat!(
             "INSERT INTO crew_members(",
             cols!(),
-            ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+            ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
         ))
         .bind(&m.id)
         .bind(&m.name)
@@ -524,6 +713,9 @@ impl CrewRepository {
         .bind(&m.brain_model)
         .bind(&m.manager_id)
         .bind(&m.report_channel_integration_id)
+        .bind(m.fallback_enabled)
+        .bind(&m.fallback_brain_integration_id)
+        .bind(&m.fallback_model)
         .bind(&m.recruited_by)
         .bind(&m.duplicated_from)
         .bind(&m.creation_source)
@@ -583,6 +775,11 @@ impl CrewRepository {
                 &m.brain_integration_id,
             ),
             ("manager", &before.manager_id, &m.manager_id),
+            (
+                "fallback",
+                &before.fallback_brain_integration_id,
+                &m.fallback_brain_integration_id,
+            ),
         ] {
             if a != b {
                 changed.push(k);
@@ -590,6 +787,11 @@ impl CrewRepository {
         }
         if before.brain_model != m.brain_model || before.brain_mode != m.brain_mode {
             changed.push("brain_model");
+        }
+        if before.fallback_enabled != m.fallback_enabled
+            || before.fallback_model != m.fallback_model
+        {
+            changed.push("fallback_model");
         }
         let action = if changed.contains(&"engine") {
             "crew.engine_changed"
@@ -727,12 +929,8 @@ impl CrewRepository {
             responsibilities: Some(src.responsibilities.clone()).filter(|r| !r.is_empty()),
             objectives: Some(src.objectives.clone()),
             instructions: Some(src.instructions.clone()),
-            engine_integration_id: src.engine_integration_id.clone(),
-            brain_mode: Some(src.brain_mode.clone()),
-            brain_integration_id: src.brain_integration_id.clone(),
-            brain_model: src.brain_model.clone(),
             manager_id: None,
-            report_channel_integration_id: None,
+            ..Fields::default()
         };
         let copy = Self::create(pool, actor, &f, "duplicated", Some(id)).await?;
         sqlx::query(
@@ -741,13 +939,23 @@ impl CrewRepository {
         )
         .bind(&copy.id).bind(actor.kind).bind(actor.id).bind(now()).bind(id)
         .execute(pool).await?;
-        if src.report_channel_integration_id.is_some() {
-            sqlx::query("UPDATE crew_members SET report_channel_integration_id=? WHERE id=?")
-                .bind(&src.report_channel_integration_id)
-                .bind(&copy.id)
-                .execute(pool)
-                .await?;
-        }
+        // Saved references are copied as they are (not re-validated), so a copy keeps its source's configuration
+        // and shows the same truthful state when something it references has since become unavailable.
+        sqlx::query(
+            "UPDATE crew_members SET engine_integration_id=?,brain_mode=?,brain_integration_id=?,brain_model=?,
+             report_channel_integration_id=?,fallback_enabled=?,fallback_brain_integration_id=?,fallback_model=? WHERE id=?",
+        )
+        .bind(&src.engine_integration_id)
+        .bind(&src.brain_mode)
+        .bind(&src.brain_integration_id)
+        .bind(&src.brain_model)
+        .bind(&src.report_channel_integration_id)
+        .bind(src.fallback_enabled)
+        .bind(&src.fallback_brain_integration_id)
+        .bind(&src.fallback_model)
+        .bind(&copy.id)
+        .execute(pool)
+        .await?;
         Self::get(pool, &copy.id).await.map(|d| d.member)
     }
 
@@ -907,47 +1115,66 @@ impl CrewRepository {
                 }
             }
         }
-        match m.brain_mode.as_str() {
-            "engine_managed" => draft = false,
-            "integration" => {
+        match (
+            m.brain_mode.as_str(),
+            &m.brain_integration_id,
+            &m.brain_model,
+        ) {
+            // Engine-managed intelligence is no longer assignable; a legacy member must be given a Brain and Model.
+            ("engine_managed", ..) => {
                 draft = false;
-                match (&m.brain_integration_id, &m.brain_model) {
-                    (None, _) => unavailable.push(Reason {
+                missing.push(Reason {
+                    code: "BRAIN_LEGACY_ENGINE_MANAGED",
+                    fix: "crew",
+                });
+            }
+            (_, Some(id), model) => {
+                draft = false;
+                match Self::integration_info(c, id).await? {
+                    None => unavailable.push(Reason {
                         code: "BRAIN_INTEGRATION_MISSING",
                         fix: "integrations",
                     }),
-                    (Some(_), None) => missing.push(Reason {
-                        code: "BRAIN_MODEL_NOT_SELECTED",
-                        fix: "crew",
+                    Some(b) if !b.enabled => unavailable.push(Reason {
+                        code: "BRAIN_DISABLED",
+                        fix: "integrations",
                     }),
-                    (Some(id), Some(_)) => {
-                        let row: Option<(bool, String)> =
-                            sqlx::query_as("SELECT enabled,status FROM integrations WHERE id=?")
-                                .bind(id)
-                                .fetch_optional(&mut *c)
-                                .await?;
-                        match row {
-                            None | Some((false, _)) => unavailable.push(Reason {
-                                code: "BRAIN_DISABLED",
-                                fix: "integrations",
-                            }),
-                            Some((_, s)) if s == "unavailable" => unavailable.push(Reason {
-                                code: "BRAIN_UNAVAILABLE",
-                                fix: "integrations",
-                            }),
-                            Some((_, s)) if s != "connected" => missing.push(Reason {
-                                code: "BRAIN_NOT_VERIFIED",
-                                fix: "integrations",
-                            }),
-                            Some(_) => {}
+                    Some(b) if b.status == "unavailable" => unavailable.push(Reason {
+                        code: "BRAIN_UNAVAILABLE",
+                        fix: "integrations",
+                    }),
+                    Some(b) if b.status != "connected" => missing.push(Reason {
+                        code: "BRAIN_NOT_VERIFIED",
+                        fix: "integrations",
+                    }),
+                    Some(_) => match model {
+                        None => missing.push(Reason {
+                            code: "BRAIN_MODEL_NOT_SELECTED",
+                            fix: "crew",
+                        }),
+                        Some(mo) if !Self::model_known(c, id, mo).await? => {
+                            unavailable.push(Reason {
+                                code: "BRAIN_MODEL_REMOVED",
+                                fix: "crew",
+                            });
                         }
-                    }
+                        Some(_) => {}
+                    },
                 }
             }
             _ => missing.push(Reason {
                 code: "BRAIN_NOT_ASSIGNED",
                 fix: "crew",
             }),
+        }
+        if Self::compatibility(c, m)
+            .await?
+            .is_some_and(|k| k.state == "incompatible")
+        {
+            missing.push(Reason {
+                code: "ENGINE_BRAIN_INCOMPATIBLE",
+                fix: "crew",
+            });
         }
         if skills.iter().any(|s| !s.enabled) {
             unavailable.push(Reason {
@@ -974,16 +1201,110 @@ impl CrewRepository {
         })
     }
 
+    /// Registry verdict for every enabled Engine instance against every enabled Brain instance (the backend's
+    /// authoritative answer; the form only presents it).
+    ///
+    /// # Errors
+    /// Storage failures.
+    pub async fn compatibility_matrix(pool: &SqlitePool) -> R<Vec<CompatRow>> {
+        let rows: Vec<(String, String, bool, String)> = sqlx::query_as(
+            "SELECT id,kind,enabled,config_json FROM integrations WHERE enabled=1 ORDER BY id",
+        )
+        .fetch_all(pool)
+        .await?;
+        let mut out = vec![];
+        for (eid, ek, ..) in rows
+            .iter()
+            .filter(|r| !NON_ENGINE_KINDS.contains(&r.1.as_str()))
+        {
+            for (bid, bk, _, cfg) in rows.iter().filter(|r| BRAIN_KINDS.contains(&r.1.as_str())) {
+                let c = crew_compat::evaluate(ek, crew_compat::protocol_of(bk, cfg), false);
+                out.push(CompatRow {
+                    engine_id: eid.clone(),
+                    brain_id: bid.clone(),
+                    state: c.state,
+                    code: c.code,
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    /// Compatibility of the primary Engine/Brain pair from the registry (documented/observed, not assumed).
+    async fn compatibility(
+        conn: &mut sqlx::SqliteConnection,
+        m: &CrewMember,
+    ) -> R<Option<crew_compat::Compat>> {
+        let (Some(engine_id), Some(brain_id)) = (&m.engine_integration_id, &m.brain_integration_id)
+        else {
+            return Ok(None);
+        };
+        let (Some(engine), Some(brain)) = (
+            Self::integration_info(conn, engine_id).await?,
+            Self::integration_info(conn, brain_id).await?,
+        ) else {
+            return Ok(None);
+        };
+        let proto = crew_compat::protocol_of(&brain.kind, &brain.config_json);
+        Ok(Some(crew_compat::evaluate(&engine.kind, proto, false)))
+    }
+
+    async fn fallback_state(c: &mut sqlx::SqliteConnection, m: &CrewMember) -> R<FallbackState> {
+        const OFF: FallbackState = FallbackState {
+            state: "off",
+            code: None,
+        };
+        if !m.fallback_enabled {
+            return Ok(OFF);
+        }
+        let bad = |code| FallbackState {
+            state: "unavailable",
+            code: Some(code),
+        };
+        let (Some(id), Some(model)) = (&m.fallback_brain_integration_id, &m.fallback_model) else {
+            return Ok(bad("FALLBACK_INCOMPLETE"));
+        };
+        let Some(b) = Self::integration_info(c, id).await? else {
+            return Ok(bad("FALLBACK_BRAIN_MISSING"));
+        };
+        if !b.enabled || b.status != "connected" {
+            return Ok(bad("FALLBACK_BRAIN_UNAVAILABLE"));
+        }
+        if !Self::model_known(c, id, model).await? {
+            return Ok(bad("FALLBACK_MODEL_REMOVED"));
+        }
+        if let Some(e) = &m.engine_integration_id
+            && let Some(engine) = Self::integration_info(c, e).await?
+            && crew_compat::evaluate(
+                &engine.kind,
+                crew_compat::protocol_of(&b.kind, &b.config_json),
+                false,
+            )
+            .state
+                == "incompatible"
+        {
+            return Ok(bad("FALLBACK_INCOMPATIBLE"));
+        }
+        Ok(FallbackState {
+            state: "ready",
+            code: None,
+        })
+    }
+
     async fn detail_of(c: &mut sqlx::SqliteConnection, m: CrewMember) -> R<CrewDetail> {
         let skills = Self::skills_of(c, &m.id).await?;
         let direct_reports = sqlx::query_scalar("SELECT id FROM crew_members WHERE manager_id=? AND archived_at IS NULL ORDER BY name COLLATE NOCASE,id")
             .bind(&m.id).fetch_all(&mut *c).await?;
         let readiness = Self::readiness(c, &m, &skills).await?;
+        let compatibility = Self::compatibility(c, &m).await?;
+        let fallback = Self::fallback_state(c, &m).await?;
         Ok(CrewDetail {
             member: m,
             skills,
             direct_reports,
             readiness,
+            compatibility,
+            fallback,
         })
     }
 
@@ -1379,7 +1700,6 @@ mod tests {
         sqlx::query("INSERT INTO integration_models(integration_id,position,model_id) VALUES('brain',0,'gpt-x')").execute(p).await.unwrap();
         // an unknown model identifier is refused, never substituted; unrelated integration kinds are refused
         let bad = Fields {
-            brain_mode: Some("integration".into()),
             brain_integration_id: Some("brain".into()),
             brain_model: Some("nope".into()),
             ..Fields::default()
@@ -1407,7 +1727,6 @@ mod tests {
             &a.id,
             Fields {
                 engine_integration_id: Some("eng".into()),
-                brain_mode: Some("integration".into()),
                 brain_integration_id: Some("brain".into()),
                 brain_model: Some("gpt-x".into()),
                 ..Fields::default()
@@ -1455,18 +1774,6 @@ mod tests {
             st(&CrewRepository::get(p, &a.id).await.unwrap()).0,
             "disabled"
         );
-        // engine-managed Brain drops any provider reference
-        let m = upd(
-            p,
-            &a.id,
-            Fields {
-                brain_mode: Some("engine_managed".into()),
-                ..Fields::default()
-            },
-        )
-        .await
-        .unwrap();
-        assert_eq!((m.brain_integration_id, m.brain_model), (None, None));
     }
 
     #[tokio::test]
@@ -1538,5 +1845,237 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(u.report_channel_integration_id, None);
+    }
+
+    #[tokio::test]
+    async fn brain_model_fallback_and_compatibility_rules() {
+        let (s, _d) = store().await;
+        let p = &s.pool;
+        let a = CrewRepository::create(p, Actor::OWNER, &f("Fb", "Dev"), "human", None)
+            .await
+            .unwrap();
+        integration(p, "oc", "open_code", "detected", "{}").await;
+        integration(p, "cx", "codex", "detected", "{}").await;
+        integration(p, "b1", "openai", "connected", "{}").await;
+        integration(p, "b2", "anthropic", "connected", "{}").await;
+        integration(p, "b3", "openai", "unknown", "{}").await;
+        integration(p, "b4", "openai", "connected", "{}").await;
+        sqlx::query("UPDATE integrations SET enabled=0,status='disabled' WHERE id='b4'")
+            .execute(p)
+            .await
+            .unwrap();
+        for (i, m) in [
+            ("b1", "m1"),
+            ("b1", "m2"),
+            ("b2", "a1"),
+            ("b3", "x"),
+            ("b4", "x"),
+        ] {
+            sqlx::query(
+                "INSERT INTO integration_models(integration_id,position,model_id) VALUES(?,?,?)",
+            )
+            .bind(i)
+            .bind(m)
+            .bind(m)
+            .execute(p)
+            .await
+            .unwrap();
+        }
+        let code = |e: CrewError| e.code();
+        let set = |brain: &str, model: &str| Fields {
+            brain_integration_id: Some(brain.into()),
+            brain_model: Some(model.into()),
+            ..Fields::default()
+        };
+        // eligibility: only enabled + connected Brain instances can be newly chosen
+        assert_eq!(
+            code(upd(p, &a.id, set("b4", "x")).await.unwrap_err()),
+            "CREW_BRAIN_UNAVAILABLE"
+        );
+        assert_eq!(
+            code(upd(p, &a.id, set("b3", "x")).await.unwrap_err()),
+            "CREW_BRAIN_UNAVAILABLE"
+        );
+        assert_eq!(
+            code(upd(p, &a.id, set("oc", "x")).await.unwrap_err()),
+            "CREW_BRAIN_INVALID"
+        );
+        // a Model is mandatory and must belong to the chosen Brain
+        assert_eq!(
+            code(upd(p, &a.id, set("b1", "")).await.unwrap_err()),
+            "CREW_MODEL_REQUIRED"
+        );
+        assert_eq!(
+            code(upd(p, &a.id, set("b1", "a1")).await.unwrap_err()),
+            "CREW_MODEL_UNKNOWN"
+        );
+        // Engine ↔ Brain protocol compatibility
+        upd(
+            p,
+            &a.id,
+            Fields {
+                engine_integration_id: Some("cx".into()),
+                ..Fields::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            code(upd(p, &a.id, set("b2", "a1")).await.unwrap_err()),
+            "CREW_ENGINE_BRAIN_INCOMPATIBLE"
+        );
+        let m = upd(p, &a.id, set("b1", "m1")).await.unwrap();
+        assert_eq!(
+            (m.brain_mode.as_str(), m.brain_model.as_deref()),
+            ("integration", Some("m1"))
+        );
+        let d = CrewRepository::get(p, &a.id).await.unwrap();
+        assert_eq!(d.compatibility.unwrap().state, "unverified");
+        // changing the Brain without a valid Model for it is refused, never carried over
+        upd(
+            p,
+            &a.id,
+            Fields {
+                engine_integration_id: Some("oc".into()),
+                ..Fields::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            code(
+                upd(
+                    p,
+                    &a.id,
+                    Fields {
+                        brain_integration_id: Some("b2".into()),
+                        ..Fields::default()
+                    }
+                )
+                .await
+                .unwrap_err()
+            ),
+            "CREW_MODEL_UNKNOWN"
+        );
+        // fallback: off by default, one explicit pair, never identical, validated against the same rules
+        assert_eq!(
+            CrewRepository::get(p, &a.id).await.unwrap().fallback.state,
+            "off"
+        );
+        let fb = |en: Option<bool>, b: &str, m: &str| Fields {
+            fallback_enabled: en,
+            fallback_brain_integration_id: Some(b.into()),
+            fallback_model: Some(m.into()),
+            ..Fields::default()
+        };
+        let on = Fields {
+            fallback_enabled: Some(true),
+            ..Fields::default()
+        };
+        assert_eq!(
+            code(upd(p, &a.id, on).await.unwrap_err()),
+            "CREW_FALLBACK_BRAIN_REQUIRED"
+        );
+        assert_eq!(
+            code(upd(p, &a.id, fb(Some(true), "b1", "m1")).await.unwrap_err()),
+            "CREW_FALLBACK_IDENTICAL"
+        );
+        assert_eq!(
+            code(upd(p, &a.id, fb(Some(true), "b1", "a1")).await.unwrap_err()),
+            "CREW_MODEL_UNKNOWN"
+        );
+        assert_eq!(
+            code(upd(p, &a.id, fb(Some(true), "b4", "x")).await.unwrap_err()),
+            "CREW_BRAIN_UNAVAILABLE"
+        );
+        let m = upd(p, &a.id, fb(Some(true), "b1", "m2")).await.unwrap(); // same Brain, different Model
+        assert!(m.fallback_enabled);
+        assert_eq!(
+            CrewRepository::get(p, &a.id).await.unwrap().fallback.state,
+            "ready"
+        );
+        let m = upd(p, &a.id, fb(Some(true), "b2", "a1")).await.unwrap(); // alternative Brain
+        assert_eq!(m.fallback_brain_integration_id.as_deref(), Some("b2"));
+        // the primary pair is untouched by fallback configuration
+        assert_eq!(
+            (m.brain_integration_id.as_deref(), m.brain_model.as_deref()),
+            (Some("b1"), Some("m1"))
+        );
+        // disabling keeps the saved pair but fallback is off
+        let m = upd(
+            p,
+            &a.id,
+            Fields {
+                fallback_enabled: Some(false),
+                ..Fields::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            (
+                m.fallback_brain_integration_id.as_deref(),
+                m.fallback_model.as_deref()
+            ),
+            (Some("b2"), Some("a1"))
+        );
+        assert_eq!(
+            CrewRepository::get(p, &a.id).await.unwrap().fallback.state,
+            "off"
+        );
+        upd(
+            p,
+            &a.id,
+            Fields {
+                fallback_enabled: Some(true),
+                ..Fields::default()
+            },
+        )
+        .await
+        .unwrap();
+        // fallback without a primary pair is refused; a lost fallback Brain is reported without touching the primary
+        sqlx::query("UPDATE integrations SET status='unavailable' WHERE id='b2'")
+            .execute(p)
+            .await
+            .unwrap();
+        let d = CrewRepository::get(p, &a.id).await.unwrap();
+        assert_eq!(
+            (d.fallback.state, d.fallback.code),
+            ("unavailable", Some("FALLBACK_BRAIN_UNAVAILABLE"))
+        );
+        assert_eq!(d.member.brain_model.as_deref(), Some("m1"));
+        sqlx::query("UPDATE integrations SET status='connected' WHERE id='b2'")
+            .execute(p)
+            .await
+            .unwrap();
+        // a model that disappears from the Brain catalog is reported and never replaced
+        sqlx::query("DELETE FROM integration_models WHERE integration_id='b1' AND model_id='m1'")
+            .execute(p)
+            .await
+            .unwrap();
+        let d = CrewRepository::get(p, &a.id).await.unwrap();
+        assert!(
+            d.readiness
+                .reasons
+                .iter()
+                .any(|r| r.code == "BRAIN_MODEL_REMOVED")
+        );
+        assert_eq!(d.member.brain_model.as_deref(), Some("m1"));
+        // legacy engine-managed members stay intact but are not ready until a Brain and Model are chosen
+        let l = CrewRepository::create(p, Actor::OWNER, &f("Legacy", "Dev"), "human", None)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE crew_members SET brain_mode='engine_managed',engine_integration_id='oc' WHERE id=?")
+            .bind(&l.id).execute(p).await.unwrap();
+        let d = CrewRepository::get(p, &l.id).await.unwrap();
+        assert!(
+            d.readiness
+                .reasons
+                .iter()
+                .any(|r| r.code == "BRAIN_LEGACY_ENGINE_MANAGED")
+        );
+        assert_eq!(d.member.brain_mode, "engine_managed");
+        let m = upd(p, &l.id, set("b1", "m2")).await.unwrap();
+        assert_eq!(m.brain_mode, "integration");
     }
 }

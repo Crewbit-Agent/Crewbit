@@ -8,6 +8,9 @@ export type CrewFields = components['schemas']['CrewFields'];
 export type CrewReadiness = components['schemas']['CrewReadiness'];
 export type CrewActivity = components['schemas']['CrewActivityList']['items'][number];
 
+export type CrewCompat = components['schemas']['CrewCompatibilityList']['items'][number];
+export const crewCompatibility = () => apiRequest<components['schemas']['CrewCompatibilityList']>(base + '/compatibility');
+
 export interface CrewQuery { q?: string; role?: string; engine_kind?: string; enabled?: boolean; archived?: boolean }
 
 const base = '/api/v1/crew';
@@ -53,6 +56,13 @@ const MESSAGES: Record<string, Msg> = {
   CREW_MODEL_REQUIRED: ['Enter a model.', 'Isi model.'],
   CREW_REPORT_CHANNEL_INVALID: ['That notification channel is not valid.', 'Kanal notifikasi itu tidak valid.'],
   CREW_REPORT_CHANNEL_UNAVAILABLE: ['That notification channel is not enabled for alerts.', 'Kanal notifikasi itu tidak diaktifkan untuk alert.'],
+  CREW_ENGINE_UNAVAILABLE: ['That Engine is not enabled.', 'Engine itu tidak diaktifkan.'],
+  CREW_BRAIN_UNAVAILABLE: ['That Brain is not enabled and connected.', 'Brain itu tidak aktif dan terhubung.'],
+  CREW_ENGINE_BRAIN_INCOMPATIBLE: ['This Engine cannot use that Brain.', 'Engine ini tidak dapat memakai Brain itu.'],
+  CREW_FALLBACK_BRAIN_REQUIRED: ['Select a fallback Brain.', 'Pilih Brain cadangan.'],
+  CREW_FALLBACK_MODEL_REQUIRED: ['Select a fallback Model.', 'Pilih Model cadangan.'],
+  CREW_FALLBACK_NEEDS_PRIMARY: ['Select a Brain and Model before enabling fallback.', 'Pilih Brain dan Model sebelum mengaktifkan fallback.'],
+  CREW_FALLBACK_IDENTICAL: ['The fallback must differ from the primary Brain and Model.', 'Fallback harus berbeda dari Brain dan Model utama.'],
   CREW_MANAGER_SELF: ['A Crew Member cannot report to themselves.', 'Crew Member tidak dapat melapor ke dirinya sendiri.'],
   CREW_MANAGER_CYCLE: ['That manager would create a reporting loop.', 'Manajer itu akan membuat siklus pelaporan.'],
   CREW_MANAGER_INVALID: ['The selected manager does not exist or is archived.', 'Manajer yang dipilih tidak ada atau diarsipkan.'],
@@ -84,6 +94,9 @@ const REASONS: Record<string, Msg> = {
   BRAIN_DISABLED: ['The Brain integration is disabled', 'Integrasi Brain dinonaktifkan'],
   BRAIN_UNAVAILABLE: ['The Brain is unavailable', 'Brain tidak tersedia'],
   BRAIN_NOT_VERIFIED: ['The Brain connection is not verified', 'Koneksi Brain belum diverifikasi'],
+  BRAIN_LEGACY_ENGINE_MANAGED: ['Engine-managed intelligence is no longer supported: select a Brain and Model', 'Kecerdasan yang dikelola Engine tidak lagi didukung: pilih Brain dan Model'],
+  BRAIN_MODEL_REMOVED: ['The selected model is no longer in the Brain catalog', 'Model yang dipilih tidak lagi ada di katalog Brain'],
+  ENGINE_BRAIN_INCOMPATIBLE: ['This Engine cannot use the selected Brain', 'Engine ini tidak dapat memakai Brain yang dipilih'],
   SKILL_DISABLED: ['An assigned Skill is disabled', 'Ada Skill yang ditetapkan dinonaktifkan']
 };
 export const reasonText = (code: string, en: boolean) => (REASONS[code] ? REASONS[code]![en ? 0 : 1] : code);
@@ -96,3 +109,14 @@ export const DEFAULT_ROLE = 'Crew Member';
 export const NOTIFY_KINDS = ['telegram', 'discord', 'email', 'webhooks'];
 export const ENGINE_KINDS = ['hermes', 'open_code', 'codex', 'claude_code', 'adapter', 'custom'];
 export const BRAIN_KINDS = ['anthropic', 'openai', 'custom-model'];
+
+const FALLBACK: Record<string, Msg> = {
+  FALLBACK_INCOMPLETE: ['Fallback is incomplete', 'Fallback belum lengkap'],
+  FALLBACK_BRAIN_MISSING: ['The fallback Brain was removed', 'Brain cadangan sudah dihapus'],
+  FALLBACK_BRAIN_UNAVAILABLE: ['The fallback Brain is not enabled and connected', 'Brain cadangan tidak aktif dan terhubung'],
+  FALLBACK_MODEL_REMOVED: ['The fallback model is no longer in its catalog', 'Model cadangan tidak lagi ada di katalognya'],
+  FALLBACK_INCOMPATIBLE: ['The Engine cannot use the fallback Brain', 'Engine tidak dapat memakai Brain cadangan']
+};
+export const fallbackText = (code: string | null | undefined, en: boolean) => (code && FALLBACK[code] ? FALLBACK[code]![en ? 0 : 1] : '');
+export const compatLabel = (s: string, en: boolean) =>
+  ({ compatible: ['Compatible', 'Kompatibel'], incompatible: ['Incompatible', 'Tidak kompatibel'], unverified: ['Unverified', 'Belum diverifikasi'], unavailable: ['Unavailable', 'Tidak tersedia'] } as Record<string, Msg>)[s]?.[en ? 0 : 1] ?? s;

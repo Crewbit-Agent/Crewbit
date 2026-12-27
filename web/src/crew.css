@@ -52,3 +52,24 @@ datalist{display:none}
 .cr-choice input,.cr-skill input{align-self:center;min-height:0;padding:0;border-radius:50%}
 .cr-skill input{border-radius:4px}
 @media (max-width:520px){.cr-skill-tools{grid-template-columns:minmax(0,1fr)}.cr-skill-tools .drop{max-width:none}.cr-row{grid-template-columns:minmax(0,1fr) 84px}}
+/* Searchable selects (#186): trigger looks like the approved select; the list is a portalled FloatingMenu. */
+.cr-combo{display:flex;align-items:center;gap:10px;width:100%;min-height:var(--control);padding:0 12px;border:1px solid var(--border);border-radius:var(--radius-control,12px);background:var(--surface);color:var(--text);font:inherit;text-align:start;cursor:pointer}
+.cr-combo:disabled{cursor:not-allowed;opacity:.65}
+.cr-combo:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+.cr-combo[data-invalid]{border-color:var(--danger)}
+.cr-combo.cr-empty .cr-combo-text{color:var(--secondary)}
+.cr-combo-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cr-combo>svg:last-child{flex:none;color:var(--secondary)}
+.fm-menu.cr-listbox:not(.popover){padding:6px;gap:2px;max-height:min(320px,60vh)}
+.cr-combo-searchbox{margin:0 0 4px;min-height:36px}
+.cr-opt{display:flex;align-items:center;gap:10px;width:100%;min-width:0;padding:7px 10px;border-radius:10px;text-align:start;color:var(--text);cursor:pointer}
+.cr-opt:hover,.cr-opt:focus-visible{background:var(--subtle);outline:0}
+.cr-opt.on{background:color-mix(in srgb,var(--primary) 9%,var(--surface))}
+.cr-opt[aria-disabled=true]{opacity:.6;cursor:not-allowed}
+.cr-opt-text{display:grid;flex:1;min-width:0;line-height:1.3}
+.cr-opt-text b{font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cr-opt-text small{color:var(--secondary)}
+.cr-opt-text small.cr-note{color:var(--danger)}
+.cr-opt-empty{margin:8px;color:var(--secondary);font-size:var(--sm)}
+.cr-switch-row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.cr-clear{color:var(--secondary)}
