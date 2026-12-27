@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Req from './Req.svelte';
   import {onMount,onDestroy,tick} from 'svelte';
   import Icon from './Icon.svelte';
   import DialogClose from './DialogClose.svelte';
@@ -172,16 +173,16 @@
     {#if error}<p role="alert">{error}</p>{/if}
     {#if mode==='edit'}
       <form inert={busy} id="phase-form" class="od-stack g12" on:submit|preventDefault={save}>
-        <div class="od-field field"><label for="field-name">{en?'Milestone name':'Nama milestone'}</label><input id="field-name" maxlength="100" required bind:value={phase.name}/></div>
-        <div class="od-field field"><label for="field-goal">{en?'Goal':'Tujuan'}</label><textarea id="field-goal" rows="2" required bind:value={phase.goal}></textarea></div>
+        <div class="od-field field"><label for="field-name">{en?'Milestone name':'Nama milestone'}<Req {en}/></label><input id="field-name" maxlength="100" required bind:value={phase.name}/></div>
+        <div class="od-field field"><label for="field-goal">{en?'Goal':'Tujuan'}<Req {en}/></label><textarea id="field-goal" rows="2" required bind:value={phase.goal}></textarea></div>
         <div class="od-grid two g12">
           <div class="od-field field"><label for="field-start">{en?'Planned start':'Rencana mulai'}</label><input id="field-start" type="date" min="2020-01-01" max="2045-12-31" bind:value={phase.details.start}/></div>
           <div class="od-field field"><label for="field-end">{en?'Planned finish':'Rencana selesai'}</label><input id="field-end" type="date" min="2020-01-01" max="2045-12-31" bind:value={phase.details.end}/></div>
           <div class="od-field field"><label for="field-owner">{en?'Owner':'Penanggung jawab'}</label><select id="field-owner" bind:value={phase.details.owner}><option value="">{none}</option>{#each [...new Set([...agents,phase.details.owner].filter(Boolean))] as agent (agent)}<option value={agent}>{agent}</option>{/each}</select></div>
           <div class="od-field field"><label for="field-dep">{en?'Predecessor':'Prasyarat'}</label><select id="field-dep" bind:value={phase.details.dep}><option value="">{none}</option>{#each rows.filter(r=>r.id!==phase.id) as r (r.id)}<option value={r.id}>{r.name}</option>{/each}</select></div>
         </div>
-        <div class="od-field field"><label for="field-req">{en?'Requirement':'Persyaratan'}</label><input id="field-req" required bind:value={phase.details.requirement}/></div>
-        <div class="od-field field"><label for="field-criteria">{en?'Acceptance criteria':'Kriteria penerimaan'}</label><textarea id="field-criteria" rows="2" required bind:value={phase.details.criteria}></textarea></div>
+        <div class="od-field field"><label for="field-req">{en?'Requirement':'Persyaratan'}<Req {en}/></label><input id="field-req" required bind:value={phase.details.requirement}/></div>
+        <div class="od-field field"><label for="field-criteria">{en?'Acceptance criteria':'Kriteria penerimaan'}<Req {en}/></label><textarea id="field-criteria" rows="2" required bind:value={phase.details.criteria}></textarea></div>
         <details><summary>{en?'Assigned tasks':'Tugas terkait'}</summary><div class="od-stack g8">
           {#each tasks as task (task.id)}<label><input type="checkbox" value={task.id} bind:group={phase.tasks}/>#{task.id} · {task.title}</label>{:else}{en?'No tasks':'Belum ada tugas'}{/each}
         </div></details>

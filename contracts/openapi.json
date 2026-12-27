@@ -8512,6 +8512,13 @@
           },
           "updated_at": {
             "type": "integer"
+          },
+          "report_channel_integration_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Notification integration instance that receives this member's reports; null means Notification In-app."
           }
         }
       },
@@ -8653,7 +8660,8 @@
             "type": "string"
           },
           "role": {
-            "type": "string"
+            "type": "string",
+            "description": "Optional internal title; defaults to 'Crew Member'. Grants no authority."
           },
           "avatar": {
             "type": "string"
@@ -8662,7 +8670,8 @@
             "type": "string"
           },
           "responsibilities": {
-            "type": "string"
+            "type": "string",
+            "description": "Required (1-4000 characters) when creating a member that is not a duplicate."
           },
           "objectives": {
             "type": "string"
@@ -8689,6 +8698,10 @@
               "integration",
               "engine_managed"
             ]
+          },
+          "report_channel_integration_id": {
+            "type": "string",
+            "description": "Empty selects Notification In-app; otherwise an enabled notification integration instance that opted in to alerts."
           }
         }
       },
@@ -8702,7 +8715,8 @@
             "type": "string"
           },
           "role": {
-            "type": "string"
+            "type": "string",
+            "description": "Optional internal title; defaults to 'Crew Member'. Grants no authority."
           },
           "avatar": {
             "type": "string"
@@ -8711,7 +8725,8 @@
             "type": "string"
           },
           "responsibilities": {
-            "type": "string"
+            "type": "string",
+            "description": "Required (1-4000 characters) when creating a member that is not a duplicate."
           },
           "objectives": {
             "type": "string"
@@ -8741,6 +8756,10 @@
           },
           "row_version": {
             "type": "integer"
+          },
+          "report_channel_integration_id": {
+            "type": "string",
+            "description": "Empty selects Notification In-app; otherwise an enabled notification integration instance that opted in to alerts."
           }
         }
       },

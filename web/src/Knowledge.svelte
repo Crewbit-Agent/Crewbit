@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Req from './Req.svelte';
   import {onMount,onDestroy,tick} from 'svelte';
   import Icon from './Icon.svelte';
   import DialogClose from './DialogClose.svelte';
@@ -171,9 +172,9 @@
     <form on:submit|preventDefault={submit}>
       <div class="dialog-body"><div class="od-stack g16">
         {#if error}<p role="alert">{error}</p>{/if}
-        <label class="od-field field">{en?'Title':'Judul'}<input id="field-title" required maxlength="120" disabled={!!base||busy} bind:value={title}/></label>
+        <label class="od-field field"><span>{en?'Title':'Judul'}<Req {en}/></span><input id="field-title" required maxlength="120" disabled={!!base||busy} bind:value={title}/></label>
         <div class="od-grid two g12"><label class="od-field field">{en?'Type':'Tipe'}<select disabled><option>Markdown</option></select></label><label class="od-field field">{en?'Scope':'Lingkup'}<select disabled><option>{project?.name??'Global'}</option></select></label></div>
-        <label class="od-field field">Markdown<textarea id="field-body" rows="11" required maxlength="30000" readonly={!!restore} disabled={busy} bind:value={body}></textarea></label>
+        <label class="od-field field"><span>Markdown<Req {en}/></span><textarea id="field-body" rows="11" required maxlength="30000" readonly={!!restore} disabled={busy} bind:value={body}></textarea></label>
         <details bind:open={preview}><summary>{en?'Preview':'Pratinjau'}</summary>{#if preview}<PrdMarkdown outputId="note-preview" source={body} {en}/>{/if}</details>
       </div></div>
       <div class="dialog-foot"><button type="button" class="ib" aria-label="Download Markdown" on:click={download}><Icon name="download"/></button>

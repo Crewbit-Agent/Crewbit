@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Req from './Req.svelte';
   import {onMount,onDestroy} from 'svelte';
   import Icon from './Icon.svelte';
   import DialogClose from './DialogClose.svelte';
@@ -172,8 +173,8 @@
   <form on:submit|preventDefault={()=>submit(true)}>
     <div class="dialog-body"><div class="od-stack g16">
       {#if error}<p role="alert">{error}</p>{/if}
-      <label class="od-field field">{en?'Title':'Judul'}<input required maxlength="100" id="field-name" disabled={busy} bind:value={newTitle}/></label>
-      <label class="od-field field">Markdown<textarea required id="field-markdown" rows="6" disabled={busy} bind:value={content}></textarea></label>
+      <label class="od-field field"><span>{en?'Title':'Judul'}<Req {en}/></span><input required maxlength="100" id="field-name" disabled={busy} bind:value={newTitle}/></label>
+      <label class="od-field field"><span>Markdown<Req {en}/></span><textarea required id="field-markdown" rows="6" disabled={busy} bind:value={content}></textarea></label>
     </div></div>
     <div class="dialog-foot"><button class="btn secondary" type="button" disabled={busy} on:click={()=>dialog.close()}>{en?'Cancel':'Batal'}</button><button class="btn primary" disabled={busy||!newTitle.trim()||!content.trim()}>{save}</button></div>
   </form>

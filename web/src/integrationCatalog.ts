@@ -296,3 +296,12 @@ export function engineNote(i:Pick<Integration,'kind'|'status'|'details'>,en:bool
       :'OpenCode terpasang (Terdeteksi). Loginnya tidak dapat diperiksa tanpa menjalankan tugas nyata karena tidak ada perintah status yang tidak berbayar (kredensial tersimpan atau daftar model tidak membuktikan login berfungsi). Gunakan Verifikasi eksekusi (meminta konfirmasi; dapat memakai kuota Anda) untuk memastikannya.';
   return '';
 }
+
+/** Product name of an integration kind (instances may carry their own name). */
+export const kindTitle=(kind:string)=>catalog.find(c=>c[0]===kind)?.[2]??kind;
+
+/** Display mark for an integration kind: the verified official logo when one exists, otherwise the generic glyph. */
+export function integrationMark(kind:string):{logo?:{file:string;kind:'color'|'mono'|'discord'|'themed'};glyph:string}{
+  const row=catalog.find(c=>c[0]===kind);
+  return {logo:brandLogos[kind],glyph:row?row[3]:'plug'};
+}
