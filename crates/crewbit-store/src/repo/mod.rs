@@ -7,6 +7,7 @@
 pub mod auth;
 pub mod builtin_skills;
 pub mod crew;
+pub mod crew_auto;
 pub mod crew_compat;
 pub mod crew_exec;
 pub mod events;
@@ -28,6 +29,9 @@ pub use crew::{
     Activity as CrewActivity, Actor as CrewActor, CompatRow as CrewCompatRow, CrewDetail,
     CrewError, CrewMember, CrewRepository, FallbackState as CrewFallbackState,
     Fields as CrewFields, Filter as CrewFilter,
+};
+pub use crew_auto::{
+    AutoError, Cap as AutoCap, CrewAuto, Ctx as AutoCtx, Grants as CrewGrants, Policy as CrewPolicy,
 };
 pub use events::{Event, EventsRepository};
 pub use execution::{ExecutionJob, ExecutionRepository, JobLease, JobState};

@@ -7,8 +7,10 @@
 //! * Lifecycle, leases, idempotency and usage reuse `execution_jobs` / `usage_events`; `crew_executions` adds the Crew,
 //!   Engine, Brain and Model attribution.
 //! * Everything fails closed: an Engine without a runner or without a usable scoped-provider mechanism never runs.
+pub mod context;
 pub mod gateway;
 pub mod runner;
+pub mod tools;
 
 use crewbit_core::agent::{cannot_execute, engine_caps};
 use crewbit_store::CrewRepository;
@@ -67,6 +69,8 @@ pub struct Grant {
     pub(crate) settling: std::sync::atomic::AtomicUsize,
     /// Subset of `settling` whose body has already ended (the Engine may be sending its next request right now).
     pub(crate) finishing: std::sync::atomic::AtomicUsize,
+    /// Crewbit tool calls made so far (bounded per execution).
+    pub(crate) tool_calls: std::sync::atomic::AtomicUsize,
 }
 impl Grant {
     pub fn cancel(&self) {
@@ -376,6 +380,7 @@ impl Hub {
             flow: Mutex::default(),
             settling: std::sync::atomic::AtomicUsize::new(0),
             finishing: std::sync::atomic::AtomicUsize::new(0),
+            tool_calls: std::sync::atomic::AtomicUsize::new(0),
         });
         let token = format!(
             "cbx_{}{}",
@@ -385,13 +390,31 @@ impl Hub {
         if let Ok(mut g) = self.grants.lock() {
             g.insert(digest(&token), grant.clone());
         }
+        // Crew Context Assembly: identity, hierarchy, relevant assigned Skills/Knowledge, authorised tools; bounded.
+        let tool_names = tools::planned(&self.pool, &m.id, &engine.0).await;
+        let task = if let Ok(a) =
+            context::assemble(&self.pool, &crew, &r.project_id, &r.task, &tool_names, None).await
+        {
+            let _ = CrewExecRepository::event(&self.pool, &exec.id, "context_assembled", &a.record)
+                .await;
+            a.prompt
+        } else {
+            let _ = CrewExecRepository::event(
+                &self.pool,
+                &exec.id,
+                "context_unavailable",
+                &serde_json::json!({"fallback": "task_only"}),
+            )
+            .await;
+            r.task.clone()
+        };
         let ctx = RunCtx {
             exec: exec.clone(),
             gateway_base: self.gateway_base.clone(),
             token: token.clone(),
             alias_model: ALIAS_MODEL,
             protocol,
-            task: r.task,
+            task,
             grant: grant.clone(),
         };
         tokio::spawn(Self::supervise(

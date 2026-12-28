@@ -10,7 +10,7 @@ mod github;
 mod github_ops;
 pub(crate) mod infer;
 mod mcp;
-mod notifications;
+pub(crate) mod notifications;
 mod notify;
 mod probe;
 mod vault;

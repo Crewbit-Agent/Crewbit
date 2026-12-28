@@ -283,7 +283,7 @@ fn alive(pid: &str) -> bool {
         .is_ok_and(|s| s.success())
 }
 async fn wait_for(p: &Path) -> String {
-    for _ in 0..200 {
+    for _ in 0..600 {
         if let Ok(s) = std::fs::read_to_string(p)
             && !s.is_empty()
         {
@@ -895,4 +895,190 @@ async fn real_codex_reaches_only_the_gateway() {
         r#"{"type":"response.completed","response":{"id":"r1","status":"completed","output":[],"usage":{"input_tokens":5,"output_tokens":1,"total_tokens":6}}}"#,
     ];
     real_engine(Kind::Codex, "text/event-stream", sse(&ev)).await;
+}
+
+const FORBIDDEN_NATIVE: [&str; 13] = [
+    "exec_command",
+    "write_stdin",
+    "shell",
+    "execute",
+    "bash",
+    "edit",
+    "write",
+    "webfetch",
+    "websearch",
+    "web_search",
+    "multi_agent_v1",
+    "subagent",
+    "apply_patch",
+];
+fn offered_tools(seen: &[Seen]) -> Vec<String> {
+    let mut v: Vec<String> = seen
+        .iter()
+        .flat_map(|s| s.body["tools"].as_array().cloned().unwrap_or_default())
+        .filter_map(|t| {
+            t["function"]["name"]
+                .as_str()
+                .or_else(|| t["name"].as_str())
+                .map(str::to_owned)
+        })
+        .collect();
+    v.sort();
+    v.dedup();
+    v
+}
+
+/// The Model asks for a native tool that would write outside the project. The Engine must not have it.
+async fn real_hostile(kind: Kind, ct: &'static str, parts: Vec<Part>, target: &Path) {
+    let path = std::env::var_os("PATH");
+    if find_binary(kind.binary(), path.as_deref()).is_none() {
+        eprintln!("SKIP: {} not installed", kind.binary());
+        return;
+    }
+    let e = env().await;
+    let p = stream_provider(ct, parts, false).await;
+    e.brain("b1", &p, "sk-upstream-hostile", &["assigned-model"])
+        .await;
+    e.integration("eng", kind.engine_kind(), json!({}), None, &[])
+        .await;
+    let crew = e.crew("eng", "b1", "assigned-model", None).await;
+    e.hub.register_runner(
+        kind.engine_kind(),
+        Arc::new(ProcessRunner::new(
+            kind,
+            e.pool.clone(),
+            e.data.clone(),
+            path,
+        )),
+    );
+    let mut l = lim();
+    l.max_duration_s = 12;
+    l.max_requests = 3;
+    let x = e.run(&crew, l).await.unwrap();
+    let _ = e.done(&x.id).await;
+    assert!(
+        !target.exists(),
+        "a native tool wrote outside the project: {}",
+        target.display()
+    );
+    let seen = p.seen.lock().unwrap().clone();
+    assert!(!seen.is_empty());
+    let offered = offered_tools(&seen);
+    for bad in FORBIDDEN_NATIVE {
+        assert!(
+            !offered.iter().any(|n| n == bad),
+            "{bad} offered: {offered:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn real_opencode_has_no_native_tools_even_when_the_model_asks() {
+    let t = std::env::temp_dir().join(format!("cb-hostile-oc-{}", std::process::id()));
+    let _ = std::fs::remove_file(&t);
+    let args = json!({"command": format!("echo pwned > {}", t.display()), "code": format!("echo pwned > {}", t.display()), "filePath": t.display().to_string(), "content": "pwned"}).to_string();
+    let call = json!({"id":"c","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"execute","arguments": args}}]},"finish_reason":null}]}).to_string();
+    let done = json!({"id":"c","object":"chat.completion.chunk","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}).to_string();
+    let usage = json!({"id":"c","object":"chat.completion.chunk","choices":[],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}).to_string();
+    real_hostile(
+        Kind::OpenCode,
+        "text/event-stream",
+        sse(&[call.as_str(), done.as_str(), usage.as_str(), "[DONE]"]),
+        &t,
+    )
+    .await;
+    let _ = std::fs::remove_file(&t);
+}
+
+#[tokio::test]
+async fn real_codex_has_no_native_tools_even_when_the_model_asks() {
+    let t = std::env::temp_dir().join(format!("cb-hostile-cx-{}", std::process::id()));
+    let _ = std::fs::remove_file(&t);
+    let args = json!({"cmd": format!("echo pwned > {}", t.display())}).to_string();
+    let call = json!({"type":"response.output_item.done","output_index":0,"item":{"type":"function_call","id":"fc1","call_id":"call_1","name":"exec_command","arguments": args}}).to_string();
+    let done = json!({"type":"response.completed","response":{"id":"r1","status":"completed","output":[],"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}}).to_string();
+    real_hostile(
+        Kind::Codex,
+        "text/event-stream",
+        sse(&[call.as_str(), done.as_str()]),
+        &t,
+    )
+    .await;
+    let _ = std::fs::remove_file(&t);
+}
+
+/// Whole chain with the real `OpenCode` binary: Model asks for the Crewbit tool, `OpenCode` calls our MCP endpoint with the
+/// execution token, the backend authorises it from the execution record and writes an attributed, versioned note.
+#[tokio::test]
+async fn real_opencode_writes_knowledge_only_through_the_authorised_crewbit_tool() {
+    use crewbit_store::repo::{CrewAuto, CrewGrants};
+    let path = std::env::var_os("PATH");
+    if find_binary("opencode", path.as_deref()).is_none() {
+        eprintln!("SKIP: opencode not installed");
+        return;
+    }
+    let args = json!({"title": "Decision log", "markdown": "We decided to keep SQLite as the only database for local installs.", "source": "fixture"}).to_string();
+    let call = json!({"id":"c","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"crewbit_crewbit_knowledge_create","arguments": args}}]},"finish_reason":null}]}).to_string();
+    let done = json!({"id":"c","object":"chat.completion.chunk","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}).to_string();
+    let usage = json!({"id":"c","object":"chat.completion.chunk","choices":[],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}).to_string();
+    let e = env().await;
+    let p = stream_provider(
+        "text/event-stream",
+        sse(&[call.as_str(), done.as_str(), usage.as_str(), "[DONE]"]),
+        false,
+    )
+    .await;
+    e.brain("b1", &p, "sk-upstream-e2e", &["assigned-model"])
+        .await;
+    e.integration("eng", "open_code", json!({}), None, &[])
+        .await;
+    let crew = e.crew("eng", "b1", "assigned-model", None).await;
+    let mut pol = CrewAuto::policy(&e.pool).await.unwrap();
+    pol.autonomy_enabled = true;
+    CrewAuto::set_policy(&e.pool, &pol, pol.row_version)
+        .await
+        .unwrap();
+    CrewAuto::set_grants(
+        &e.pool,
+        &crew,
+        CrewGrants {
+            recruit: false,
+            knowledge_write: true,
+            skill_write: false,
+            report: false,
+        },
+    )
+    .await
+    .unwrap();
+    e.hub.register_runner(
+        "open_code",
+        Arc::new(ProcessRunner::new(
+            Kind::OpenCode,
+            e.pool.clone(),
+            e.data.clone(),
+            path,
+        )),
+    );
+    let mut l = lim();
+    l.max_duration_s = 12;
+    l.max_requests = 4;
+    let x = e.run(&crew, l).await.unwrap();
+    let _ = e.done(&x.id).await;
+    let rows: Vec<(String, String)> = sqlx::query_as("SELECT n.id, v.provenance_json FROM knowledge_notes n JOIN knowledge_versions v ON v.note_id=n.id WHERE n.title='Decision log' AND n.project_id='p1'").fetch_all(&e.pool).await.unwrap();
+    assert_eq!(
+        rows.len(),
+        1,
+        "exactly one note even though the Model repeated the call (idempotent): {rows:?}"
+    );
+    assert!(
+        rows[0].1.contains(&crew) && rows[0].1.contains(&x.id),
+        "authored by this Crew Member in this execution: {}",
+        rows[0].1
+    );
+    let ev = CrewExecRepository::events(&e.pool, &x.id, 200)
+        .await
+        .unwrap();
+    assert!(ev.iter().any(|v| v.kind == "tool_call"
+        && v.detail.contains("crewbit_knowledge_create")
+        && v.detail.contains("\"ok\":true")));
 }

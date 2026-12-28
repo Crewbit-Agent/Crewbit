@@ -157,6 +157,8 @@ pub fn routes(state: DocumentRouteState) -> Router {
         .nest("/api/v1/agents", automation::routes("agents"))
         .nest("/api/v1/skills", skills::routes())
         .route("/api/v1/crew/{id}/executions", crew_run::start_route())
+        .route("/api/v1/crew/{id}/grants", crew_run::grants_route())
+        .route("/api/v1/crew-policy", crew_run::policy_route())
         .nest("/api/v1/crew-executions", crew_run::routes())
         .nest("/api/v1/crew", crew::routes())
         .nest("/api/v1/workflows", automation::routes("workflows"))

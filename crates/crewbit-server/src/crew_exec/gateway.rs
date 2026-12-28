@@ -68,6 +68,7 @@ pub fn routes(hub: Arc<Hub>) -> Router {
         .route("/gateway/v1/chat/completions", post(chat))
         .route("/gateway/v1/responses", post(responses))
         .route("/gateway/v1/messages", post(messages))
+        .route("/gateway/v1/mcp", post(mcp).get(mcp_get))
         .layer(axum::extract::DefaultBodyLimit::max(8 * 1024 * 1024))
         .with_state(hub)
 }
@@ -652,4 +653,93 @@ async fn proxy(hub: &Arc<Hub>, g: &Arc<Grant>, api: Api, mut req: Value) -> Resp
             }
         }
     }
+}
+
+async fn mcp_get() -> Response {
+    reply(
+        405,
+        "METHOD_NOT_ALLOWED",
+        "This MCP endpoint answers POST JSON-RPC only.",
+    )
+}
+
+/// Minimal MCP (streamable HTTP, JSON replies) server exposing the Crew Member's authorised Crewbit tools.
+async fn mcp(
+    State(h): State<Arc<Hub>>,
+    ConnectInfo(p): ConnectInfo<SocketAddr>,
+    hd: HeaderMap,
+    b: Bytes,
+) -> Response {
+    use super::tools;
+    if !p.ip().is_loopback() {
+        return reply(
+            403,
+            "GATEWAY_LOCAL_ONLY",
+            "The Brain Gateway only accepts local connections.",
+        );
+    }
+    let Some(grant) = bearer(&hd).and_then(|t| h.grant_for(&t)) else {
+        return reply(
+            401,
+            "GATEWAY_UNAUTHORIZED",
+            "Unknown or expired execution token.",
+        );
+    };
+    let Ok(req) = serde_json::from_slice::<Value>(&b) else {
+        return reply(400, "GATEWAY_BAD_REQUEST", "The request body must be JSON.");
+    };
+    if req.is_array() {
+        return reply(
+            400,
+            "GATEWAY_BAD_REQUEST",
+            "Batch requests are not supported.",
+        );
+    }
+    let id = req.get("id").cloned();
+    let method = req["method"].as_str().unwrap_or_default();
+    let Some(id) = id else {
+        // A notification (no id): acknowledged, nothing to answer.
+        return StatusCode::ACCEPTED.into_response();
+    };
+    if matches!(method, "initialize" | "tools/list") {
+        let _ = CrewExecRepository::event(
+            &h.pool,
+            &grant.exec_id,
+            "mcp_request",
+            &json!({"method": method}),
+        )
+        .await;
+    }
+    let result = match method {
+        "initialize" => {
+            json!({"protocolVersion": req["params"]["protocolVersion"].as_str().unwrap_or("2025-03-26"), "capabilities": {"tools": {}}, "serverInfo": {"name": "crewbit", "version": env!("CARGO_PKG_VERSION")}})
+        }
+        "ping" => json!({}),
+        "tools/list" => tools::list(&h, &grant).await,
+        "tools/call" => {
+            let name = req["params"]["name"].as_str().unwrap_or_default();
+            let visible = tools::visible(&h, &grant).await;
+            let (is_err, v) = if visible.contains(&name) {
+                tools::call(&h, &grant, name, &req["params"]["arguments"]).await
+            } else {
+                tools::call_refused(&h, &grant, name).await
+            };
+            json!({"content": [{"type": "text", "text": v.to_string()}], "isError": is_err})
+        }
+        _ => {
+            let body = json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32601, "message": "Method not found"}});
+            return (
+                StatusCode::OK,
+                [(header::CONTENT_TYPE, "application/json")],
+                body.to_string(),
+            )
+                .into_response();
+        }
+    };
+    (
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "application/json")],
+        json!({"jsonrpc": "2.0", "id": id, "result": result}).to_string(),
+    )
+        .into_response()
 }

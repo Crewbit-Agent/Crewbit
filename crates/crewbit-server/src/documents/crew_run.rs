@@ -8,6 +8,7 @@ use crate::auth::routes::problem_response;
 use crate::auth::service::AuthProblem;
 use crate::crew_exec::{DEFAULT_LIMITS, StartRequest};
 use crewbit_core::{ErrorCode, FieldError};
+use crewbit_store::repo::crew_auto::{CrewAuto, Grants as CrewGrants, Policy as CrewPolicy};
 use crewbit_store::repo::crew_exec::{CrewExecRepository, Limits};
 use serde::Deserialize;
 
@@ -164,5 +165,167 @@ async fn cancel(
     match s.hub.cancel(&id).await {
         Ok(state) => Json(serde_json::json!({ "state": state })).into_response(),
         Err(r) => refuse(r.0, &rid.0),
+    }
+}
+
+// ---------------------------------------------------------------- autonomy policy and grants (owner only)
+
+pub(super) fn policy_route() -> axum::routing::MethodRouter<DocumentRouteState> {
+    axum::routing::get(policy_get).put(policy_put)
+}
+pub(super) fn grants_route() -> axum::routing::MethodRouter<DocumentRouteState> {
+    axum::routing::get(grants_get).put(grants_put)
+}
+
+fn auto_problem(code: &'static str, rid: &str) -> Response {
+    let err = match code {
+        "CREW_NOT_FOUND" => ErrorCode::NotFound,
+        "POLICY_VERSION_CONFLICT" => ErrorCode::Conflict,
+        "INTERNAL" => ErrorCode::InternalError,
+        _ => ErrorCode::InvalidRequest,
+    };
+    problem_response(
+        AuthProblem::new(err, rid).with_field_errors(vec![FieldError {
+            field: "policy".into(),
+            code: code.into(),
+            message: "The autonomy settings were not changed.".into(),
+        }]),
+    )
+}
+
+async fn policy_get(
+    State(s): State<DocumentRouteState>,
+    Extension(rid): Extension<RequestId>,
+    headers: HeaderMap,
+) -> Response {
+    if let Err(r) = owner(&s, &headers, &rid.0, false).await {
+        return r;
+    }
+    match CrewAuto::policy(s.auth.pool()).await {
+        Ok(p) => Json(p).into_response(),
+        Err(e) => auto_problem(e.code(), &rid.0),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct PolicyBody {
+    expected_version: i64,
+    autonomy_enabled: bool,
+    max_crew_members: i64,
+    max_recruits_per_day: i64,
+    max_depth: i64,
+    #[serde(default)]
+    allowed_engines: Vec<String>,
+    #[serde(default)]
+    allowed_brains: Vec<String>,
+    #[serde(default)]
+    allowed_models: Vec<String>,
+    #[serde(default)]
+    allowed_skills: Vec<String>,
+}
+
+async fn policy_put(
+    State(s): State<DocumentRouteState>,
+    Extension(rid): Extension<RequestId>,
+    headers: HeaderMap,
+    Json(b): Json<PolicyBody>,
+) -> Response {
+    if let Err(r) = owner(&s, &headers, &rid.0, true).await {
+        return r;
+    }
+    let p = CrewPolicy {
+        autonomy_enabled: b.autonomy_enabled,
+        max_crew_members: b.max_crew_members,
+        max_recruits_per_day: b.max_recruits_per_day,
+        max_depth: b.max_depth,
+        allowed_engines: b.allowed_engines,
+        allowed_brains: b.allowed_brains,
+        allowed_models: b.allowed_models,
+        allowed_skills: b.allowed_skills,
+        row_version: 0,
+        updated_at: 0,
+    };
+    match CrewAuto::set_policy(s.auth.pool(), &p, b.expected_version).await {
+        Ok(v) => {
+            audit(
+                &s,
+                "crew_policy.updated",
+                "policy",
+                &serde_json::json!({"autonomy_enabled": v.autonomy_enabled}),
+            )
+            .await;
+            Json(v).into_response()
+        }
+        Err(e) => auto_problem(e.code(), &rid.0),
+    }
+}
+
+async fn grants_get(
+    State(s): State<DocumentRouteState>,
+    Extension(rid): Extension<RequestId>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Response {
+    if let Err(r) = owner(&s, &headers, &rid.0, false).await {
+        return r;
+    }
+    match CrewAuto::grants(s.auth.pool(), &id).await {
+        Ok(g) => Json(g).into_response(),
+        Err(e) => auto_problem(e.code(), &rid.0),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(clippy::struct_excessive_bools)]
+pub(super) struct GrantsBody {
+    recruit: bool,
+    knowledge_write: bool,
+    skill_write: bool,
+    report: bool,
+}
+
+async fn grants_put(
+    State(s): State<DocumentRouteState>,
+    Extension(rid): Extension<RequestId>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(b): Json<GrantsBody>,
+) -> Response {
+    if let Err(r) = owner(&s, &headers, &rid.0, true).await {
+        return r;
+    }
+    let g = CrewGrants {
+        recruit: b.recruit,
+        knowledge_write: b.knowledge_write,
+        skill_write: b.skill_write,
+        report: b.report,
+    };
+    match CrewAuto::set_grants(s.auth.pool(), &id, g).await {
+        Ok(v) => {
+            audit(&s, "crew_grants.updated", &id, &serde_json::json!({"recruit": v.recruit, "knowledge_write": v.knowledge_write, "skill_write": v.skill_write, "report": v.report})).await;
+            Json(v).into_response()
+        }
+        Err(e) => auto_problem(e.code(), &rid.0),
+    }
+}
+
+async fn audit(s: &DocumentRouteState, action: &str, target: &str, diff: &serde_json::Value) {
+    if let Ok(mut c) = s.auth.pool().acquire().await {
+        let _ = crewbit_store::EventsRepository
+            .append_audit(
+                &mut c,
+                "owner",
+                "owner",
+                "crew",
+                action,
+                Some(target),
+                "success",
+                Some(diff),
+                "crew",
+                crate::auth::service::now_ms(),
+            )
+            .await;
     }
 }

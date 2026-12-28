@@ -643,6 +643,95 @@ impl CrewRepository {
         Ok(())
     }
 
+    async fn insert(tx: &mut sqlx::SqliteConnection, m: &CrewMember) -> R<()> {
+        sqlx::query(concat!(
+            "INSERT INTO crew_members(",
+            cols!(),
+            ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+        ))
+        .bind(&m.id)
+        .bind(&m.name)
+        .bind(&m.role)
+        .bind(&m.avatar)
+        .bind(&m.description)
+        .bind(&m.responsibilities)
+        .bind(&m.objectives)
+        .bind(&m.instructions)
+        .bind(m.enabled)
+        .bind(&m.engine_integration_id)
+        .bind(&m.brain_mode)
+        .bind(&m.brain_integration_id)
+        .bind(&m.brain_model)
+        .bind(&m.manager_id)
+        .bind(&m.report_channel_integration_id)
+        .bind(m.fallback_enabled)
+        .bind(&m.fallback_brain_integration_id)
+        .bind(&m.fallback_model)
+        .bind(&m.recruited_by)
+        .bind(&m.duplicated_from)
+        .bind(&m.creation_source)
+        .bind(&m.created_by_kind)
+        .bind(&m.created_by_id)
+        .bind(m.archived_at)
+        .bind(m.row_version)
+        .bind(m.created_at)
+        .bind(m.updated_at)
+        .execute(&mut *tx)
+        .await?;
+        Ok(())
+    }
+
+    /// Create a Crew-recruited member inside the caller's transaction. Policy, quota and idempotency are decided by
+    /// the recruitment service (`crew_auto`); this only validates the member exactly as an owner-created one is.
+    pub(crate) async fn insert_recruited(
+        tx: &mut sqlx::SqliteConnection,
+        recruiter: &str,
+        f: &Fields,
+    ) -> R<CrewMember> {
+        let t = now();
+        let mut m = CrewMember {
+            id: uuid::Uuid::new_v4().to_string(),
+            name: String::new(),
+            role: DEFAULT_ROLE.to_owned(),
+            avatar: String::new(),
+            description: String::new(),
+            responsibilities: String::new(),
+            objectives: String::new(),
+            instructions: String::new(),
+            enabled: true,
+            engine_integration_id: None,
+            brain_mode: "none".into(),
+            brain_integration_id: None,
+            brain_model: None,
+            manager_id: None,
+            report_channel_integration_id: None,
+            fallback_enabled: false,
+            fallback_brain_integration_id: None,
+            fallback_model: None,
+            recruited_by: Some(recruiter.to_owned()),
+            duplicated_from: None,
+            creation_source: "crew_recruited".to_owned(),
+            created_by_kind: "crew".to_owned(),
+            created_by_id: recruiter.to_owned(),
+            archived_at: None,
+            row_version: 1,
+            created_at: t,
+            updated_at: t,
+        };
+        if f.name.is_none() {
+            return Err(CrewError::bad("name", "CREW_NAME_REQUIRED"));
+        }
+        if f.responsibilities.is_none() {
+            return Err(CrewError::bad(
+                "responsibilities",
+                "CREW_RESPONSIBILITIES_REQUIRED",
+            ));
+        }
+        Self::apply(tx, &mut m, f).await?;
+        Self::insert(tx, &m).await?;
+        Ok(m)
+    }
+
     /// Create a Crew Member. `source` is `human` or `duplicated`; Crew-recruited members arrive with the
     /// recruitment service (a later slice) and are refused here.
     ///
@@ -701,40 +790,7 @@ impl CrewRepository {
             ));
         }
         Self::apply(&mut tx, &mut m, f).await?;
-        sqlx::query(concat!(
-            "INSERT INTO crew_members(",
-            cols!(),
-            ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
-        ))
-        .bind(&m.id)
-        .bind(&m.name)
-        .bind(&m.role)
-        .bind(&m.avatar)
-        .bind(&m.description)
-        .bind(&m.responsibilities)
-        .bind(&m.objectives)
-        .bind(&m.instructions)
-        .bind(m.enabled)
-        .bind(&m.engine_integration_id)
-        .bind(&m.brain_mode)
-        .bind(&m.brain_integration_id)
-        .bind(&m.brain_model)
-        .bind(&m.manager_id)
-        .bind(&m.report_channel_integration_id)
-        .bind(m.fallback_enabled)
-        .bind(&m.fallback_brain_integration_id)
-        .bind(&m.fallback_model)
-        .bind(&m.recruited_by)
-        .bind(&m.duplicated_from)
-        .bind(&m.creation_source)
-        .bind(&m.created_by_kind)
-        .bind(&m.created_by_id)
-        .bind(m.archived_at)
-        .bind(m.row_version)
-        .bind(m.created_at)
-        .bind(m.updated_at)
-        .execute(&mut *tx)
-        .await?;
+        Self::insert(&mut tx, &m).await?;
         Self::audit(
             &mut tx,
             actor,
