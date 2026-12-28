@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { project, signIn, snap } from './ui-regressions';
+import { clear, db, INS } from './notifications';
 
 // Global button alignment and official integration logos (#149). Registered from foundation.spec.ts.
 const BRANDS = ['hermes', 'open_code', 'mcp', 'anthropic', 'openai', 'github', 'obsidian', 'telegram', 'discord'];
@@ -21,9 +22,11 @@ async function audit(page: Page) {
       if (!shown(b) || b.closest('.bottom-nav, dialog:not([open])')) continue;
       const br = b.getBoundingClientRect(), name = (b.getAttribute('data-action') || b.className) + ' "' + (b.textContent || '').trim().slice(0, 24) + '"';
       const icons = [...b.querySelectorAll(':scope > .od-icon')].filter(shown);
-      // the bell's unread counter is an aria-hidden decoration badge positioned over the icon, never a label
-      const own = [...b.childNodes].filter(n => !(n instanceof Element && n.getAttribute('aria-hidden') === 'true')).map(n => n.textContent || '').join('').trim();
-      const label = !own ? null : (b.querySelector(':scope > span:not(.od-icon):not([aria-hidden=true])') ?? b);
+      // Only the bell's unread counter is exempt: it is an indicator positioned over the icon, never a label (its position,
+      // clipping, contrast and name are covered by the dedicated badge test in notifications.ts). Every other element,
+      // aria-hidden or not, still takes part in the alignment rules.
+      const own = [...b.childNodes].filter(n => !(n instanceof Element && n.hasAttribute('data-bell-badge'))).map(n => n.textContent || '').join('').trim();
+      const label = !own ? null : (b.querySelector(':scope > span:not(.od-icon):not([data-bell-badge])') ?? b);
       const range = document.createRange(); range.selectNodeContents(label && label !== b ? label : b);
       const lines = [...range.getClientRects()].filter(r => r.width > 0);
       const lr = label && lines.length ? range.getBoundingClientRect() : null;
@@ -55,7 +58,14 @@ export function registerButtonLogoTests() {
     const origin = new URL(baseURL!).origin;
     await signIn(page, origin);
     test.setTimeout(150_000);
-    const id = await project(page, origin, 'btn-audit');
+    const id = await project(page, origin, `btn-audit-${Date.now().toString(36)}`); // unique: projects persist for the whole run, so a repeat must not collide (409)
+    // The bell shows an unread counter whenever notifications exist; audit with a visible badge so the result never depends on
+    // which earlier test left notifications behind (this was the original #149/#207 flake).
+    const now = Date.now();
+    clear();
+    db(INS, [1, 2, 3].map(n => [`ba${n}`, 'crew.report', 'info', `report:ba${n}`, `Audit fixture ${n}.`, now - n, now - n, null]));
+    await page.reload();
+    await expect(page.locator('#shell .bell [data-bell-badge]')).toHaveText('3');
     let seen = { text: 0, iconText: 0, iconOnly: 0 };
     for (const width of [1920, 1440, 1024, 768, 430, 390, 320]) {
       await open(page, 'settings', width);
@@ -96,6 +106,7 @@ export function registerButtonLogoTests() {
     await expect(page.locator('[data-action=stCancel]')).toBeDisabled();
     expect((await audit(page)).bad).toEqual([]);
     await snap(page, 'btn-save-390');
+    clear();
   });
 
   test('integrations: official logos are local, centred in the existing tile and themed; generic icons stay (#149)', async ({ page, baseURL }) => {

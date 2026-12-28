@@ -18,6 +18,7 @@ import {registerButtonLogoTests} from './buttons-logos';
 import {registerModalTests} from './modals';
 import {registerBannerTests} from './banners';
 import {registerIntegrationRuntimeTests} from './integration-runtime';
+import {registerIsolationGuard} from './isolation';
 
 const matrix = process.env.CREWBIT_COMPARE_MATRIX === '1';
 const shell = process.env.CREWBIT_COMPARE_SHELL === '1';
@@ -1155,7 +1156,7 @@ with db:
     db.execute("UPDATE execution_jobs SET checkpoint_units=2 WHERE id='job-test'")
     db.execute("UPDATE execution_jobs SET status='failed' WHERE id='job-test'")
     db.executemany("""INSERT INTO execution_jobs(id,idempotency_key,kind,payload_json,status,max_attempts,created_at,updated_at,project_id)
-        VALUES(?1,?1,'private','{}','queued',1,1,1,?2)""",[('fixture-'+str(n),sys.argv[2]) for n in range(205)])
+        VALUES(?,?,'private','{}','queued',1,1,1,?)""",[('fixture-'+str(n),'fixture-'+str(n),sys.argv[2]) for n in range(205)])
 `,projectId,legacy]);
   const rows=await (await page.request.get(logs(projectId))).json();
   expect(rows.map((r:{status:string})=>r.status)).toEqual(['failed','running','queued']);
@@ -1241,6 +1242,7 @@ with db:
   expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
 });
 
+registerIsolationGuard();
 registerUiRegressionTests();
 registerFixedNavTests();
 registerGlobalHeaderTests();
