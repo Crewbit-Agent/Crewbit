@@ -4501,6 +4501,526 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/crew-scheduler": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Owner-only: scheduler state (dispatch active/reason, global pause, counts) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SchedulerState"];
+                    };
+                };
+                /** @description Invalid request (stable code in field_errors) */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Refused or stale (stable reason code in field_errors) */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/crew-scheduler/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Owner-only: pause automatic dispatch workspace-wide (running executions are not affected) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SchedulerDispatchEnvelope"];
+                    };
+                };
+                /** @description Invalid request (stable code in field_errors) */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Refused or stale (stable reason code in field_errors) */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/crew-scheduler/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Owner-only: resume automatic dispatch (every member is revalidated) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SchedulerDispatchEnvelope"];
+                    };
+                };
+                /** @description Invalid request (stable code in field_errors) */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Refused or stale (stable reason code in field_errors) */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/crew-scheduler/policy/{crew}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Owner-only: a Crew Member's automatic-execution authorization, defaults and current period usage */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    crew: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CrewAutoPolicyDetail"];
+                    };
+                };
+                /** @description Invalid request (stable code in field_errors) */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Refused or stale (stable reason code in field_errors) */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        /** Owner-only: create or replace the authorization (optimistic row_version; a Crew Member cannot reach this route) */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    crew: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CrewAutoPolicySave"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CrewAutoPolicyEnvelope"];
+                    };
+                };
+                /** @description Invalid request (stable code in field_errors) */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Refused or stale (stable reason code in field_errors) */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/crew-scheduler/policy/{crew}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Owner-only: revoke authorization; dispatch stops at once and automatic executions are cancelled */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    crew: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CrewAutoPolicyRevoked"];
+                    };
+                };
+                /** @description Invalid request (stable code in field_errors) */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Refused or stale (stable reason code in field_errors) */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/crew-scheduler/heartbeat/{crew}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Owner-only: Heartbeat state and bounded keyset-paginated history */
+        get: {
+            parameters: {
+                query?: {
+                    before?: number;
+                    limit?: number;
+                };
+                header?: never;
+                path: {
+                    crew: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CrewHeartbeat"];
+                    };
+                };
+                /** @description Invalid request (stable code in field_errors) */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Refused or stale (stable reason code in field_errors) */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/crew-scheduler/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Owner-only: tasks assigned to a Crew Member and tasks that can be assigned */
+        get: {
+            parameters: {
+                query?: {
+                    crew_id?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SchedulerTasks"];
+                    };
+                };
+                /** @description Invalid request (stable code in field_errors) */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Refused or stale (stable reason code in field_errors) */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/crew-scheduler/tasks/{id}/assignee": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Owner-only: assign or unassign a task (nothing is dispatched by this call) */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SchedulerAssign"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SchedulerOk"];
+                    };
+                };
+                /** @description Invalid request (stable code in field_errors) */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Refused or stale (stable reason code in field_errors) */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/crew-policy": {
         parameters: {
             query?: never;
@@ -5697,12 +6217,78 @@ export interface components {
             total: number;
             truncated: boolean;
         };
+        /** @description dispatch.active is true only while the shared scheduler loop runs and nothing pauses it; reason is a stable code otherwise */
+        SchedulerState: {
+            dispatch: Record<string, never>;
+            automatic_crew?: number;
+            authorized_crew?: number;
+            open_dispatches?: number;
+            automatic_concurrency_limit?: number;
+            observed_at?: number;
+        };
+        SchedulerDispatchEnvelope: {
+            dispatch: Record<string, never>;
+            changed?: boolean;
+        };
+        SchedulerOk: {
+            ok: boolean;
+        };
+        CrewAutoPolicySave: {
+            authorized: boolean;
+            projects: string[];
+            priorities: string[];
+            allow_unassigned: boolean;
+            allow_events: boolean;
+            per_execution: {
+                max_duration_s: number;
+                max_requests: number;
+                max_tokens: number;
+                max_fallbacks: number;
+            };
+            per_period: {
+                executions: number;
+                requests: number;
+                tokens: number;
+                fallbacks: number;
+            };
+            row_version: number;
+        };
+        CrewAutoPolicyEnvelope: {
+            policy: Record<string, never>;
+        };
+        CrewAutoPolicyRevoked: {
+            revoked?: boolean;
+            policy?: Record<string, never>;
+        };
+        CrewAutoPolicyDetail: {
+            policy?: Record<string, never> | null;
+            defaults: Record<string, never>;
+            period?: Record<string, never> | null;
+            usage?: Record<string, never> | null;
+            limits_note?: string;
+        };
+        /** @description Outcomes: no_work, outside_hours, schedule_paused, global_paused, crew_unavailable, authorization_required, budget_exhausted, concurrency_limit, dispatched, dispatch_failed, backoff_active */
+        CrewHeartbeat: {
+            state?: Record<string, never> | null;
+            items: Record<string, never>[];
+            next_before?: number | null;
+        };
+        SchedulerTasks: {
+            assigned: Record<string, never>[];
+            assignable: Record<string, never>[];
+        };
+        SchedulerAssign: {
+            /** @description true approves the task for automatic start (draft to ready); false returns it to draft */
+            ready?: boolean | null;
+            crew_id?: string | null;
+            row_version: number;
+        };
         CrewScheduling: {
-            /** @description Stored configuration; Heartbeat last/next/outcome are null until the scheduler records them */
+            /** @description Stored configuration plus Heartbeat facts recorded by the scheduler (null until a real evaluation happened) */
             schedule: Record<string, never>;
             /** @description state: on_duty | off_duty | paused | disabled | not_scheduled; Off duty is a schedule fact, never a failure */
             availability: Record<string, never>;
-            /** @description active=false: no scheduler dispatches work in this version */
+            /** @description active=false carries a stable reason (MANUAL_MODE, SCHEDULER_NOT_RUNNING, GLOBAL_PAUSED, SCHEDULE_PAUSED, OUTSIDE_WORKING_HOURS, AUTHORIZATION_REQUIRED, BACKOFF_ACTIVE, BLOCKED:<code>, ...) */
             dispatch: Record<string, never>;
         };
         CrewScheduleItem: {

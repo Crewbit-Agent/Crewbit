@@ -1317,3 +1317,108 @@ async fn the_shared_loop_dispatches_on_the_real_clock_and_stops_cleanly() {
     );
     let _ = Value::Null;
 }
+
+#[tokio::test]
+async fn assignment_is_the_owners_approval_and_claimed_tasks_cannot_change_hands() {
+    let e = env().await;
+    let c = e.crew("Ada").await;
+    let d = e.crew("Dee").await;
+    e.schedule(&c, "scheduled", true).await;
+    e.authorize(&c).await;
+    sqlx::query("INSERT INTO roadmap_tasks(id,project_id,title,lane,priority,status,created_at,updated_at) VALUES('d1','p1','Draft','backlog','high','draft',1,1)")
+        .execute(&e.pool).await.unwrap();
+    // a draft is never eligible, even when assigned without approval
+    Repo::assign_task(&e.pool, "d1", Some(&c), None, 1, T0)
+        .await
+        .unwrap();
+    assert_eq!(e.outcome(&c, T0).await, "no_work");
+    // stale version and unknown Crew Member are refused
+    assert!(
+        Repo::assign_task(&e.pool, "d1", Some(&c), Some(true), 1, T0)
+            .await
+            .is_err()
+    );
+    assert!(
+        Repo::assign_task(&e.pool, "d1", Some("nobody"), Some(true), 2, T0)
+            .await
+            .is_err()
+    );
+    // approval: draft -> ready in the planned lane; now the next Heartbeat takes it
+    Repo::assign_task(&e.pool, "d1", Some(&c), Some(true), 2, T0)
+        .await
+        .unwrap();
+    assert_eq!(
+        e.task_state("d1").await,
+        ("ready".into(), "planned".into(), None)
+    );
+    // unassign returns it to draft: never started
+    Repo::assign_task(&e.pool, "d1", None, Some(false), 3, T0)
+        .await
+        .unwrap();
+    assert_eq!(e.task_state("d1").await.0, "draft");
+    Repo::assign_task(&e.pool, "d1", Some(&c), Some(true), 4, T0)
+        .await
+        .unwrap();
+    let o = e
+        .sch
+        .evaluate(&c, "heartbeat", None, T0 + 1_800_000)
+        .await
+        .unwrap();
+    assert_eq!(o.outcome, "dispatched");
+    // a running (claimed) task cannot be reassigned or re-approved
+    let v: i64 = sqlx::query_scalar("SELECT row_version FROM roadmap_tasks WHERE id='d1'")
+        .fetch_one(&e.pool)
+        .await
+        .unwrap();
+    assert!(
+        Repo::assign_task(&e.pool, "d1", Some(&d), Some(true), v, T0)
+            .await
+            .is_err()
+    );
+    // a task already in progress/review cannot be approved from a later lane
+    sqlx::query("INSERT INTO roadmap_tasks(id,project_id,title,lane,priority,status,created_at,updated_at) VALUES('r1','p1','Rev','review','high','draft',1,1)")
+        .execute(&e.pool).await.unwrap();
+    assert!(
+        Repo::assign_task(&e.pool, "r1", Some(&c), Some(true), 1, T0)
+            .await
+            .is_err()
+    );
+    e.finish(o.execution_id.as_ref().unwrap()).await;
+}
+
+/// Preliminary scheduler overhead (not part of the normal suite; the 1/10/50/100-member benchmarks belong to Slice 3):
+/// `cargo test --release -p crewbit-server --test crew_scheduler -- --ignored --nocapture`
+#[tokio::test]
+#[ignore = "measurement, not a correctness test"]
+async fn measure_idle_stage_a_overhead_for_100_automatic_members() {
+    let e = env().await;
+    let mut ids = Vec::new();
+    for i in 0..100 {
+        let c = e.crew(&format!("C{i}")).await;
+        e.schedule(&c, "scheduled", true).await;
+        e.authorize(&c).await;
+        ids.push(c);
+    }
+    // everyone is due at once: the worst case for one tick (bounded to 16 evaluations per tick)
+    let t = std::time::Instant::now();
+    let mut evaluated = 0;
+    for _ in 0..7 {
+        evaluated += e.sch.tick(T0).await.evaluated.len();
+    }
+    let first = t.elapsed();
+    assert_eq!(evaluated, 100);
+    // steady state: nothing due -> planning only
+    let t = std::time::Instant::now();
+    for _ in 0..200 {
+        let r = e.sch.tick(T0 + 1000).await;
+        assert!(r.evaluated.is_empty());
+    }
+    let idle = t.elapsed();
+    println!(
+        "MEASURE 100 members: first pass {evaluated} evaluations in {first:?} ({:?} each); 200 idle ticks in {idle:?} ({:?} per tick); runner calls {}; executions {}",
+        first / 100,
+        idle / 200,
+        e.runs.load(Ordering::SeqCst),
+        e.executions().await
+    );
+}

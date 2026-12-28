@@ -10,7 +10,7 @@
   import {listHealth,getHealth,label,tone,CONFIG,AVAIL,ACTIVITY,outcomeLabel,type HealthItem,type HealthOverview,type HealthDetail,type Integ} from './lib/api/crewHealth';
   import {execStateLabel,readinessLabel,reasonText} from './lib/api/crew';
   import {requestOpen} from './lib/deeplink';
-  import {dutyLabel,dutyTone,modeLabel,reasonLabel,inZone,daysSummary,HEARTBEAT_LABEL} from './lib/api/crewSchedule';
+  import {dutyLabel,dutyTone,modeLabel,reasonLabel,inZone,daysSummary,HEARTBEAT_LABEL,outcomeLabel as hbOutcome,dispatchReason} from './lib/api/crewSchedule';
   export let locale:'en'|'id';
   export let reauth:()=>void;
   export let navigate:(key:string)=>void;
@@ -174,7 +174,9 @@
             <div><dt>Heartbeat</dt><dd>{sel.scheduling.schedule.heartbeat.enabled?HEARTBEAT_LABEL[sel.scheduling.schedule.heartbeat.interval_s]?.[en?0:1]??sel.scheduling.schedule.heartbeat.interval_s+'s':(en?'Disabled':'Nonaktif')}</dd></div>
             <div><dt>{en?'Last Heartbeat':'Heartbeat terakhir'}</dt><dd>{sel.scheduling.schedule.heartbeat.last_at?inZone(sel.scheduling.schedule.heartbeat.last_at,sel.scheduling.schedule.time_zone,locale):(en?'None recorded':'Belum ada')}</dd></div>
             <div><dt>{en?'Next Heartbeat':'Heartbeat berikutnya'}</dt><dd>{sel.scheduling.schedule.heartbeat.next_at?inZone(sel.scheduling.schedule.heartbeat.next_at,sel.scheduling.schedule.time_zone,locale):(en?'Not scheduled':'Belum dijadwalkan')}</dd></div>
-            <div><dt>{en?'Last Heartbeat outcome':'Hasil Heartbeat terakhir'}</dt><dd>{sel.scheduling.schedule.heartbeat.last_outcome??(en?'None recorded':'Belum ada')}</dd></div>
+            <div><dt>{en?'Last Heartbeat outcome':'Hasil Heartbeat terakhir'}</dt><dd data-h-heartbeat-outcome>{sel.scheduling.schedule.heartbeat.last_outcome?hbOutcome(sel.scheduling.schedule.heartbeat.last_outcome,en):(en?'None recorded':'Belum ada')}</dd></div>
+            <div><dt>{en?'Automatic dispatch':'Pengiriman otomatis'}</dt><dd data-h-dispatch={sel.scheduling.dispatch.reason??'active'}>{sel.scheduling.dispatch.active?(en?'Eligible to receive work':'Dapat menerima pekerjaan'):dispatchReason(sel.scheduling.dispatch.reason,en)}</dd></div>
+            <div><dt>{en?'Authorization':'Otorisasi'}</dt><dd>{sel.scheduling.authorization.authorized?(en?'Authorized by you':'Diotorisasi oleh Anda'):(en?'Not authorized':'Belum diotorisasi')}</dd></div>
           {/if}
         </dl>
         <button type="button" class="btn quiet compact" data-action="chOpenSchedule" on:click={()=>{closeDlg();navigate('schedule');}}><Icon name="calendar-days" size={15}/><span>{en?'Open Schedule':'Buka Jadwal'}</span></button>

@@ -373,7 +373,7 @@ async fn tasks(
     };
     let assignable: Vec<Row> = sqlx::query_as(
         "SELECT t.id,t.project_id,t.title,t.lane,t.status,t.priority,t.assignee_crew_id,t.row_version FROM roadmap_tasks t
-         WHERE t.assignee_crew_id IS NULL AND t.claim_intent_id IS NULL AND t.status IN ('draft','ready') AND t.lane<>'done'
+         WHERE t.assignee_crew_id IS NULL AND t.claim_intent_id IS NULL AND t.status IN ('draft','ready') AND t.lane IN ('backlog','planned')
          ORDER BY t.updated_at DESC LIMIT 50",
     )
     .fetch_all(pool)
@@ -394,6 +394,8 @@ async fn tasks(
 #[serde(deny_unknown_fields)]
 struct AssignBody {
     crew_id: Option<String>,
+    /// `true` approves the task for automatic start (draft → ready); `false` returns it to draft.
+    ready: Option<bool>,
     row_version: i64,
 }
 async fn assign(
@@ -407,10 +409,24 @@ async fn assign(
         return r;
     }
     let pool = s.auth.pool();
-    match Repo::assign_task(pool, &id, b.crew_id.as_deref(), b.row_version, now_ms()).await {
+    match Repo::assign_task(
+        pool,
+        &id,
+        b.crew_id.as_deref(),
+        b.ready,
+        b.row_version,
+        now_ms(),
+    )
+    .await
+    {
         Ok(()) => {
-            super::crew_run::audit(&s, "crew.task.assign", &id, &json!({"crew_id": b.crew_id}))
-                .await;
+            super::crew_run::audit(
+                &s,
+                "crew.task.assign",
+                &id,
+                &json!({"crew_id": b.crew_id, "ready": b.ready}),
+            )
+            .await;
             if let Some(c) = &b.crew_id {
                 s.scheduler.request(Some(c), "task_assigned");
             }

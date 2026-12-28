@@ -5870,6 +5870,334 @@
             }
           }
         },
+        "/api/v1/crew-scheduler": {
+          "get": {
+            "summary": "Owner-only: scheduler state (dispatch active/reason, global pause, counts)",
+            "responses": {
+              "200": {
+                "description": "OK",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "#/components/schemas/SchedulerState"
+                    }
+                  }
+                }
+              },
+              "404": {
+                "description": "Not found"
+              },
+              "409": {
+                "description": "Refused or stale (stable reason code in field_errors)"
+              },
+              "400": {
+                "description": "Invalid request (stable code in field_errors)"
+              }
+            }
+          }
+        },
+        "/api/v1/crew-scheduler/pause": {
+          "post": {
+            "summary": "Owner-only: pause automatic dispatch workspace-wide (running executions are not affected)",
+            "responses": {
+              "200": {
+                "description": "OK",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "#/components/schemas/SchedulerDispatchEnvelope"
+                    }
+                  }
+                }
+              },
+              "404": {
+                "description": "Not found"
+              },
+              "409": {
+                "description": "Refused or stale (stable reason code in field_errors)"
+              },
+              "400": {
+                "description": "Invalid request (stable code in field_errors)"
+              }
+            }
+          }
+        },
+        "/api/v1/crew-scheduler/resume": {
+          "post": {
+            "summary": "Owner-only: resume automatic dispatch (every member is revalidated)",
+            "responses": {
+              "200": {
+                "description": "OK",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "#/components/schemas/SchedulerDispatchEnvelope"
+                    }
+                  }
+                }
+              },
+              "404": {
+                "description": "Not found"
+              },
+              "409": {
+                "description": "Refused or stale (stable reason code in field_errors)"
+              },
+              "400": {
+                "description": "Invalid request (stable code in field_errors)"
+              }
+            }
+          }
+        },
+        "/api/v1/crew-scheduler/policy/{crew}": {
+          "get": {
+            "summary": "Owner-only: a Crew Member's automatic-execution authorization, defaults and current period usage",
+            "parameters": [
+              {
+                "name": "crew",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                },
+                "in": "path"
+              }
+            ],
+            "responses": {
+              "200": {
+                "description": "OK",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "#/components/schemas/CrewAutoPolicyDetail"
+                    }
+                  }
+                }
+              },
+              "404": {
+                "description": "Not found"
+              },
+              "409": {
+                "description": "Refused or stale (stable reason code in field_errors)"
+              },
+              "400": {
+                "description": "Invalid request (stable code in field_errors)"
+              }
+            }
+          },
+          "put": {
+            "summary": "Owner-only: create or replace the authorization (optimistic row_version; a Crew Member cannot reach this route)",
+            "parameters": [
+              {
+                "name": "crew",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                },
+                "in": "path"
+              }
+            ],
+            "requestBody": {
+              "required": true,
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/CrewAutoPolicySave"
+                  }
+                }
+              }
+            },
+            "responses": {
+              "200": {
+                "description": "OK",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "#/components/schemas/CrewAutoPolicyEnvelope"
+                    }
+                  }
+                }
+              },
+              "404": {
+                "description": "Not found"
+              },
+              "409": {
+                "description": "Refused or stale (stable reason code in field_errors)"
+              },
+              "400": {
+                "description": "Invalid request (stable code in field_errors)"
+              }
+            }
+          }
+        },
+        "/api/v1/crew-scheduler/policy/{crew}/revoke": {
+          "post": {
+            "summary": "Owner-only: revoke authorization; dispatch stops at once and automatic executions are cancelled",
+            "parameters": [
+              {
+                "name": "crew",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                },
+                "in": "path"
+              }
+            ],
+            "responses": {
+              "200": {
+                "description": "OK",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "#/components/schemas/CrewAutoPolicyRevoked"
+                    }
+                  }
+                }
+              },
+              "404": {
+                "description": "Not found"
+              },
+              "409": {
+                "description": "Refused or stale (stable reason code in field_errors)"
+              },
+              "400": {
+                "description": "Invalid request (stable code in field_errors)"
+              }
+            }
+          }
+        },
+        "/api/v1/crew-scheduler/heartbeat/{crew}": {
+          "get": {
+            "summary": "Owner-only: Heartbeat state and bounded keyset-paginated history",
+            "parameters": [
+              {
+                "name": "crew",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                },
+                "in": "path"
+              },
+              {
+                "name": "before",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                },
+                "in": "query"
+              },
+              {
+                "name": "limit",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                },
+                "in": "query"
+              }
+            ],
+            "responses": {
+              "200": {
+                "description": "OK",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "#/components/schemas/CrewHeartbeat"
+                    }
+                  }
+                }
+              },
+              "404": {
+                "description": "Not found"
+              },
+              "409": {
+                "description": "Refused or stale (stable reason code in field_errors)"
+              },
+              "400": {
+                "description": "Invalid request (stable code in field_errors)"
+              }
+            }
+          }
+        },
+        "/api/v1/crew-scheduler/tasks": {
+          "get": {
+            "summary": "Owner-only: tasks assigned to a Crew Member and tasks that can be assigned",
+            "parameters": [
+              {
+                "name": "crew_id",
+                "required": false,
+                "schema": {
+                  "type": "string"
+                },
+                "in": "query"
+              }
+            ],
+            "responses": {
+              "200": {
+                "description": "OK",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "#/components/schemas/SchedulerTasks"
+                    }
+                  }
+                }
+              },
+              "404": {
+                "description": "Not found"
+              },
+              "409": {
+                "description": "Refused or stale (stable reason code in field_errors)"
+              },
+              "400": {
+                "description": "Invalid request (stable code in field_errors)"
+              }
+            }
+          }
+        },
+        "/api/v1/crew-scheduler/tasks/{id}/assignee": {
+          "put": {
+            "summary": "Owner-only: assign or unassign a task (nothing is dispatched by this call)",
+            "parameters": [
+              {
+                "name": "id",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                },
+                "in": "path"
+              }
+            ],
+            "requestBody": {
+              "required": true,
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/SchedulerAssign"
+                  }
+                }
+              }
+            },
+            "responses": {
+              "200": {
+                "description": "OK",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "#/components/schemas/SchedulerOk"
+                    }
+                  }
+                }
+              },
+              "404": {
+                "description": "Not found"
+              },
+              "409": {
+                "description": "Refused or stale (stable reason code in field_errors)"
+              },
+              "400": {
+                "description": "Invalid request (stable code in field_errors)"
+              }
+            }
+          }
+        },
     "/api/v1/crew-policy": {
       "get": {
         "summary": "Owner-only: workspace autonomy policy (deny by default)",
@@ -10475,6 +10803,257 @@
           }
         }
       },
+        "SchedulerState": {
+          "type": "object",
+          "description": "dispatch.active is true only while the shared scheduler loop runs and nothing pauses it; reason is a stable code otherwise",
+          "required": [
+            "dispatch"
+          ],
+          "properties": {
+            "dispatch": {
+              "type": "object"
+            },
+            "automatic_crew": {
+              "type": "integer"
+            },
+            "authorized_crew": {
+              "type": "integer"
+            },
+            "open_dispatches": {
+              "type": "integer"
+            },
+            "automatic_concurrency_limit": {
+              "type": "integer"
+            },
+            "observed_at": {
+              "type": "integer"
+            }
+          }
+        },
+        "SchedulerDispatchEnvelope": {
+          "type": "object",
+          "required": [
+            "dispatch"
+          ],
+          "properties": {
+            "dispatch": {
+              "type": "object"
+            },
+            "changed": {
+              "type": "boolean"
+            }
+          }
+        },
+        "SchedulerOk": {
+          "type": "object",
+          "required": [
+            "ok"
+          ],
+          "properties": {
+            "ok": {
+              "type": "boolean"
+            }
+          }
+        },
+        "CrewAutoPolicySave": {
+          "type": "object",
+          "required": [
+            "authorized",
+            "projects",
+            "priorities",
+            "allow_unassigned",
+            "allow_events",
+            "per_execution",
+            "per_period",
+            "row_version"
+          ],
+          "properties": {
+            "authorized": {
+              "type": "boolean"
+            },
+            "projects": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "priorities": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "allow_unassigned": {
+              "type": "boolean"
+            },
+            "allow_events": {
+              "type": "boolean"
+            },
+            "per_execution": {
+              "type": "object",
+              "required": [
+                "max_duration_s",
+                "max_requests",
+                "max_tokens",
+                "max_fallbacks"
+              ],
+              "properties": {
+                "max_duration_s": {
+                  "type": "integer"
+                },
+                "max_requests": {
+                  "type": "integer"
+                },
+                "max_tokens": {
+                  "type": "integer"
+                },
+                "max_fallbacks": {
+                  "type": "integer"
+                }
+              }
+            },
+            "per_period": {
+              "type": "object",
+              "required": [
+                "executions",
+                "requests",
+                "tokens",
+                "fallbacks"
+              ],
+              "properties": {
+                "executions": {
+                  "type": "integer"
+                },
+                "requests": {
+                  "type": "integer"
+                },
+                "tokens": {
+                  "type": "integer"
+                },
+                "fallbacks": {
+                  "type": "integer"
+                }
+              }
+            },
+            "row_version": {
+              "type": "integer"
+            }
+          },
+          "additionalProperties": false
+        },
+        "CrewAutoPolicyEnvelope": {
+          "type": "object",
+          "required": [
+            "policy"
+          ],
+          "properties": {
+            "policy": {
+              "type": "object"
+            }
+          }
+        },
+        "CrewAutoPolicyRevoked": {
+          "type": "object",
+          "properties": {
+            "revoked": {
+              "type": "boolean"
+            },
+            "policy": {
+              "type": "object"
+            }
+          }
+        },
+        "CrewAutoPolicyDetail": {
+          "type": "object",
+          "required": [
+            "defaults"
+          ],
+          "properties": {
+            "policy": {
+              "type": "object",
+              "nullable": true
+            },
+            "defaults": {
+              "type": "object"
+            },
+            "period": {
+              "type": "object",
+              "nullable": true
+            },
+            "usage": {
+              "type": "object",
+              "nullable": true
+            },
+            "limits_note": {
+              "type": "string"
+            }
+          }
+        },
+        "CrewHeartbeat": {
+          "type": "object",
+          "description": "Outcomes: no_work, outside_hours, schedule_paused, global_paused, crew_unavailable, authorization_required, budget_exhausted, concurrency_limit, dispatched, dispatch_failed, backoff_active",
+          "required": [
+            "items"
+          ],
+          "properties": {
+            "state": {
+              "type": "object",
+              "nullable": true
+            },
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "next_before": {
+              "type": "integer",
+              "nullable": true
+            }
+          }
+        },
+        "SchedulerTasks": {
+          "type": "object",
+          "required": [
+            "assigned",
+            "assignable"
+          ],
+          "properties": {
+            "assigned": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "assignable": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "SchedulerAssign": {
+          "type": "object",
+          "required": [
+            "row_version"
+          ],
+          "properties": {
+            "ready": {
+              "type": "boolean",
+              "nullable": true,
+              "description": "true approves the task for automatic start (draft to ready); false returns it to draft"
+            },
+            "crew_id": {
+              "type": "string",
+              "nullable": true
+            },
+            "row_version": {
+              "type": "integer"
+            }
+          },
+          "additionalProperties": false
+        },
         "CrewScheduling": {
           "type": "object",
           "required": [
@@ -10485,7 +11064,7 @@
           "properties": {
             "schedule": {
               "type": "object",
-              "description": "Stored configuration; Heartbeat last/next/outcome are null until the scheduler records them"
+              "description": "Stored configuration plus Heartbeat facts recorded by the scheduler (null until a real evaluation happened)"
             },
             "availability": {
               "type": "object",
@@ -10493,7 +11072,7 @@
             },
             "dispatch": {
               "type": "object",
-              "description": "active=false: no scheduler dispatches work in this version"
+              "description": "active=false carries a stable reason (MANUAL_MODE, SCHEDULER_NOT_RUNNING, GLOBAL_PAUSED, SCHEDULE_PAUSED, OUTSIDE_WORKING_HOURS, AUTHORIZATION_REQUIRED, BACKOFF_ACTIVE, BLOCKED:<code>, ...)"
             }
           }
         },

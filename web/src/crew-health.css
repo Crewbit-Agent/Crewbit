@@ -84,3 +84,16 @@
 .cs-hint{margin:0;font-size:var(--sm)}
 .cs-auth{border:1px solid var(--line);border-radius:var(--radius);padding:10px 12px}
 @media (max-width:600px){.cs-day{min-width:44px;padding:0 8px}}
+
+/* #207 Slice 2: authorization dialog, budget usage, assigned work */
+.cs-banner{flex-wrap:wrap;align-items:center}
+.cs-banner>span{flex:1;min-width:200px}
+.cs-sub{margin:8px 0 0;font-size:1rem}
+.cs-usage{display:grid;gap:6px}
+.cs-usage-row{display:grid;grid-template-columns:minmax(80px,120px) 1fr auto;gap:8px;align-items:center}
+.cs-usage-row progress{width:100%;height:10px;accent-color:var(--primary)}
+.cs-proj{min-width:0;max-width:100%;padding:0 12px}
+.cs-pick{flex:1;min-width:0}
+.cs-revoke{padding-top:4px}
+.cs-times{align-items:start}
+.cs-times>.field{align-content:start;align-self:start}

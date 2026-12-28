@@ -261,12 +261,15 @@ impl CrewSchedulerRepository {
 
     // ------------------------------------------------------------ assignment
 
-    /// Assign (or unassign) a task. Only an unclaimed `draft` or `ready` task can change hands; nothing is dispatched
-    /// by this call. `expected_version` is the task's `row_version`.
+    /// Assign (or unassign) a task and, with `ready`, approve it for automatic start (`Some(true)`: `draft` →
+    /// `ready` in the `planned` lane; `Some(false)`: back to `draft`). Only an unclaimed `draft` or `ready` task can
+    /// change hands; nothing is dispatched by this call. Nothing else in the product moves a task to `ready`, so this
+    /// owner action is the explicit approval. `expected_version` is the task's `row_version`.
     pub async fn assign_task(
         pool: &SqlitePool,
         task_id: &str,
         crew_id: Option<&str>,
+        ready: Option<bool>,
         expected_version: i64,
         now: i64,
     ) -> Result<()> {
@@ -282,13 +285,13 @@ impl CrewSchedulerRepository {
                 return Err(StoreError::NotFound("crew".into()));
             }
         }
-        let cur: Option<(String, i64, Option<String>)> = sqlx::query_as(
-            "SELECT status,row_version,claim_intent_id FROM roadmap_tasks WHERE id=?",
+        let cur: Option<(String, i64, Option<String>, String)> = sqlx::query_as(
+            "SELECT status,row_version,claim_intent_id,lane FROM roadmap_tasks WHERE id=?",
         )
         .bind(task_id)
         .fetch_optional(&mut *tx)
         .await?;
-        let Some((status, version, claim)) = cur else {
+        let Some((status, version, claim, lane)) = cur else {
             return Err(StoreError::NotFound("task".into()));
         };
         if version != expected_version {
@@ -297,8 +300,14 @@ impl CrewSchedulerRepository {
         if claim.is_some() || !matches!(status.as_str(), "draft" | "ready") {
             return Err(StoreError::Conflict("TASK_NOT_ASSIGNABLE".into()));
         }
-        sqlx::query("UPDATE roadmap_tasks SET assignee_crew_id=?2,row_version=row_version+1,updated_at=?3 WHERE id=?1")
-            .bind(task_id).bind(crew_id).bind(now).execute(&mut *tx).await?;
+        let (new_status, new_lane) = match ready {
+            Some(true) if matches!(lane.as_str(), "backlog" | "planned") => ("ready", "planned"),
+            Some(true) => return Err(StoreError::Conflict("TASK_NOT_ASSIGNABLE".into())),
+            Some(false) => ("draft", lane.as_str()),
+            None => (status.as_str(), lane.as_str()),
+        };
+        sqlx::query("UPDATE roadmap_tasks SET assignee_crew_id=?2,status=?4,lane=?5,row_version=row_version+1,updated_at=?3 WHERE id=?1")
+            .bind(task_id).bind(crew_id).bind(now).bind(new_status).bind(new_lane).execute(&mut *tx).await?;
         tx.commit().await?;
         Ok(())
     }

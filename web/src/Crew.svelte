@@ -18,6 +18,7 @@
   import {compactState,kindTitle,brainTitle,instanceLabel} from './integrationCatalog';
   import {AuthApiError,hasSessionToken,listIntegrations,searchIntegrationModels,type Integration} from './lib/api/auth';
   import {listSkills,type SkillSummary} from './lib/api/skills';
+  import {listSchedules,dutyLabel,dutyTone,modeLabel,type ScheduleItem} from './lib/api/crewSchedule';
   import {listCrew,getCrew,createCrew,editCrew,removeCrew,setCrewEnabled,setCrewArchived,duplicateCrew,crewActivity,crewCompatibility,fallbackText,compatLabel,type CrewCompat,assignCrewSkill,unassignCrewSkill,
     crewProblem,crewMessage,reasonText,readinessLabel,readinessTone,DEFAULT_ROLE,ENGINE_KINDS,BRAIN_KINDS,NOTIFY_KINDS,
     type CrewDetail,type CrewActivity,type CrewFields,listExecutions,execStateLabel,type CrewExecution} from './lib/api/crew';
@@ -50,6 +51,15 @@
     }catch{/* keep the last known state; the next load retries */}
     if(Object.keys(activeBy).length)activeTimer=setTimeout(()=>void loadActive(),4000);
   }
+  /** Operating mode and duty state per Crew Member (read-only here; configured under Crew → Schedule). */
+  let schedBy:Record<string,ScheduleItem>={},schedLoaded=false,schedTimer:ReturnType<typeof setInterval>|undefined;
+  async function loadSched(){
+    try{
+      const m:Record<string,ScheduleItem>={};
+      for(let off=0;off<1000;){const r=await listSchedules({offset:off,limit:100});for(const i of r.items)m[i.crew.id]=i;off+=r.items.length;if(!r.items.length||off>=r.total)break;}
+      schedBy=m;schedLoaded=true;
+    }catch{/* keep the last known indicators */}
+  }
   async function loadRefs(){
     try{integrations=(await listIntegrations()).items;}catch{integrations=[];}
     try{skillCatalog=(await listSkills({})).items;}catch{skillCatalog=[];}
@@ -62,8 +72,8 @@
     if(cm){const m=rows.find(r=>r.id===cm)??await getCrew(cm).catch(()=>undefined);if(m)await inspect(m);}
   }
   const onOpen=()=>void consumeOpen();
-  onMount(()=>{window.addEventListener('crewbit-open',onOpen);void (async()=>{await Promise.all([load(),loadRefs(),loadActive()]);restoreDraft();await tick();await consumeOpen();})();return ()=>window.removeEventListener('crewbit-open',onOpen);});
-  onDestroy(()=>{clearTimeout(activeTimer);clearTimeout(searchTimer);clearTimeout(noticeTimer);});
+  onMount(()=>{window.addEventListener('crewbit-open',onOpen);schedTimer=setInterval(()=>{if(document.visibilityState==='visible')void loadSched();},60000);void (async()=>{await Promise.all([load(),loadRefs(),loadActive(),loadSched()]);restoreDraft();await tick();await consumeOpen();})();return ()=>window.removeEventListener('crewbit-open',onOpen);});
+  onDestroy(()=>{clearInterval(schedTimer);clearTimeout(activeTimer);clearTimeout(searchTimer);clearTimeout(noticeTimer);});
   const refilter=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>void load(),200);};
   $: isFiltered=!!(query.trim()||role||engineKind||state);
   const reset=()=>{query='';role='';engineKind='';state='';void load();};
@@ -271,6 +281,7 @@
                 <button type="button" class="sk-open" data-action="crOpen" on:click={()=>void inspect(m)}><span class="sk-desc od-clamp-3">{m.description||(en?'No description.':'Belum ada deskripsi.')}</span></button>
                 <span class="aw-card-meta">
                   <span class={'pill '+readinessTone(m.readiness.state)} data-crew-state>{readinessLabel(m.readiness.state,en)}</span>
+                  {#if schedLoaded&&!archivedView}{@const sc=schedBy[m.id]}<a class={'pill '+(sc&&sc.schedule.mode!=='manual'?dutyTone(sc.availability.state):'neutral')} href="#/agents/schedule" data-crew-sched={m.id} data-crew-mode={sc?.schedule.mode??'manual'} title={en?'Configure the schedule':'Atur jadwal'}><Icon name={sc&&sc.schedule.mode!=='manual'?'calendar-days':'play'} size={13}/>{#if sc&&sc.schedule.mode!=='manual'}{modeLabel(sc.schedule.mode,en)} · {dutyLabel(sc.availability.state,en)}{:else}Manual{/if}</a>{/if}
                   {#if activeBy[m.id]}<button type="button" class="pill warning cr-working" data-crew-working={m.id} on:click={()=>void run.openExecution(activeBy[m.id]!.id??'')}><Icon name="activity" size={13}/>{execStateLabel(activeBy[m.id]!.state??'',en)}</button>{/if}
                   {#if m.engine_integration_id}<span class="pill neutral">{intName(m.engine_integration_id)||'Engine'}</span>{/if}
                   {#if m.skills.length}<span class="pill neutral">{m.skills.length} {en?'Skills':'Skill'}</span>{/if}
