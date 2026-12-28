@@ -60,3 +60,27 @@
 .cv-check input{flex:none;width:18px;height:18px;margin-top:2px;accent-color:var(--primary)}
 .cv-tech code{overflow-wrap:anywhere}
 @media (max-width:600px){.ch-list,.cv-list{grid-template-columns:minmax(0,1fr)}.ch-overview{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* Schedule (#207) */
+.cs-banner{display:flex;gap:8px;align-items:flex-start;margin:0;padding:10px 12px;border:1px solid var(--line);border-radius:var(--radius);background:var(--subtle);color:var(--secondary);font-size:var(--sm)}
+.cs-banner .od-icon{flex:none;margin-top:2px}
+.cs-notice{margin:0;padding:8px 12px;border:1px solid var(--line);border-radius:var(--radius);background:var(--surface)}
+.cs-next small{display:block;font-size:var(--sm);font-weight:400;color:var(--secondary);overflow-wrap:anywhere}
+.cs-next{font-size:1rem!important;overflow-wrap:anywhere}
+.cs-card .cs-actions{flex-wrap:wrap}
+.cs-reason,.cs-manual{margin:0;font-size:var(--sm)}
+.cs-modes{border:0;padding:0;margin:0;min-width:0}
+.cs-modes legend,.cs-auth legend,fieldset legend{padding:0;font-weight:600}
+.cs-mode{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--line);border-radius:var(--radius);cursor:pointer;min-width:0}
+.cs-mode input{flex:none;width:18px;height:18px;margin-top:2px;accent-color:var(--primary)}
+.cs-mode>span{display:grid;gap:2px;min-width:0}
+.cs-mode small{color:var(--secondary);overflow-wrap:anywhere}
+.cs-mode-on{border-color:var(--primary);box-shadow:inset 0 0 0 1px var(--primary)}
+.cs-days{display:flex;flex-wrap:wrap;gap:6px}
+.cs-days .cs-day{display:inline-grid;place-items:center;align-content:center;min-width:48px;min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:var(--radius);cursor:pointer;position:relative}
+.cs-day input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
+.cs-day-on{border-color:var(--primary);box-shadow:inset 0 0 0 1px var(--primary);font-weight:600}
+.cs-day:focus-within{outline:2px solid var(--primary);outline-offset:2px}
+.cs-times{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px}
+.cs-hint{margin:0;font-size:var(--sm)}
+.cs-auth{border:1px solid var(--line);border-radius:var(--radius);padding:10px 12px}
+@media (max-width:600px){.cs-day{min-width:44px;padding:0 8px}}

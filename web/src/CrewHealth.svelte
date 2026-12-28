@@ -10,19 +10,20 @@
   import {listHealth,getHealth,label,tone,CONFIG,AVAIL,ACTIVITY,outcomeLabel,type HealthItem,type HealthOverview,type HealthDetail,type Integ} from './lib/api/crewHealth';
   import {execStateLabel,readinessLabel,reasonText} from './lib/api/crew';
   import {requestOpen} from './lib/deeplink';
+  import {dutyLabel,dutyTone,modeLabel,reasonLabel,inZone,daysSummary,HEARTBEAT_LABEL} from './lib/api/crewSchedule';
   export let locale:'en'|'id';
   export let reauth:()=>void;
   export let navigate:(key:string)=>void;
   $: en=locale==='en';
   const PAGE=24;
   let items:HealthItem[]=[],overview:HealthOverview|undefined,total=0,observedAt=0,loading=true,error='',more=false,loadingMore=false,seq=0;
-  let query='',config='',availability='',activity='',attention=false,timer:ReturnType<typeof setTimeout>|undefined,poll:ReturnType<typeof setTimeout>|undefined;
+  let query='',config='',availability='',activity='',scheduling='',attention=false,timer:ReturnType<typeof setTimeout>|undefined,poll:ReturnType<typeof setTimeout>|undefined;
   const fail=(e:unknown)=>{if(e instanceof AuthApiError&&e.status===401){reauth();return '';}return en?'Crew health could not be loaded.':'Kesehatan Crew tidak dapat dimuat.';};
   async function load(append=false){
     const mine=++seq;
     if(append)loadingMore=true;
     try{
-      const r=await listHealth({q:query.trim()||undefined,config:config||undefined,availability:availability||undefined,activity:activity||undefined,attention:attention||undefined,offset:append?items.length:0,limit:PAGE});
+      const r=await listHealth({q:query.trim()||undefined,config:config||undefined,availability:availability||undefined,activity:activity||undefined,scheduling:scheduling||undefined,attention:attention||undefined,offset:append?items.length:0,limit:PAGE});
       if(mine!==seq)return;
       items=append?[...items,...r.items]:r.items;overview=r.overview;total=r.total;observedAt=r.observed_at;error='';
       more=items.length<total;
@@ -33,8 +34,8 @@
     if(items.some(i=>i.activity.state!=='idle'))poll=setTimeout(()=>void load(),5000);
   }
   const refilter=()=>{clearTimeout(timer);timer=setTimeout(()=>void load(),200);};
-  $: filtered=!!(query.trim()||config||availability||activity||attention);
-  const reset=()=>{query='';config='';availability='';activity='';attention=false;void load();};
+  $: filtered=!!(query.trim()||config||availability||activity||scheduling||attention);
+  const reset=()=>{query='';config='';availability='';activity='';scheduling='';attention=false;void load();};
   let unsub=()=>{};
   const onVisible=()=>{if(document.visibilityState==='visible')void load();};
   onMount(()=>{void load();unsub=subscribeIntegrationEvents(()=>void load());document.addEventListener('visibilitychange',onVisible);});
@@ -75,6 +76,7 @@
     <label class="drop"><Icon name="circle-check" size={16}/><span class="sr">{en?'Configuration':'Konfigurasi'}</span><select id="ch-config" bind:value={config} on:change={()=>void load()}><option value="">{en?'All configurations':'Semua konfigurasi'}</option>{#each Object.keys(CONFIG) as k (k)}<option value={k}>{label(CONFIG,k,en)}</option>{/each}</select></label>
     <label class="drop"><Icon name="activity" size={16}/><span class="sr">{en?'Availability':'Ketersediaan'}</span><select id="ch-avail" bind:value={availability} on:change={()=>void load()}><option value="">{en?'All availability':'Semua ketersediaan'}</option>{#each Object.keys(AVAIL) as k (k)}<option value={k}>{label(AVAIL,k,en)}</option>{/each}</select></label>
     <label class="drop"><Icon name="circle-dot" size={16}/><span class="sr">{en?'Activity':'Aktivitas'}</span><select id="ch-activity" bind:value={activity} on:change={()=>void load()}><option value="">{en?'All activity':'Semua aktivitas'}</option>{#each Object.keys(ACTIVITY) as k (k)}<option value={k}>{label(ACTIVITY,k,en)}</option>{/each}</select></label>
+    <label class="drop"><Icon name="calendar-days" size={16}/><span class="sr">{en?'Schedule':'Jadwal'}</span><select id="ch-scheduling" bind:value={scheduling} on:change={()=>void load()}><option value="">{en?'All schedules':'Semua jadwal'}</option>{#each ['on_duty','off_duty','paused','disabled','not_scheduled'] as k (k)}<option value={k}>{dutyLabel(k as never,en)}</option>{/each}</select></label>
     <label class="drop"><Icon name="triangle-alert" size={16}/><span class="sr">{en?'Attention':'Perhatian'}</span><select id="ch-attention" value={attention?'1':''} on:change={e=>{attention=e.currentTarget.value==='1';void load();}}><option value="">{en?'All Crew':'Semua Crew'}</option><option value="1">{en?'Needs attention':'Perlu perhatian'}</option></select></label>
     <span class="od-fill"></span>
     {#if filtered}<button type="button" class="btn quiet compact" data-action="chReset" on:click={reset}><Icon name="rotate-ccw" size={15}/><span>{en?'Clear filters':'Hapus filter'}</span></button>{/if}
@@ -104,6 +106,7 @@
                 <span class={'pill '+tone(CONFIG,i.configuration.state)} data-h-config={i.configuration.state}>{en?'Configuration: ':'Konfigurasi: '}{label(CONFIG,i.configuration.state,en)}</span>
                 <span class={'pill '+tone(AVAIL,i.availability.state)} data-h-avail={i.availability.state}>{en?'Availability: ':'Ketersediaan: '}{label(AVAIL,i.availability.state,en)}</span>
                 <span class={'pill '+tone(ACTIVITY,i.activity.state)} data-h-activity={i.activity.state}>{en?'Activity: ':'Aktivitas: '}{label(ACTIVITY,i.activity.state,en)}</span>
+                <span class={'pill '+dutyTone(i.scheduling.availability.state)} data-h-scheduling={i.scheduling.availability.state}>{en?'Schedule: ':'Jadwal: '}{dutyLabel(i.scheduling.availability.state,en)}</span>
                 {#if i.incidents.unresolved>0}<button type="button" class="pill danger ch-incidents" data-h-incidents={i.incidents.unresolved} on:click={goRecovery}><Icon name="shield-alert" size={13}/>{i.incidents.unresolved} {en?(i.incidents.unresolved===1?'unresolved incident':'unresolved incidents'):'insiden belum selesai'}</button>{/if}
               </div>
               <dl class="ch-facts">
@@ -131,7 +134,8 @@
       <section class="od-stack g8"><h3>{en?'Status':'Status'}</h3>
         <div class="ch-pills"><span class={'pill '+tone(CONFIG,sel.configuration.state)}>{en?'Configuration: ':'Konfigurasi: '}{label(CONFIG,sel.configuration.state,en)}</span>
           <span class={'pill '+tone(AVAIL,sel.availability.state)}>{en?'Availability: ':'Ketersediaan: '}{label(AVAIL,sel.availability.state,en)}</span>
-          <span class={'pill '+tone(ACTIVITY,sel.activity.state)}>{en?'Activity: ':'Aktivitas: '}{label(ACTIVITY,sel.activity.state,en)}</span></div>
+          <span class={'pill '+tone(ACTIVITY,sel.activity.state)}>{en?'Activity: ':'Aktivitas: '}{label(ACTIVITY,sel.activity.state,en)}</span>
+          <span class={'pill '+dutyTone(sel.scheduling.availability.state)}>{en?'Schedule: ':'Jadwal: '}{dutyLabel(sel.scheduling.availability.state,en)}</span></div>
         {#if sel.configuration.reasons.length}
           <ul class="ch-issues" data-health-attention>{#each sel.configuration.reasons as r (r.code)}<li><span>{reasonText(r.code,en)}</span>
             {#if r.fix==='integrations'}<button type="button" class="btn quiet compact" data-action="chOpenIntegration" on:click={()=>{closeDlg();navigate('integrations');}}>{en?'Open Integration':'Buka Integrasi'}</button>
@@ -158,6 +162,22 @@
           <div><dt>{en?'Compatibility':'Kompatibilitas'}</dt><dd>{(sel.compatibility as {state?:string}|null)?.state??(en?'Unknown':'Tidak diketahui')}</dd></div>
         </dl>
         <button type="button" class="btn quiet compact" data-action="chOpenIntegration" on:click={()=>{closeDlg();navigate('integrations');}}><Icon name="plug" size={15}/><span>{en?'Open Integration':'Buka Integrasi'}</span></button>
+      </section>
+      <section class="od-stack g8" data-health-scheduling><h3>{en?'Scheduling':'Penjadwalan'}</h3>
+        <p class="muted">{en?'Off duty and paused are schedule states, not failures. A Heartbeat check never makes a Crew Member Working; only a real execution does.':'Di luar jam kerja dan dijeda adalah status jadwal, bukan kegagalan. Pemeriksaan Heartbeat tidak membuat Crew Member berstatus Bekerja; hanya eksekusi nyata yang membuatnya begitu.'}</p>
+        <dl class="ch-facts">
+          <div><dt>{en?'Operating mode':'Mode operasi'}</dt><dd>{modeLabel(sel.scheduling.schedule.mode,en)}</dd></div>
+          <div><dt>{en?'Schedule state':'Status jadwal'}</dt><dd>{dutyLabel(sel.scheduling.availability.state,en)}{#if sel.scheduling.availability.reason&&sel.scheduling.availability.state!=='on_duty'} · {reasonLabel(sel.scheduling.availability.reason,en)}{/if}</dd></div>
+          {#if sel.scheduling.schedule.mode!=='manual'}
+            <div><dt>{en?'Working schedule':'Jadwal kerja'}</dt><dd>{sel.scheduling.schedule.all_day?'24/7':`${daysSummary(sel.scheduling.schedule.days,en)} · ${sel.scheduling.schedule.start}–${sel.scheduling.schedule.end}`} · {sel.scheduling.schedule.time_zone}</dd></div>
+            <div><dt>{en?'Next change':'Perubahan berikutnya'}</dt><dd>{inZone(sel.scheduling.availability.next_change,sel.scheduling.schedule.time_zone,locale)}</dd></div>
+            <div><dt>Heartbeat</dt><dd>{sel.scheduling.schedule.heartbeat.enabled?HEARTBEAT_LABEL[sel.scheduling.schedule.heartbeat.interval_s]?.[en?0:1]??sel.scheduling.schedule.heartbeat.interval_s+'s':(en?'Disabled':'Nonaktif')}</dd></div>
+            <div><dt>{en?'Last Heartbeat':'Heartbeat terakhir'}</dt><dd>{sel.scheduling.schedule.heartbeat.last_at?inZone(sel.scheduling.schedule.heartbeat.last_at,sel.scheduling.schedule.time_zone,locale):(en?'None recorded':'Belum ada')}</dd></div>
+            <div><dt>{en?'Next Heartbeat':'Heartbeat berikutnya'}</dt><dd>{sel.scheduling.schedule.heartbeat.next_at?inZone(sel.scheduling.schedule.heartbeat.next_at,sel.scheduling.schedule.time_zone,locale):(en?'Not scheduled':'Belum dijadwalkan')}</dd></div>
+            <div><dt>{en?'Last Heartbeat outcome':'Hasil Heartbeat terakhir'}</dt><dd>{sel.scheduling.schedule.heartbeat.last_outcome??(en?'None recorded':'Belum ada')}</dd></div>
+          {/if}
+        </dl>
+        <button type="button" class="btn quiet compact" data-action="chOpenSchedule" on:click={()=>{closeDlg();navigate('schedule');}}><Icon name="calendar-days" size={15}/><span>{en?'Open Schedule':'Buka Jadwal'}</span></button>
       </section>
       <section class="od-stack g8"><h3>{en?'Execution activity':'Aktivitas eksekusi'}</h3>
         <dl class="ch-facts">

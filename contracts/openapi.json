@@ -5623,6 +5623,253 @@
           }
         }
       },
+        "/api/v1/crew-schedule": {
+          "get": {
+            "summary": "Owner-only: working schedules, derived duty state and overview counters (configuration only, nothing is dispatched)",
+            "parameters": [
+              {
+                "name": "q",
+                "required": false,
+                "schema": {
+                  "type": "string"
+                },
+                "in": "query"
+              },
+              {
+                "name": "mode",
+                "required": false,
+                "schema": {
+                  "type": "string"
+                },
+                "in": "query"
+              },
+              {
+                "name": "state",
+                "required": false,
+                "schema": {
+                  "type": "string"
+                },
+                "in": "query"
+              },
+              {
+                "name": "offset",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                },
+                "in": "query"
+              },
+              {
+                "name": "limit",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                },
+                "in": "query"
+              }
+            ],
+            "responses": {
+              "200": {
+                "description": "OK",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "#/components/schemas/CrewScheduleList"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "/api/v1/crew-schedule/{id}": {
+          "get": {
+            "summary": "Owner-only: one Crew Member's schedule and bounded owner-decision history",
+            "parameters": [
+              {
+                "name": "id",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                },
+                "in": "path"
+              },
+              {
+                "name": "offset",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                },
+                "in": "query"
+              },
+              {
+                "name": "limit",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                },
+                "in": "query"
+              }
+            ],
+            "responses": {
+              "200": {
+                "description": "OK",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "#/components/schemas/CrewScheduleDetail"
+                    }
+                  }
+                }
+              },
+              "404": {
+                "description": "Not found"
+              },
+              "409": {
+                "description": "Refused or stale (stable reason code in field_errors)"
+              },
+              "400": {
+                "description": "Invalid schedule (stable code in field_errors)"
+              }
+            }
+          },
+          "put": {
+            "summary": "Owner-only: save the schedule (explicit confirmation required for Autonomous; cannot carry Engine, Brain, Model or limits)",
+            "parameters": [
+              {
+                "name": "id",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                },
+                "in": "path"
+              }
+            ],
+            "requestBody": {
+              "required": true,
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/CrewScheduleSave"
+                  }
+                }
+              }
+            },
+            "responses": {
+              "200": {
+                "description": "OK",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "#/components/schemas/CrewScheduleItemEnvelope"
+                    }
+                  }
+                }
+              },
+              "404": {
+                "description": "Not found"
+              },
+              "409": {
+                "description": "Refused or stale (stable reason code in field_errors)"
+              },
+              "400": {
+                "description": "Invalid schedule (stable code in field_errors)"
+              }
+            }
+          }
+        },
+        "/api/v1/crew-schedule/{id}/pause": {
+          "post": {
+            "summary": "Owner-only: pause automatic operation (never touches a running execution)",
+            "parameters": [
+              {
+                "name": "id",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                },
+                "in": "path"
+              }
+            ],
+            "requestBody": {
+              "required": true,
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/CrewScheduleVersion"
+                  }
+                }
+              }
+            },
+            "responses": {
+              "200": {
+                "description": "OK",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "#/components/schemas/CrewScheduleItemEnvelope"
+                    }
+                  }
+                }
+              },
+              "404": {
+                "description": "Not found"
+              },
+              "409": {
+                "description": "Refused or stale (stable reason code in field_errors)"
+              },
+              "400": {
+                "description": "Invalid schedule (stable code in field_errors)"
+              }
+            }
+          }
+        },
+        "/api/v1/crew-schedule/{id}/resume": {
+          "post": {
+            "summary": "Owner-only: resume automatic operation (not an execution Resume)",
+            "parameters": [
+              {
+                "name": "id",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                },
+                "in": "path"
+              }
+            ],
+            "requestBody": {
+              "required": true,
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/CrewScheduleVersion"
+                  }
+                }
+              }
+            },
+            "responses": {
+              "200": {
+                "description": "OK",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "#/components/schemas/CrewScheduleItemEnvelope"
+                    }
+                  }
+                }
+              },
+              "404": {
+                "description": "Not found"
+              },
+              "409": {
+                "description": "Refused or stale (stable reason code in field_errors)"
+              },
+              "400": {
+                "description": "Invalid schedule (stable code in field_errors)"
+              }
+            }
+          }
+        },
     "/api/v1/crew-policy": {
       "get": {
         "summary": "Owner-only: workspace autonomy policy (deny by default)",
@@ -10228,6 +10475,218 @@
           }
         }
       },
+        "CrewScheduling": {
+          "type": "object",
+          "required": [
+            "schedule",
+            "availability",
+            "dispatch"
+          ],
+          "properties": {
+            "schedule": {
+              "type": "object",
+              "description": "Stored configuration; Heartbeat last/next/outcome are null until the scheduler records them"
+            },
+            "availability": {
+              "type": "object",
+              "description": "state: on_duty | off_duty | paused | disabled | not_scheduled; Off duty is a schedule fact, never a failure"
+            },
+            "dispatch": {
+              "type": "object",
+              "description": "active=false: no scheduler dispatches work in this version"
+            }
+          }
+        },
+        "CrewScheduleItem": {
+          "type": "object",
+          "required": [
+            "schedule",
+            "availability",
+            "dispatch",
+            "crew"
+          ],
+          "properties": {
+            "schedule": {
+              "type": "object"
+            },
+            "availability": {
+              "type": "object"
+            },
+            "dispatch": {
+              "type": "object"
+            },
+            "crew": {
+              "type": "object"
+            }
+          }
+        },
+        "CrewScheduleItemEnvelope": {
+          "type": "object",
+          "required": [
+            "item"
+          ],
+          "properties": {
+            "item": {
+              "$ref": "#/components/schemas/CrewScheduleItem"
+            }
+          }
+        },
+        "CrewScheduleList": {
+          "type": "object",
+          "required": [
+            "overview",
+            "items",
+            "total"
+          ],
+          "properties": {
+            "overview": {
+              "type": "object"
+            },
+            "items": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/CrewScheduleItem"
+              }
+            },
+            "total": {
+              "type": "integer"
+            },
+            "observed_at": {
+              "type": "integer"
+            },
+            "heartbeat_presets": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              }
+            },
+            "heartbeat_default_s": {
+              "type": "integer"
+            }
+          }
+        },
+        "CrewScheduleDetail": {
+          "type": "object",
+          "required": [
+            "item",
+            "history"
+          ],
+          "properties": {
+            "item": {
+              "$ref": "#/components/schemas/CrewScheduleItem"
+            },
+            "history": {
+              "type": "object"
+            },
+            "heartbeat_presets": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              }
+            },
+            "heartbeat_default_s": {
+              "type": "integer"
+            }
+          }
+        },
+        "CrewScheduleSave": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "mode",
+            "row_version"
+          ],
+          "properties": {
+            "mode": {
+              "type": "string",
+              "enum": [
+                "manual",
+                "scheduled",
+                "autonomous"
+              ]
+            },
+            "enabled": {
+              "type": "boolean"
+            },
+            "time_zone": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "IANA time-zone identifier"
+            },
+            "all_day": {
+              "type": "boolean"
+            },
+            "days": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "mon",
+                  "tue",
+                  "wed",
+                  "thu",
+                  "fri",
+                  "sat",
+                  "sun"
+                ]
+              }
+            },
+            "start": {
+              "type": "string",
+              "pattern": "^[0-2][0-9]:[0-5][0-9]$"
+            },
+            "end": {
+              "type": "string",
+              "pattern": "^[0-2][0-9]:[0-5][0-9]$"
+            },
+            "heartbeat": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "enabled"
+              ],
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "interval_s": {
+                  "type": "integer",
+                  "enum": [
+                    300,
+                    900,
+                    1800,
+                    3600,
+                    7200,
+                    21600,
+                    43200,
+                    86400
+                  ]
+                }
+              }
+            },
+            "row_version": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "0 creates the schedule"
+            },
+            "confirm_autonomous": {
+              "type": "boolean"
+            }
+          }
+        },
+        "CrewScheduleVersion": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "row_version"
+          ],
+          "properties": {
+            "row_version": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
       "RecoveryReviewRequest": {
         "type": "object",
         "additionalProperties": false,

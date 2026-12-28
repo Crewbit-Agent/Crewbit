@@ -8,6 +8,7 @@
   import {listCrew,type CrewDetail} from './lib/api/crew';
   import {listHealth,label,tone,ACTIVITY,AVAIL,type HealthItem} from './lib/api/crewHealth';
   import {requestOpen} from './lib/deeplink';
+  import {dutyLabel,dutyTone,modeLabel} from './lib/api/crewSchedule';
   export let locale:'en'|'id';
   export let reauth:()=>void;
   export let navigate:(key:string)=>void;
@@ -81,6 +82,7 @@
           {#if !n.m.enabled}<span class="pill neutral">{en?'Disabled':'Nonaktif'}</span>{/if}
           {#if h}<span class={'pill '+tone(ACTIVITY,h.activity.state)} data-org-activity>{label(ACTIVITY,h.activity.state,en)}</span>
             {#if n.m.enabled}<span class={'pill '+tone(AVAIL,h.availability.state)}>{label(AVAIL,h.availability.state,en)}</span>{/if}
+            {#if h.scheduling.schedule.mode!=='manual'}<span class={'pill '+dutyTone(h.scheduling.availability.state)} data-org-schedule>{modeLabel(h.scheduling.schedule.mode,en)} · {dutyLabel(h.scheduling.availability.state,en)}</span>{/if}
           {:else if statusError}<span class="pill neutral">{en?'Status unavailable':'Status tidak tersedia'}</span>{/if}
           <span class="pill neutral">{n.kids.length} {en?(n.kids.length===1?'direct report':'direct reports'):'bawahan langsung'}</span>
         </span>
