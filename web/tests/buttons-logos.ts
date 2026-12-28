@@ -78,7 +78,7 @@ export function registerButtonLogoTests() {
         expect(a.bad, `settings ${t} ${width}`).toEqual([]);
         seen = { text: seen.text + a.text, iconText: seen.iconText + a.iconText, iconOnly: seen.iconOnly + a.iconOnly };
       }
-      for (const route of ['integrations', 'notifications', 'projects', `p/${id}/kanban`, 'overview']) {
+      for (const route of ['integrations', 'projects', `p/${id}/kanban`, 'overview']) {
         await page.goto('/#/' + route);
         await page.waitForTimeout(350);
         const a = await audit(page);

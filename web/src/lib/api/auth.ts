@@ -160,6 +160,12 @@ export type Alert = components['schemas']['Alert'];
 export async function listAlerts(): Promise<{ notifications: Alert[]; unread: number }> {
   return request<{ notifications: Alert[]; unread: number }>('/api/v1/alerts?limit=20');
 }
+/** One bounded page of the notification records (Notification modal). `limit` is clamped by the server to 100. */
+export async function listAlertsPage(o: { state: 'unread' | 'read'; offset?: number; limit?: number }): Promise<{ notifications: Alert[]; unread: number }> {
+  const q = new URLSearchParams({ limit: String(o.limit ?? 21), offset: String(o.offset ?? 0) });
+  q.set(o.state === 'unread' ? 'unread' : 'read', 'true');
+  return request<{ notifications: Alert[]; unread: number }>('/api/v1/alerts?' + q.toString());
+}
 export async function markAlertsRead(input: { ids?: string[]; all?: boolean; read?: boolean }): Promise<{ changed: number; unread: number }> {
   return request<{ changed: number; unread: number }>('/api/v1/alerts/read', { method: 'POST', body: JSON.stringify(input) });
 }

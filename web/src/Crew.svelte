@@ -10,6 +10,7 @@
   import Req from './Req.svelte';
   import CrewAvatar from './CrewAvatar.svelte';
   import CrewRun from './CrewRun.svelte';
+  import {takeOpen} from './lib/deeplink';
   import CrewExecHistory from './CrewExecHistory.svelte';
   import Combobox from './Combobox.svelte';
   import type {Choice} from './lib/choices';
@@ -54,7 +55,14 @@
     try{skillCatalog=(await listSkills({})).items;}catch{skillCatalog=[];}
     try{compat=(await crewCompatibility()).items;}catch{compat=[];}
   }
-  onMount(()=>{void (async()=>{await Promise.all([load(),loadRefs(),loadActive()]);restoreDraft();})();});
+  /** A notification asked for a specific execution or Crew Member: open it once the page is ready. */
+  async function consumeOpen(){
+    const ex=takeOpen('execution');if(ex)await run?.openExecution(ex);
+    const cm=takeOpen('crew');
+    if(cm){const m=rows.find(r=>r.id===cm)??await getCrew(cm).catch(()=>undefined);if(m)await inspect(m);}
+  }
+  const onOpen=()=>void consumeOpen();
+  onMount(()=>{window.addEventListener('crewbit-open',onOpen);void (async()=>{await Promise.all([load(),loadRefs(),loadActive()]);restoreDraft();await tick();await consumeOpen();})();return ()=>window.removeEventListener('crewbit-open',onOpen);});
   onDestroy(()=>{clearTimeout(activeTimer);clearTimeout(searchTimer);clearTimeout(noticeTimer);});
   const refilter=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>void load(),200);};
   $: isFiltered=!!(query.trim()||role||engineKind||state);

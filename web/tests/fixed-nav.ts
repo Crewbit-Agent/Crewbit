@@ -2,11 +2,10 @@ import { expect, test, type Page } from '@playwright/test';
 import { openProjects, openRoute, project, signIn, snap } from './ui-regressions';
 
 // Owner-approved fixed primary navbar (#140). Registered from foundation.spec.ts.
-const FIXED_EN = ['Workspace', 'Integrations', 'Knowledge', 'Development', 'Monitoring', 'More'];
-const FIXED_ID = ['Ruang Kerja', 'Integrasi', 'Pengetahuan', 'Pengembangan', 'Pemantauan', 'Lainnya'];
+const FIXED_EN = ['Workspace', 'Knowledge', 'Development', 'Monitoring', 'More'];
+const FIXED_ID = ['Ruang Kerja', 'Pengetahuan', 'Pengembangan', 'Pemantauan', 'Lainnya'];
 const primary = [
-  ['overview', 'workspace'], ['agents', 'workspace'], ['skills', 'workspace'], ['workflows', 'workspace'],
-  ['integrations', 'integrations'], ['notifications', 'integrations'],
+  ['overview', 'workspace'], ['agents', 'workspace'], ['skills', 'workspace'], ['workflows', 'workspace'], ['integrations', 'workspace'],
   ['templates', 'knowledge'], ['knowledge', 'knowledge'], ['history', 'knowledge'],
   ['kanban', 'development'], ['prd', 'development'], ['wiki', 'development'],
   ['health', 'monitoring'], ['recovery', 'monitoring'], ['logs', 'monitoring'], ['usage', 'monitoring'], ['resources', 'monitoring'],
@@ -38,13 +37,13 @@ async function expectNoHeaderOverlap(page: Page) {
 const route_snap = (locale: string, theme: string, width: number) => (locale === 'en' || width === 390 || width === 320) && (theme === 'dark' || width !== 1024);
 
 export function registerFixedNavTests() {
-  test('Workspace secondary navigation: Overview, Projects, Crew, Skills, Workflows at every width, no overflow, routes preserved (#173)', async ({ page, baseURL }) => {
+  test('Workspace secondary navigation: Overview, Projects, Integration, Skill, Crew, Workflows at every width, no overflow, routes preserved (#173)', async ({ page, baseURL }) => {
     test.setTimeout(120_000);
     const origin = new URL(baseURL!).origin;
     await signIn(page, origin);
     const id = await project(page, origin, 'nav-workspace');
-    const tabs = ['Overview', 'Projects', 'Crew', 'Skills', 'Workflows'];
-    const routes = ['overview', 'projects', 'agents', 'skills', 'workflows'];
+    const tabs = ['Overview', 'Projects', 'Integration', 'Skill', 'Crew', 'Workflows'];
+    const routes = ['overview', 'projects', 'integrations', 'skills', 'agents', 'workflows'];
     for (const [width, height] of [[1440, 900], [1024, 768], [768, 1024], [390, 844], [320, 640]] as const) {
       await page.setViewportSize({ width, height });
       for (const [i, route] of routes.entries()) {
@@ -100,7 +99,7 @@ export function registerFixedNavTests() {
               expect(clipped, `${locale} ${width} labels clipped/wrapped`).toBe(false);
             } else {
               const items = page.locator('.bottom-nav .bn-item');
-              expect(await items.count()).toBe(6);
+              expect(await items.count()).toBe(5);
               expect(await items.evaluateAll(n => n.map(e => e.getAttribute('aria-label')))).toEqual(names);
               // every item inside the bar, no two neighbouring labels touching, bar inside the viewport
               await page.waitForTimeout(450); // the bar's width transition from the previous viewport must settle
@@ -251,9 +250,9 @@ export function registerFixedNavTests() {
     await expect(page.locator('.primary-nav')).toBeHidden();
     await page.locator('#shell .cmd-btn').click(); // the hamburger was removed (#140); the palette lists every route
     const labels = await page.locator('dialog[open] .cmd-results .menu-label').allInnerTexts();
-    expect(labels).toEqual(['Workspace', 'Integrations', 'Knowledge', 'Development', 'Monitoring', 'Source Control', 'Settings']);
+    expect(labels).toEqual(['Workspace', 'Knowledge', 'Development', 'Monitoring', 'Source Control', 'Settings']);
     expect(await page.locator('dialog[open] .cmd-results .menu-item').count()).toBeGreaterThanOrEqual(27); // 27 routes (+ projects)
-    await expect(page.locator('dialog[open] .cmd-results .menu-item.chosen')).toHaveText(/Integrations/);
+    await expect(page.locator('dialog[open] .cmd-results .menu-item.chosen')).toHaveText(/Integration/);
     await snap(page, 'nav-palette-390');
   });
 }

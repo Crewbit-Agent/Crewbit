@@ -3860,6 +3860,22 @@
               "minimum": 1,
               "maximum": 100
             }
+          },
+          {
+            "name": "read",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            },
+            "in": "query"
+          },
+          {
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "query"
           }
         ],
         "responses": {

@@ -49,7 +49,7 @@ export function registerSettingsLayoutTests() {
       await expect(page.locator('.sys-setting-card .field')).toHaveCount(8);
       await expect(page.locator('.sys-heading .page-heading .pill')).toHaveCount(0);
       for (const t of TABS) { await tab(page, t); await expect(page.locator('body')).not.toContainText(/Local workspace|Ruang kerja lokal/); }
-      for (const route of ['overview', 'kanban', 'projects', 'integrations', 'notifications', 'settings', 'logs']) {
+      for (const route of ['overview', 'kanban', 'projects', 'integrations', 'settings', 'logs']) {
         await page.goto(`/#/p/${id}/kanban`);
         await page.evaluate(r => { location.hash = '#/' + r; }, route);
         await page.waitForTimeout(150);

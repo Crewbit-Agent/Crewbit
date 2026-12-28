@@ -1596,6 +1596,9 @@ type NoteRow = (
 #[derive(Deserialize)]
 struct NotificationsQuery {
     unread: Option<bool>,
+    /// Only already-read records (the Notification modal's Read tab). Combine with `offset` for bounded pages.
+    read: Option<bool>,
+    offset: Option<i64>,
     limit: Option<i64>,
 }
 /// Owner-scoped in-app notification centre: newest first, with the unread count.
@@ -1613,10 +1616,13 @@ async fn notifications_list(
     };
     let rows: Result<Vec<NoteRow>, _> = sqlx::query_as(
         "SELECT id, kind, severity, entity_id, summary, created_at, read_at, occurrences, last_at, resolved_at FROM notifications
-         WHERE (?1 = 0 OR read_at IS NULL) ORDER BY COALESCE(last_at, created_at) DESC, id DESC LIMIT ?2",
+         WHERE (?1 = 0 OR read_at IS NULL) AND (?3 = 0 OR read_at IS NOT NULL)
+         ORDER BY COALESCE(last_at, created_at) DESC, id DESC LIMIT ?2 OFFSET ?4",
     )
     .bind(i64::from(q.unread.unwrap_or(false)))
     .bind(q.limit.unwrap_or(50).clamp(1, 100))
+    .bind(i64::from(q.read.unwrap_or(false)))
+    .bind(q.offset.unwrap_or(0).clamp(0, 10_000))
     .fetch_all(&mut *c)
     .await;
     let unread: i64 =

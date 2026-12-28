@@ -7,6 +7,7 @@ import {registerGlobalHeaderTests} from './global-header';
 import {registerWorkspaceSelectorTests} from './workspace-selector';
 import {registerSkillTests} from './skills';
 import {registerCrewTests} from './crew';
+import {registerNotificationTests} from './notifications';
 import {registerBreadcrumbTests} from './breadcrumb';
 import {registerBottomNavTests} from './bottom-nav';
 import {registerIntegrationTests} from './integrations';
@@ -87,7 +88,7 @@ test('owner setup, session persistence and sign-in on mobile', async ({ page }) 
   await expect(page.locator('#work .empty h3')).toHaveText('Create your first project');
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   await page.locator('#shell .cmd-btn').click(); // compact navigation now lives in the search palette (#140)
-  await expect(page.locator('dialog .menu-item')).toHaveCount(27);
+  await expect(page.locator('dialog .menu-item')).toHaveCount(26);
   await page.getByRole('button', { name: 'Resource Monitor', exact: true }).click();
   await expect(page.locator('.context-tabs [aria-current]')).toHaveText('Resource Monitor');
   await page.keyboard.press('Control+k');
@@ -1283,6 +1284,7 @@ registerGlobalHeaderTests();
 registerWorkspaceSelectorTests();
 registerSkillTests();
 registerCrewTests();
+registerNotificationTests();
 registerBreadcrumbTests();
 registerBottomNavTests();
 registerIntegrationTests();
@@ -1301,7 +1303,7 @@ test('system: inbox persistence, manual registry and scoped appearance revision'
   if (matrix || process.env.CREWBIT_COMPARE_SYSTEM === '1'){
     test.setTimeout(300000);
     const {compareShell}=await import('./compare-shell');
-    for(const route of ['integrations','notifications','settings']){
+    for(const route of ['integrations','settings']){
       await page.goto('/#/'+route);
       await compareShell(page,false,route);
     }
@@ -1356,10 +1358,12 @@ with db:
     expect((await page.request.patch(inbox,{headers,data:{...change,action}})).status()).toBe(200);
     expect((await notices())[0]).toMatchObject({is_read:true,archived:action==='archive'});
   }
+  // #203: the standalone page is gone; the legacy link opens the global modal on a valid page. The job-event inbox API itself is unchanged.
   await page.goto('/#/notifications');
-  await page.locator('#nf-search').fill('notice-job');
-  await expect(page.locator('.sys-item')).toHaveAttribute('data-read','true');
-  expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
+  await expect(page.locator('dialog[open][data-notifications]')).toBeVisible();
+  await page.waitForTimeout(350);
+  expect((await new AxeBuilder({page}).include('dialog[open]').analyze()).violations).toEqual([]);
+  await page.keyboard.press('Escape');
   const data={theme:'light',locale:'id',revision:0};
   expect((await page.request.patch(settings,{headers:{origin},data})).status()).toBe(403);
   expect((await page.request.patch(settings,{headers,data:{...data,theme:'invalid'}})).status()).toBe(400);
@@ -1446,27 +1450,8 @@ with db:
   await page.locator('[data-action=stSave]').click();
   await expect(page.locator('html')).toHaveAttribute('data-theme','dark');
   expect(await (await page.request.get(settings)).json()).toEqual({...data,theme:'dark',revision:2});
-  await page.goto('/#/notifications');
-  await page.locator('#nf-search').fill('notice-job');
-  await page.locator('[data-action=nfRead]').click();
-  await expect(page.locator('.sys-item')).toHaveAttribute('data-read','false');
-  const allRead=page.locator('[data-action=nfAllRead]');
-  await expect(allRead).toBeDisabled();
-  await page.locator('#field-nf-category').selectOption('execution');
-  await page.locator('#field-nf-project').selectOption(projectId);
-  await page.locator('#field-nf-severity').selectOption('paused');
-  await page.locator('[data-action=nfClear]').click();
-  await expect(page.locator('#nf-search')).toBeFocused();
-  await expect(page.locator('.sys-toolbar select option:checked[value=""]')).toHaveCount(3);
-  await allRead.click();
-  await expect(allRead).toBeDisabled();
-  await expect.poll(async()=> (await notices()).filter((n:{archived:boolean,is_read:boolean})=>!n.archived&&!n.is_read).length).toBe(0);
-  await page.locator('#nf-search').fill('notice-job');
-  await expect(page.locator('.sys-item')).toHaveAttribute('data-read','true');
-  await page.locator('[data-action=nfFile]').click();
-  await expect(page.locator('.sys-item')).toHaveCount(0);
-  await page.locator('[data-action=nfView][data-value=archived]').click();
-  await expect(page.locator('.sys-item')).toHaveCount(1);
+  // inbox state persists through the backend (read, archive, restore) independent of any page
+  expect((await notices())[0]).toMatchObject({is_read:true,archived:false});
   await page.goto('/#/settings');
   expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
   await page.locator('[data-action=stTab][data-value=security]').click();

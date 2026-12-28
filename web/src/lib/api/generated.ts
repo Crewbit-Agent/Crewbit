@@ -6177,6 +6177,8 @@ export interface operations {
             query?: {
                 unread?: boolean;
                 limit?: number;
+                read?: boolean;
+                offset?: number;
             };
             header?: never;
             path?: never;
