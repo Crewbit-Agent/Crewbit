@@ -8,6 +8,7 @@
 //!   Engine, Brain and Model attribution.
 //! * Everything fails closed: an Engine without a runner or without a usable scoped-provider mechanism never runs.
 pub mod gateway;
+pub mod runner;
 
 use crewbit_core::agent::{cannot_execute, engine_caps};
 use crewbit_store::CrewRepository;
@@ -62,6 +63,10 @@ pub struct Grant {
     cancelled: AtomicBool,
     wake: Notify,
     pub(crate) flow: Mutex<Flow>,
+    /// Replies whose usage is still being accounted (the Engine may exit before the Gateway sees the end of a stream).
+    pub(crate) settling: std::sync::atomic::AtomicUsize,
+    /// Subset of `settling` whose body has already ended (the Engine may be sending its next request right now).
+    pub(crate) finishing: std::sync::atomic::AtomicUsize,
 }
 impl Grant {
     pub fn cancel(&self) {
@@ -369,6 +374,8 @@ impl Hub {
             cancelled: AtomicBool::new(false),
             wake: Notify::new(),
             flow: Mutex::default(),
+            settling: std::sync::atomic::AtomicUsize::new(0),
+            finishing: std::sync::atomic::AtomicUsize::new(0),
         });
         let token = format!(
             "cbx_{}{}",
@@ -422,6 +429,13 @@ impl Hub {
                 Ok(RunOutcome::Failed(c)) => ("failed", Some(grant.stop_reason().unwrap_or(c))),
             },
         };
+        // Usage of replies still in flight is accounted before the execution is closed (bounded wait).
+        for _ in 0..150 {
+            if grant.settling.load(Ordering::SeqCst) == 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
         // Credentials leave memory before anything else happens (success, failure, cancel and timeout alike).
         hub.drop_grant(&token);
         let _ = CrewExecRepository::finish(&hub.pool, &lease, state, code).await;

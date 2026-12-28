@@ -366,15 +366,13 @@ impl Client {
     }
 }
 
-async fn talk<S: AsyncRead + AsyncWrite + Unpin>(
-    stream: &mut S,
+/// Request head shared by the buffered and the streaming client: `Connection: close`, validated header names/values.
+fn build_head(
     url: &Url,
     method: &str,
     headers: &[(&str, &str)],
     body: Option<&[u8]>,
-    limits: Limits,
-) -> Result<Response, OutError> {
-    let max_body = limits.max_body;
+) -> Result<String, OutError> {
     let host = if url.host.contains(':') {
         format!("[{}]", url.host)
     } else {
@@ -400,6 +398,19 @@ async fn talk<S: AsyncRead + AsyncWrite + Unpin>(
         let _ = write!(head, "Content-Length: {}\r\n", b.len());
     }
     head.push_str("\r\n");
+    Ok(head)
+}
+
+async fn talk<S: AsyncRead + AsyncWrite + Unpin>(
+    stream: &mut S,
+    url: &Url,
+    method: &str,
+    headers: &[(&str, &str)],
+    body: Option<&[u8]>,
+    limits: Limits,
+) -> Result<Response, OutError> {
+    let max_body = limits.max_body;
+    let head = build_head(url, method, headers, body)?;
     stream
         .write_all(head.as_bytes())
         .await
@@ -565,6 +576,268 @@ fn dechunk(mut data: &[u8]) -> Result<Vec<u8>, OutError> {
         }
         out.extend_from_slice(&data[..size]);
         data = &data[size + 2..];
+    }
+}
+
+// ---- streaming (Brain Gateway) ------------------------------------------------------------------------------------
+
+trait Io: AsyncRead + AsyncWrite + Unpin + Send {}
+impl<T: AsyncRead + AsyncWrite + Unpin + Send> Io for T {}
+
+/// Response head of a streamed reply.
+#[derive(Debug)]
+pub struct StreamHead {
+    pub status: u16,
+    pub retry_after: Option<u64>,
+    pub content_type: String,
+}
+
+/// Bounds for a streamed reply: head timeout, absolute deadline, idle gap between reads and total body bytes.
+#[derive(Clone, Copy, Debug)]
+pub struct StreamLimits {
+    pub head_timeout: Duration,
+    pub deadline: tokio::time::Instant,
+    pub idle: Duration,
+    pub max_total: usize,
+}
+
+enum Framing {
+    Length(usize),
+    Chunked(Chunk),
+    Close,
+}
+enum Chunk {
+    Size,
+    Data(usize),
+    DataEnd,
+    Done,
+}
+
+/// Incrementally decoded response body. Never holds more than one 8 KiB read plus a chunk-size line, so a long
+/// stream cannot grow memory; the consumer's pace is the backpressure (nothing is read ahead).
+pub struct Body {
+    io: Box<dyn Io>,
+    buf: Vec<u8>,
+    framing: Framing,
+    total: usize,
+    limits: StreamLimits,
+}
+
+impl Body {
+    async fn fill(&mut self) -> Result<bool, OutError> {
+        let mut chunk = [0u8; 8192];
+        let wait = self.limits.idle.min(
+            self.limits
+                .deadline
+                .saturating_duration_since(tokio::time::Instant::now()),
+        );
+        if wait.is_zero() {
+            return Err(OutError::BodyTimeout);
+        }
+        match tokio::time::timeout(wait, self.io.read(&mut chunk)).await {
+            Err(_) => Err(OutError::BodyTimeout),
+            Ok(Ok(0)) => Ok(false),
+            Ok(Ok(n)) => {
+                self.buf.extend_from_slice(&chunk[..n]);
+                Ok(true)
+            }
+            Ok(Err(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => Ok(false),
+            Ok(Err(_)) => Err(OutError::Unreachable),
+        }
+    }
+    const fn account(&mut self, n: usize) -> Result<(), OutError> {
+        self.total += n;
+        if self.total > self.limits.max_total {
+            Err(OutError::TooLarge)
+        } else {
+            Ok(())
+        }
+    }
+    /// Next piece of the body, `None` at the end. An early end of a framed body is an error, never a silent truncation.
+    ///
+    /// # Errors
+    /// [`OutError`] for timeouts, oversized or malformed bodies and broken connections.
+    pub async fn next(&mut self) -> Result<Option<Vec<u8>>, OutError> {
+        loop {
+            match &mut self.framing {
+                Framing::Close => {
+                    if self.buf.is_empty() && !self.fill().await? {
+                        return Ok(None);
+                    }
+                    let out = std::mem::take(&mut self.buf);
+                    self.account(out.len())?;
+                    return Ok(Some(out));
+                }
+                Framing::Length(0) | Framing::Chunked(Chunk::Done) => return Ok(None),
+                Framing::Length(_) => {
+                    if self.buf.is_empty() && !self.fill().await? {
+                        return Err(OutError::BadResponse);
+                    }
+                    let Framing::Length(rest) = &mut self.framing else {
+                        return Ok(None);
+                    };
+                    let n = (*rest).min(self.buf.len());
+                    *rest -= n;
+                    let out: Vec<u8> = self.buf.drain(..n).collect();
+                    self.account(out.len())?;
+                    return Ok(Some(out));
+                }
+                Framing::Chunked(state) => match state {
+                    Chunk::Size => {
+                        if let Some(eol) = self.buf.windows(2).position(|w| w == b"\r\n") {
+                            let size = usize::from_str_radix(
+                                std::str::from_utf8(&self.buf[..eol])
+                                    .map_err(|_| OutError::BadResponse)?
+                                    .split(';')
+                                    .next()
+                                    .unwrap_or("")
+                                    .trim(),
+                                16,
+                            )
+                            .map_err(|_| OutError::BadResponse)?;
+                            self.buf.drain(..eol + 2);
+                            self.framing = Framing::Chunked(if size == 0 {
+                                Chunk::Done
+                            } else {
+                                Chunk::Data(size)
+                            });
+                        } else if self.buf.len() > 128 || !self.fill().await? {
+                            return Err(OutError::BadResponse);
+                        }
+                    }
+                    Chunk::Data(_) => {
+                        if self.buf.is_empty() && !self.fill().await? {
+                            return Err(OutError::BadResponse);
+                        }
+                        let Framing::Chunked(Chunk::Data(rest)) = &mut self.framing else {
+                            return Ok(None);
+                        };
+                        let n = (*rest).min(self.buf.len());
+                        *rest -= n;
+                        if *rest == 0 {
+                            self.framing = Framing::Chunked(Chunk::DataEnd);
+                        }
+                        let out: Vec<u8> = self.buf.drain(..n).collect();
+                        self.account(out.len())?;
+                        return Ok(Some(out));
+                    }
+                    Chunk::DataEnd => {
+                        if self.buf.len() >= 2 {
+                            self.buf.drain(..2);
+                            self.framing = Framing::Chunked(Chunk::Size);
+                        } else if !self.fill().await? {
+                            return Err(OutError::BadResponse);
+                        }
+                    }
+                    Chunk::Done => return Ok(None),
+                },
+            }
+        }
+    }
+}
+
+impl Client {
+    /// Like [`Client::request_limited`] but the reply body is handed over incrementally (see [`Body`]).
+    /// # Errors
+    /// Returns an [`OutError`] for blocked, unreachable, slow or malformed exchanges.
+    pub async fn request_stream(
+        &self,
+        method: &str,
+        url: &str,
+        headers: &[(&str, &str)],
+        body: Option<&[u8]>,
+        policy: Policy,
+        limits: StreamLimits,
+    ) -> Result<(StreamHead, Body), OutError> {
+        let url = parse_url(url)?;
+        if url.https {
+            self.connector()?;
+        }
+        let tcp = self.connect(&url.host, url.port, url.https, policy).await?;
+        let mut io: Box<dyn Io> = if url.https {
+            Box::new(self.upgrade(&url.host, tcp).await?)
+        } else {
+            Box::new(tcp)
+        };
+        let head = build_head(&url, method, headers, body)?;
+        io.write_all(head.as_bytes())
+            .await
+            .map_err(|_| OutError::Unreachable)?;
+        if let Some(b) = body {
+            io.write_all(b).await.map_err(|_| OutError::Unreachable)?;
+        }
+        let head_deadline = tokio::time::Instant::now() + limits.head_timeout;
+        let mut raw = Vec::new();
+        let mut chunk = [0u8; 8192];
+        let split = loop {
+            if let Some(i) = head_end(&raw) {
+                break i;
+            }
+            if raw.len() > 16 * 1024 {
+                return Err(OutError::BadResponse);
+            }
+            let n = tokio::time::timeout_at(head_deadline, io.read(&mut chunk))
+                .await
+                .map_err(|_| OutError::HeaderTimeout)?
+                .map_err(|_| OutError::Unreachable)?;
+            if n == 0 {
+                return Err(OutError::BadResponse);
+            }
+            raw.extend_from_slice(&chunk[..n]);
+        };
+        let head_text = std::str::from_utf8(&raw[..split])
+            .map_err(|_| OutError::BadResponse)?
+            .to_owned();
+        let leftover = raw[split + 4..].to_vec();
+        let mut lines = head_text.lines();
+        let status: u16 = lines
+            .next()
+            .and_then(|l| l.split_whitespace().nth(1))
+            .and_then(|s| s.parse().ok())
+            .ok_or(OutError::BadResponse)?;
+        if (300..400).contains(&status) {
+            return Err(OutError::Redirect);
+        }
+        let (mut chunked, mut length, mut retry_after, mut content_type) =
+            (false, None, None, String::new());
+        for l in lines {
+            if let Some((k, v)) = l.split_once(':') {
+                let (k, v) = (k.trim().to_ascii_lowercase(), v.trim());
+                match k.as_str() {
+                    "transfer-encoding" if v.to_ascii_lowercase().contains("chunked") => {
+                        chunked = true;
+                    }
+                    "content-length" => length = v.parse::<usize>().ok(),
+                    "retry-after" => retry_after = v.parse::<u64>().ok().map(|n| n.min(3600)),
+                    "content-type" => v.clone_into(&mut content_type),
+                    _ => {}
+                }
+            }
+        }
+        let framing = if chunked {
+            Framing::Chunked(Chunk::Size)
+        } else if let Some(n) = length {
+            Framing::Length(n)
+        } else {
+            Framing::Close
+        };
+        if matches!(framing, Framing::Length(n) if n > limits.max_total) {
+            return Err(OutError::TooLarge);
+        }
+        Ok((
+            StreamHead {
+                status,
+                retry_after,
+                content_type,
+            },
+            Body {
+                io,
+                buf: leftover,
+                framing,
+                total: 0,
+                limits,
+            },
+        ))
     }
 }
 
@@ -1022,6 +1295,95 @@ pub mod tests {
                 .await
                 .unwrap_err(),
             OutError::TlsCa
+        );
+    }
+
+    async fn raw(reply: Vec<u8>) -> u16 {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = l.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let (mut c, _) = l.accept().await.unwrap();
+            let mut b = [0u8; 2048];
+            let _ = c.read(&mut b).await;
+            let _ = c.write_all(&reply).await;
+        });
+        port
+    }
+    async fn read_all(port: u16, max_total: usize) -> Result<Vec<u8>, OutError> {
+        let (h, mut b) = Client::new(None)
+            .request_stream(
+                "GET",
+                &format!("http://127.0.0.1:{port}/"),
+                &[],
+                None,
+                LOCAL,
+                StreamLimits {
+                    head_timeout: Duration::from_secs(5),
+                    deadline: tokio::time::Instant::now() + Duration::from_secs(5),
+                    idle: Duration::from_secs(5),
+                    max_total,
+                },
+            )
+            .await?;
+        assert_eq!(h.status, 200);
+        let mut all = vec![];
+        while let Some(c) = b.next().await? {
+            all.extend(c);
+        }
+        Ok(all)
+    }
+
+    #[tokio::test]
+    async fn stream_decodes_chunked_length_and_close_framing_within_bounds() {
+        let chunked = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n".to_vec();
+        assert_eq!(
+            read_all(raw(chunked).await, 1024).await.unwrap(),
+            b"hello world"
+        );
+        let len = b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nabcde".to_vec();
+        assert_eq!(read_all(raw(len).await, 1024).await.unwrap(), b"abcde");
+        let close = b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\nuntil-eof".to_vec();
+        assert_eq!(
+            read_all(raw(close).await, 1024).await.unwrap(),
+            b"until-eof"
+        );
+        let big = b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n0123456789".to_vec();
+        assert_eq!(
+            read_all(raw(big).await, 4).await.unwrap_err(),
+            OutError::TooLarge
+        );
+        // a framed body that ends early is an error, never a clean end
+        let cut = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhel".to_vec();
+        assert_eq!(
+            read_all(raw(cut).await, 1024).await.unwrap_err(),
+            OutError::BadResponse
+        );
+        let short = b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nabc".to_vec();
+        assert_eq!(
+            read_all(raw(short).await, 1024).await.unwrap_err(),
+            OutError::BadResponse
+        );
+        let redirect =
+            b"HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:1/\r\nContent-Length: 0\r\n\r\n"
+                .to_vec();
+        assert!(
+            Client::new(None)
+                .request_stream(
+                    "GET",
+                    &format!("http://127.0.0.1:{}/", raw(redirect).await),
+                    &[],
+                    None,
+                    LOCAL,
+                    StreamLimits {
+                        head_timeout: Duration::from_secs(5),
+                        deadline: tokio::time::Instant::now() + Duration::from_secs(5),
+                        idle: Duration::from_secs(5),
+                        max_total: 10
+                    }
+                )
+                .await
+                .is_err_and(|e| e == OutError::BadResponse || e == OutError::Redirect)
         );
     }
 }
