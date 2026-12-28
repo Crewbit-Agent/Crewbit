@@ -5087,6 +5087,38 @@
               "type": "integer"
             },
             "in": "query"
+          },
+          {
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "in": "query"
+          },
+          {
+            "name": "state",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "in": "query"
+          },
+          {
+            "name": "engine_kind",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "in": "query"
+          },
+          {
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            },
+            "in": "query"
           }
         ],
         "responses": {

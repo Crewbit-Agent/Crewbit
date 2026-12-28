@@ -56,3 +56,6 @@ The owner records PR #31 (task branch `issue/2-repository-foundation` directly i
 
 ## Crew autonomy (#186 slice 3)
 Autonomy is off by default and needs owner policy plus a per-Crew grant plus Engine capability. The execution token authorises only the loopback MCP endpoint for its own running execution; it is not an owner credential (401 on `/api/v1`). Tools never delete; secrets in written content are rejected; every attempt is audited without token or credential values. Residual: Codex Seatbelt verified on macOS only.
+
+## Crew execution UI (#186 slice 4)
+Run, cancel and history are owner-session endpoints (cancel/start need CSRF). The UI renders Engine output as text only, caps what it shows, never receives the execution token or credentials, and shows cost as unavailable rather than zero. Interrupted executions (runner lost) are marked and notified, never retried.

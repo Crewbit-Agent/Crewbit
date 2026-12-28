@@ -9,6 +9,8 @@
   import DialogClose from './DialogClose.svelte';
   import Req from './Req.svelte';
   import CrewAvatar from './CrewAvatar.svelte';
+  import CrewRun from './CrewRun.svelte';
+  import CrewExecHistory from './CrewExecHistory.svelte';
   import Combobox from './Combobox.svelte';
   import type {Choice} from './lib/choices';
   import SkillPicker from './SkillPicker.svelte';
@@ -17,7 +19,7 @@
   import {listSkills,type SkillSummary} from './lib/api/skills';
   import {listCrew,getCrew,createCrew,editCrew,removeCrew,setCrewEnabled,setCrewArchived,duplicateCrew,crewActivity,crewCompatibility,fallbackText,compatLabel,type CrewCompat,assignCrewSkill,unassignCrewSkill,
     crewProblem,crewMessage,reasonText,readinessLabel,readinessTone,DEFAULT_ROLE,ENGINE_KINDS,BRAIN_KINDS,NOTIFY_KINDS,
-    type CrewDetail,type CrewActivity,type CrewFields} from './lib/api/crew';
+    type CrewDetail,type CrewActivity,type CrewFields,listExecutions,execStateLabel,type CrewExecution} from './lib/api/crew';
   export let locale:'en'|'id';
   export let reauth:()=>void;
   $: en=locale==='en';
@@ -36,13 +38,24 @@
       if(mine===seq){rows=r.items;error='';}
     }catch(e){if(mine===seq)error=fail(e);}finally{if(mine===seq)loading=false;}
   }
+  /** Which Crew Members have a queued/running execution right now (backend state only). Polled only while one exists. */
+  let activeBy:Record<string,CrewExecution>={},activeTimer:ReturnType<typeof setTimeout>|undefined,run:CrewRun;
+  async function loadActive(){
+    clearTimeout(activeTimer);
+    try{
+      const r=await Promise.all([listExecutions({state:'running',limit:200}),listExecutions({state:'queued',limit:200})]);
+      const m:Record<string,CrewExecution>={};for(const e of [...r[1].items,...r[0].items])if(e.crew_id)m[e.crew_id]=e;
+      activeBy=m;
+    }catch{/* keep the last known state; the next load retries */}
+    if(Object.keys(activeBy).length)activeTimer=setTimeout(()=>void loadActive(),4000);
+  }
   async function loadRefs(){
     try{integrations=(await listIntegrations()).items;}catch{integrations=[];}
     try{skillCatalog=(await listSkills({})).items;}catch{skillCatalog=[];}
     try{compat=(await crewCompatibility()).items;}catch{compat=[];}
   }
-  onMount(()=>{void (async()=>{await Promise.all([load(),loadRefs()]);restoreDraft();})();});
-  onDestroy(()=>{clearTimeout(searchTimer);clearTimeout(noticeTimer);});
+  onMount(()=>{void (async()=>{await Promise.all([load(),loadRefs(),loadActive()]);restoreDraft();})();});
+  onDestroy(()=>{clearTimeout(activeTimer);clearTimeout(searchTimer);clearTimeout(noticeTimer);});
   const refilter=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>void load(),200);};
   $: isFiltered=!!(query.trim()||role||engineKind||state);
   const reset=()=>{query='';role='';engineKind='';state='';void load();};
@@ -235,6 +248,7 @@
                     <button type="button" class="ib compact" data-action="crMenu" data-crew-menu={m.id} bind:this={triggers[m.id]} aria-haspopup="menu" aria-expanded={menuFor===m.id} aria-label={(en?'Actions: ':'Aksi: ')+m.name} title={en?'Actions':'Aksi'} on:click={()=>menuFor=menuFor===m.id?'':m.id}><Icon name="ellipsis" size={18}/></button>
                     {#if menuFor===m.id&&triggers[m.id]}
                       <FloatingMenu anchor={triggers[m.id]!} cls="sk-menu" label={en?'Crew Member actions':'Aksi Crew Member'} on:close={e=>closeMenu(e.detail.restore)}>
+                        {#if !archivedView}<button type="button" role="menuitem" class="menu-item" data-action="crRun" disabled={!m.enabled} on:click={()=>{menuFor='';void run.openRun(m);}}><Icon name="play" size={16}/><span>{en?'Run Crew':'Jalankan Crew'}</span></button>{/if}
                         <button type="button" role="menuitem" class="menu-item" data-action="crInspect" on:click={()=>void inspect(m)}><Icon name="eye" size={16}/><span>{en?'Inspect':'Periksa'}</span></button>
                         {#if !archivedView}<button type="button" role="menuitem" class="menu-item" data-action="crEdit" on:click={()=>openEditor(m)}><Icon name="pencil" size={16}/><span>{en?'Edit':'Sunting'}</span></button>
                         <button type="button" role="menuitem" class="menu-item" data-action="crDuplicate" disabled={busy} on:click={()=>void dup(m)}><Icon name="copy" size={16}/><span>{en?'Duplicate':'Duplikat'}</span></button>{/if}
@@ -248,12 +262,14 @@
                 <button type="button" class="sk-open" data-action="crOpen" on:click={()=>void inspect(m)}><span class="sk-desc od-clamp-3">{m.description||(en?'No description.':'Belum ada deskripsi.')}</span></button>
                 <span class="aw-card-meta">
                   <span class={'pill '+readinessTone(m.readiness.state)} data-crew-state>{readinessLabel(m.readiness.state,en)}</span>
+                  {#if activeBy[m.id]}<button type="button" class="pill warning cr-working" data-crew-working={m.id} on:click={()=>void run.openExecution(activeBy[m.id]!.id??'')}><Icon name="activity" size={13}/>{execStateLabel(activeBy[m.id]!.state??'',en)}</button>{/if}
                   {#if m.engine_integration_id}<span class="pill neutral">{intName(m.engine_integration_id)||'Engine'}</span>{/if}
                   {#if m.skills.length}<span class="pill neutral">{m.skills.length} {en?'Skills':'Skill'}</span>{/if}
                   {#if m.manager_id}<span class="pill neutral">{en?'Reports to':'Melapor ke'} {nameOf(m.manager_id)||'…'}</span>{/if}
                 </span>
               </div>
-              <div class="aw-card-foot od-row between"><span class="small">{m.enabled?(en?'Enabled':'Aktif'):(en?'Disabled':'Nonaktif')}</span>
+              <div class="aw-card-foot od-row between"><span class="od-row g8"><span class="small">{m.enabled?(en?'Enabled':'Aktif'):(en?'Disabled':'Nonaktif')}</span>
+                {#if !archivedView}<button type="button" class="btn secondary compact" data-action="crRunBtn" data-crew-run-btn={m.id} disabled={!m.enabled||!!activeBy[m.id]} on:click={()=>void run.openRun(m)}><Icon name="play" size={14}/><span>{en?'Run Crew':'Jalankan Crew'}</span></button>{/if}</span>
                 <button type="button" role="switch" class="ig-switch" aria-checked={m.enabled} aria-label={(en?'Enabled: ':'Aktif: ')+m.name} data-action="crToggle" disabled={!!toggling[m.id]||archivedView} on:click={()=>void toggle(m)}><span class="switch"></span></button></div>
             </article>
           {/each}
@@ -338,6 +354,7 @@
       <p>{en?'Direct reports':'Bawahan langsung'}: {detail.direct_reports.length?detail.direct_reports.map(nameOf).join(', '):'—'}</p>
       <p>{en?'Reports via':'Laporan melalui'}: {channelLine(detail)}</p>
       <p>{source(detail.creation_source)} · {when(detail.created_at)}</p></section>
+    {#key detail.id}<CrewExecHistory crewId={detail.id} {en} {locale} names={intName} on:open={e=>void run.openExecution(e.detail)}/>{/key}
     <section class="od-stack g8"><h3>{en?'Activity':'Aktivitas'}</h3>
       {#if history.length}<ul data-crew-activity>{#each history as a (a.id)}<li>{when(a.occurred_at)} · {actionLabel(a.action)} <small class="muted">({a.actor_type})</small></li>{/each}</ul>{:else}<p class="muted">{en?'No recorded activity.':'Belum ada aktivitas tercatat.'}</p>{/if}</section>
   </div></div>
@@ -345,3 +362,4 @@
   {/if}
 </dialog>
 <ConfirmDialog {en} bind:this={confirm}/>
+<CrewRun {en} {locale} {integrations} {reauth} bind:this={run} on:changed={()=>{void load();void loadActive();}}/>

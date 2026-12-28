@@ -678,6 +678,37 @@ async fn cancel_and_timeout_kill_the_whole_process_tree_and_remove_the_runtime_d
         gone(&grand).await;
         assert!(!exec_root(&e.data).join(&x.id).exists());
         assert_eq!(e.hub.live_grants(), 0);
+        // one grouped in-app notification per terminal state (never per request), by id only: no task text or token
+        let kind = if cancel {
+            "crew.execution_cancelled"
+        } else {
+            "crew.execution_failed"
+        };
+        let mut found = None;
+        for _ in 0..100 {
+            found =
+                sqlx::query_scalar::<_, String>("SELECT summary FROM notifications WHERE kind=?")
+                    .bind(kind)
+                    .fetch_optional(&e.pool)
+                    .await
+                    .unwrap();
+            if found.is_some() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let summary = found.expect("terminal notification");
+        assert!(
+            summary.contains(&x.id) && !summary.contains("cbx_"),
+            "{summary}"
+        );
+        let started: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM notifications WHERE kind='crew.execution_started'",
+        )
+        .fetch_one(&e.pool)
+        .await
+        .unwrap();
+        assert_eq!(started, 1);
     }
 }
 

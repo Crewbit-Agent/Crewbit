@@ -193,3 +193,35 @@ expected count is 6 / 3 / 8. No persisted inference record exists for the Anthro
 
 `cargo fmt --check`, `cargo clippy --workspace --all-targets -D warnings`, `cargo test --workspace`, eslint, svelte-check,
 vitest, contracts check, build, Playwright, scans: see the PR description for the exact output and sizes.
+
+## Crew execution live acceptance runbook (#186, slice 4) — owner-run, NOT yet performed
+
+Nothing below has been executed by an agent. A live run sends real requests to a real provider and may cost money, so it needs the owner's explicit go-ahead. Until then every item is "automated verified (fixtures/loopback), live acceptance pending".
+
+**Supported and eligible combinations**
+
+| Engine (tested build) | Brain protocol | State today |
+| --- | --- | --- |
+| OpenCode 2.5.1 | OpenAI-compatible (`openai`, or `custom-model` with protocol `openai`) | runner implemented; real binary tested against a loopback provider only |
+| OpenCode 2.5.1 | Anthropic (`anthropic`, or `custom-model` with protocol `anthropic`) | runner implemented; not observed live |
+| Codex 0.162.1 | OpenAI Responses API only | runner implemented; real binary tested against a loopback provider only; a Brain that does not speak Responses is refused (`ENGINE_BRAIN_PROTOCOL_UNSUPPORTED`) |
+| Claude Code, Hermes, HTTP Agent Adapter, others | any | no production runner: refused with `ENGINE_RUNNER_UNAVAILABLE`; never shown as verified |
+
+Success with one Engine or protocol proves nothing for another; run each pair you care about separately.
+
+**Preparation (all in the Crewbit UI; never paste a key into chat, issues, PRs or logs)**
+1. Integrations → add the Engine (OpenCode or Codex; the binary must be on the server's PATH) and a Brain with its credential through the official form; let model discovery list the exact Model.
+2. Workspace → Crew → Create Crew Member: pick that Engine, Brain and exact Model; leave fallback off for the primary run. Responsibilities are required. Readiness must say Ready.
+3. Create (or pick) a throw-away Project that holds nothing valuable. Crewbit never picks one for you.
+4. Autonomous tools stay off (owner policy default). Do not grant anything for the primary run.
+
+**Primary run (read-only)**: Run Crew → choose the Project → task `Reply with exactly CREWBIT_EXECUTION_OK and do not modify any files or invoke external Tools.` → limits: 10 provider requests, 20 000 tokens, 120 s, 0 fallbacks → Review and start → read the confirmation (cost cannot be known in advance) → Start.
+- Expected: state Queued → Running → Completed in well under 120 s; one or a few provider requests; Output contains `CREWBIT_EXECUTION_OK`; no side effects recorded; Actually used = the Brain and Model you chose; fallback not used.
+- Evidence to collect: the execution detail screen (Configured vs Actually used, Usage with its basis), Technical diagnostics (`engine_started`, `brain_model_selected`, `context_assembled`, `engine_output`, `engine_exited`), the in-app notification `Execution completed`, Monitoring → Execution Logs and Token & Cost Usage rows for the Project, the Brain provider's own usage dashboard for the same request count, and a clean `<data>/runtime/exec/` (empty after the run) with no leftover Engine process (`pgrep -fl opencode|codex`).
+- Cancellation check (optional, cheap): start a run with a task that makes the Engine wait, press Cancel execution, confirm; Cancelled must appear only after the backend confirms and the process must be gone.
+
+**Fallback**: automated tests cover classification and budgets. A live check needs a Brain you are willing to make fail on purpose (e.g. a disabled instance of your own); do not exhaust quotas or break a production provider. Otherwise it stays "pending".
+
+**Autonomous operations (separate approvals, isolated Project/Knowledge only)**: enable `autonomy` in Crew policy with tight limits and allow-lists, grant exactly one capability to one Crew Member, then ask it in a task to perform that one operation (recruit one named Crew Member / create one Knowledge note / create one Skill / report redundancy). A Model-driven result is the attributed `crew_operations` row plus the notification; an API call you make yourself is not Model-driven evidence. Deletion stays human-only; clean up by hand in the UI.
+
+**Cleanup**: delete test Crew Members/Projects yourself; revoke grants; set autonomy back to off.

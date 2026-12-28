@@ -9,7 +9,7 @@ use crate::auth::service::AuthProblem;
 use crate::crew_exec::{DEFAULT_LIMITS, StartRequest};
 use crewbit_core::{ErrorCode, FieldError};
 use crewbit_store::repo::crew_auto::{CrewAuto, Grants as CrewGrants, Policy as CrewPolicy};
-use crewbit_store::repo::crew_exec::{CrewExecRepository, Limits};
+use crewbit_store::repo::crew_exec::{CrewExecRepository, Filter, Limits};
 use serde::Deserialize;
 
 pub(super) fn routes() -> Router<DocumentRouteState> {
@@ -84,7 +84,7 @@ async fn start(
         .and_then(|v| v.to_str().ok())
         .filter(|v| !v.is_empty() && v.len() <= 100)
         .map(|v| format!("crew-exec-key:{v}"));
-    let _ = CrewExecRepository::reap_interrupted(s.auth.pool()).await;
+    reap(&s).await;
     match s
         .hub
         .start(StartRequest {
@@ -103,9 +103,29 @@ async fn start(
     }
 }
 
+/// Close executions whose runner is gone and tell the owner once (grouped by the notification store).
+async fn reap(s: &DocumentRouteState) {
+    if let Ok(n) = CrewExecRepository::reap_interrupted(s.auth.pool()).await
+        && n > 0
+    {
+        crate::crew_exec::notify_pool(
+            s.auth.pool(),
+            "crew.execution_interrupted",
+            "warning",
+            "crew-exec:interrupted",
+            format!("{n} Crew execution(s) were interrupted because their runner was lost (restart or crash). Nothing was retried; review the execution detail."),
+        )
+        .await;
+    }
+}
+
 #[derive(Deserialize)]
 struct ListQuery {
     crew_id: Option<String>,
+    project_id: Option<String>,
+    state: Option<String>,
+    engine_kind: Option<String>,
+    offset: Option<i64>,
     limit: Option<i64>,
 }
 async fn list(
@@ -117,8 +137,20 @@ async fn list(
     if let Err(r) = owner(&s, &headers, &rid.0, false).await {
         return r;
     }
-    let _ = CrewExecRepository::reap_interrupted(s.auth.pool()).await;
-    match CrewExecRepository::list(s.auth.pool(), q.crew_id.as_deref(), q.limit.unwrap_or(50)).await
+    reap(&s).await;
+    let f = Filter {
+        crew_id: q.crew_id.as_deref(),
+        project_id: q.project_id.as_deref(),
+        state: q.state.as_deref().filter(|v| !v.is_empty()),
+        engine_kind: q.engine_kind.as_deref().filter(|v| !v.is_empty()),
+    };
+    match CrewExecRepository::page(
+        s.auth.pool(),
+        &f,
+        q.offset.unwrap_or(0),
+        q.limit.unwrap_or(50),
+    )
+    .await
     {
         Ok(items) => Json(serde_json::json!({ "items": items })).into_response(),
         Err(e) => super::err(&e, &rid.0),
@@ -133,7 +165,7 @@ async fn detail(
     if let Err(r) = owner(&s, &headers, &rid.0, false).await {
         return r;
     }
-    let _ = CrewExecRepository::reap_interrupted(s.auth.pool()).await;
+    reap(&s).await;
     match CrewExecRepository::get(s.auth.pool(), &id).await {
         Ok(v) => Json(v).into_response(),
         Err(e) => super::err(&e, &rid.0),

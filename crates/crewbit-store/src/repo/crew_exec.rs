@@ -112,6 +112,15 @@ pub struct Usage {
     pub fallback: bool,
 }
 
+/// Optional equality filters for [`CrewExecRepository::page`].
+#[derive(Default, Clone, Copy)]
+pub struct Filter<'a> {
+    pub crew_id: Option<&'a str>,
+    pub project_id: Option<&'a str>,
+    pub state: Option<&'a str>,
+    pub engine_kind: Option<&'a str>,
+}
+
 pub struct CrewExecRepository;
 
 impl CrewExecRepository {
@@ -240,8 +249,34 @@ impl CrewExecRepository {
         crew_id: Option<&str>,
         limit: i64,
     ) -> Result<Vec<CrewExecution>> {
-        Ok(sqlx::query_as(concat!("SELECT ", cols!(), " FROM crew_executions WHERE (?1 IS NULL OR crew_id=?1) ORDER BY created_at DESC, id DESC LIMIT ?2"))
-            .bind(crew_id).bind(limit.clamp(1, 200)).fetch_all(pool).await?)
+        Self::page(
+            pool,
+            &Filter {
+                crew_id,
+                ..Filter::default()
+            },
+            0,
+            limit,
+        )
+        .await
+    }
+
+    /// Filtered, bounded page (newest first). `offset` is clamped to `0..=100_000`, `limit` to `1..=200`.
+    ///
+    /// # Errors
+    /// Query errors.
+    pub async fn page(
+        pool: &SqlitePool,
+        f: &Filter<'_>,
+        offset: i64,
+        limit: i64,
+    ) -> Result<Vec<CrewExecution>> {
+        Ok(sqlx::query_as(concat!("SELECT ", cols!(), " FROM crew_executions
+             WHERE (?1 IS NULL OR crew_id=?1) AND (?2 IS NULL OR project_id=?2) AND (?3 IS NULL OR state=?3)
+               AND (?4 IS NULL OR engine_kind=?4)
+             ORDER BY created_at DESC, id DESC LIMIT ?5 OFFSET ?6"))
+            .bind(f.crew_id).bind(f.project_id).bind(f.state).bind(f.engine_kind)
+            .bind(limit.clamp(1, 200)).bind(offset.clamp(0, 100_000)).fetch_all(pool).await?)
     }
 
     /// # Errors

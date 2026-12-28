@@ -68,3 +68,10 @@ datalist{display:none}
 .cr-opt-empty{margin:8px;color:var(--secondary);font-size:var(--sm)}
 .cr-switch-row{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .cr-clear{color:var(--secondary)}
+/* Run Crew (#186 slice 4): output and diagnostics. Tokens only; untrusted output is rendered as text. */
+.cr-output{margin:0;padding:12px;max-height:280px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid var(--line);border-radius:10px;background:var(--subtle);font:var(--sm)/1.5 var(--mono,ui-monospace,monospace)}
+.cr-events{display:grid;gap:4px;margin:8px 0 0;padding-inline-start:20px;max-height:240px;overflow:auto}
+.cr-ev-detail{display:block;color:var(--secondary);overflow-wrap:anywhere}
+.cr-hist{display:grid;gap:4px;margin:0;padding:0;list-style:none}
+.cr-hist .menu-item{display:flex;align-items:center;gap:10px;width:100%;text-align:start}
+.cr-working{cursor:pointer;border:0}
