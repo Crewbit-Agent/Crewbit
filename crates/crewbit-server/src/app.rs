@@ -59,6 +59,23 @@ pub async fn build_app(config: &Config) -> Result<Router, crewbit_store::StoreEr
     Ok(build_app_with_pool(config, store.pool))
 }
 
+/// Like [`build_app`], also returning the shared scheduler (#207) so the binary can start and stop it. Tests that use
+/// [`build_app`] never start a scheduler, so nothing dispatches in the background there.
+///
+/// # Errors
+///
+/// Propagates store-open failures so startup fails closed.
+pub async fn build_app_runtime(
+    config: &Config,
+) -> Result<(Router, Arc<crate::scheduler::Scheduler>), crewbit_store::StoreError> {
+    let store = crewbit_store::Store::open(&config.database_path).await?;
+    Ok(build_parts(
+        config,
+        store.pool,
+        IntegrationOptions::new(config.master_key_file.clone()),
+    ))
+}
+
 /// Build the application router over an existing SQLite pool (tests, CLI).
 pub fn build_app_with_pool(config: &Config, pool: SqlitePool) -> Router {
     build_app_with_integration_options(
@@ -85,6 +102,14 @@ pub fn build_app_with_integration_options(
     pool: SqlitePool,
     integration_options: IntegrationOptions,
 ) -> Router {
+    build_parts(config, pool, integration_options).0
+}
+
+fn build_parts(
+    config: &Config,
+    pool: SqlitePool,
+    integration_options: IntegrationOptions,
+) -> (Router, Arc<crate::scheduler::Scheduler>) {
     let auth: SharedAuthState = Arc::new(AuthState::new(
         pool,
         i64::try_from(config.session_idle_seconds).unwrap_or(900),
@@ -135,7 +160,12 @@ pub fn build_app_with_integration_options(
         );
     }
     let gateway_routes = crate::crew_exec::gateway::routes(hub.clone());
-    let document_routes = document_routes(DocumentRouteState::new(auth.clone(), hub));
+    let scheduler = crate::scheduler::Scheduler::new(hub.clone());
+    let document_routes = document_routes(DocumentRouteState::new(
+        auth.clone(),
+        hub,
+        scheduler.clone(),
+    ));
     let roadmap_routes = roadmap_routes(RoadmapState { auth: auth.clone() });
     let scm_routes = scm_routes(ScmRouteState { auth: auth.clone() });
     let integration_routes = integration_routes(integration_state);
@@ -147,7 +177,7 @@ pub fn build_app_with_integration_options(
     // loopback guard reads the real peer address via `ConnectInfo`, supplied
     // by `into_make_service_with_connect_info` in `main` (tests inject
     // `MockConnectInfo` instead).
-    base_router(
+    let router = base_router(
         config,
         Some(
             auth_routes
@@ -160,7 +190,8 @@ pub fn build_app_with_integration_options(
                 .merge(integration_routes)
                 .merge(prototype_routes),
         ),
-    )
+    );
+    (router, scheduler)
 }
 
 /// Build the HTTP router for T01.

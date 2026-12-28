@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 
 use crewbit_core::Config;
-use crewbit_server::build_app;
+use crewbit_server::build_app_runtime;
 use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
 
@@ -22,11 +22,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         .into());
     }
 
-    let app = build_app(&config).await.map_err(|error| {
+    let (app, scheduler) = build_app_runtime(&config).await.map_err(|error| {
         // Never echo database details; the store error path is already safe.
         format!("failed to open the persistent store: {error}")
     })?;
     let listener = TcpListener::bind(config.bind).await?;
+    // The one shared scheduler. Nothing is dispatched unless the owner authorised a Crew Member, assigned it work and
+    // gave it a schedule; `CREWBIT_SCHEDULER=off` keeps the loop from starting at all (kill switch).
+    if std::env::var("CREWBIT_SCHEDULER").is_ok_and(|v| v.eq_ignore_ascii_case("off")) {
+        tracing::warn!("scheduler disabled by CREWBIT_SCHEDULER=off");
+    } else {
+        scheduler.start();
+    }
     tracing::info!(address = %config.bind, "crewbit server listening");
     axum::serve(
         listener,
@@ -34,6 +41,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     )
     .with_graceful_shutdown(shutdown_signal())
     .await?;
+    scheduler.stop().await;
     Ok(())
 }
 
