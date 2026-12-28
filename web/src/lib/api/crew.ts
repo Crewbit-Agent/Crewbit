@@ -120,3 +120,63 @@ const FALLBACK: Record<string, Msg> = {
 export const fallbackText = (code: string | null | undefined, en: boolean) => (code && FALLBACK[code] ? FALLBACK[code]![en ? 0 : 1] : '');
 export const compatLabel = (s: string, en: boolean) =>
   ({ compatible: ['Compatible', 'Kompatibel'], incompatible: ['Incompatible', 'Tidak kompatibel'], unverified: ['Unverified', 'Belum diverifikasi'], unavailable: ['Unavailable', 'Tidak tersedia'] } as Record<string, Msg>)[s]?.[en ? 0 : 1] ?? s;
+
+// ---- Crew executions (#186, slice 4): thin client over the existing Execution Manager API ----
+export type CrewExecution = components['schemas']['CrewExecution'];
+export type CrewExecutionEvent = components['schemas']['CrewExecutionEvent'];
+export type CrewGrants = components['schemas']['CrewGrants'];
+export type CrewPolicy = components['schemas']['CrewPolicy'];
+export interface ExecutionQuery { crew_id?: string; project_id?: string; state?: string; engine_kind?: string; offset?: number; limit?: number }
+export const EXEC_DEFAULTS = { max_duration_s: 600, max_requests: 60, max_tokens: 200000, max_fallbacks: 1 };
+export const EXEC_ACTIVE = ['queued', 'running'];
+
+export function listExecutions(q: ExecutionQuery = {}) {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(q)) if (v !== undefined && v !== '') p.set(k, String(v));
+  const qs = p.toString();
+  return apiRequest<{ items: CrewExecution[] }>('/api/v1/crew-executions' + (qs ? '?' + qs : ''));
+}
+export const getExecution = (e: string) => apiRequest<CrewExecution>(`/api/v1/crew-executions/${id(e)}`);
+export const executionEvents = (e: string) => apiRequest<{ items: CrewExecutionEvent[] }>(`/api/v1/crew-executions/${id(e)}/events`);
+export const cancelExecution = (e: string) => apiRequest<{ state?: string }>(`/api/v1/crew-executions/${id(e)}/cancel`, { method: 'POST' });
+export const crewGrants = (m: string) => apiRequest<CrewGrants>(`${base}/${id(m)}/grants`);
+export const crewPolicy = () => apiRequest<CrewPolicy>('/api/v1/crew-policy');
+export function startExecution(m: string, body: { project_id: string; task: string; task_ref?: string | null; max_duration_s: number; max_requests: number; max_tokens: number; max_fallbacks: number }, key: string) {
+  return apiRequest<CrewExecution>(`${base}/${id(m)}/executions`, { method: 'POST', body: JSON.stringify(body), headers: { 'Idempotency-Key': key } });
+}
+
+const EXEC_MESSAGES: Record<string, Msg> = {
+  CREW_NOT_CONFIGURED: ['This Crew Member is not fully configured (Engine, Brain and Model).', 'Crew Member ini belum dikonfigurasi lengkap (Engine, Brain, dan Model).'],
+  CREW_DISABLED: ['This Crew Member is disabled. Enable it first.', 'Crew Member ini nonaktif. Aktifkan terlebih dahulu.'],
+  CREW_ENGINE_UNAVAILABLE: ['The assigned Engine is not enabled.', 'Engine yang ditetapkan tidak aktif.'],
+  ENGINE_CANNOT_ENFORCE_BRAIN: ['This Engine cannot be forced to use the assigned Brain, so it cannot run.', 'Engine ini tidak dapat dipaksa memakai Brain yang ditetapkan, sehingga tidak dapat dijalankan.'],
+  ENGINE_RUNNER_UNAVAILABLE: ['No production runner exists for this Engine yet.', 'Belum ada runner produksi untuk Engine ini.'],
+  CREW_ENGINE_BRAIN_INCOMPATIBLE: ['The Engine and the Brain are not compatible.', 'Engine dan Brain tidak kompatibel.'],
+  CREW_BRAIN_UNAVAILABLE: ['The assigned Brain is not enabled and connected.', 'Brain yang ditetapkan tidak aktif dan terhubung.'],
+  CREW_MODEL_UNKNOWN: ['The assigned Model is not known to the Brain.', 'Model yang ditetapkan tidak dikenal oleh Brain.'],
+  CREW_FALLBACK_INVALID: ['The configured fallback is not usable.', 'Fallback yang dikonfigurasi tidak dapat dipakai.'],
+  CREW_BUSY: ['This Crew Member is already working on an execution.', 'Crew Member ini sedang menjalankan eksekusi.'],
+  EXECUTION_LIMIT: ['The maximum number of simultaneous executions is reached. Try again when one finishes.', 'Batas eksekusi bersamaan tercapai. Coba lagi setelah ada yang selesai.'],
+  LIMIT_INVALID: ['An execution limit is outside the allowed range.', 'Ada batas eksekusi di luar rentang yang diizinkan.'],
+  TASK_INVALID: ['Enter the task (1–8000 characters).', 'Isi tugas (1–8000 karakter).'],
+  PROJECT_NOT_FOUND: ['Choose an existing Project.', 'Pilih Project yang ada.'],
+  NETWORK: ['The server could not be reached.', 'Server tidak dapat dihubungi.'],
+};
+export const execMessage = (code: string, en: boolean) => (EXEC_MESSAGES[code] ? EXEC_MESSAGES[code]![en ? 0 : 1] : en ? `The execution could not be started (${code}).` : `Eksekusi tidak dapat dimulai (${code}).`);
+
+const OUTCOMES: Record<string, Msg> = {
+  CANCELLED: ['Cancelled by the owner', 'Dibatalkan oleh pemilik'],
+  TIMEOUT: ['The duration limit was reached', 'Batas durasi tercapai'],
+  BUDGET_EXCEEDED: ['A request or token limit was reached', 'Batas permintaan atau token tercapai'],
+  RUNNER_LOST: ['The runner was lost (restart or crash); nothing was retried', 'Runner hilang (restart atau crash); tidak ada yang diulang'],
+  ENGINE_EXIT_NONZERO: ['The Engine exited with an error', 'Engine berhenti dengan galat'],
+  ENGINE_START_FAILED: ['The Engine could not be started', 'Engine tidak dapat dimulai'],
+  ENGINE_BRAIN_PROTOCOL_UNSUPPORTED: ['The Engine cannot speak the Brain’s API', 'Engine tidak mendukung API Brain'],
+  PROVIDER_FAILED: ['The Brain reported an error', 'Brain melaporkan galat'],
+};
+export const outcomeText = (code: string | null | undefined, en: boolean) => (!code ? '' : OUTCOMES[code] ? OUTCOMES[code]![en ? 0 : 1] : code);
+export const execStateLabel = (s: string, en: boolean) =>
+  ({ queued: ['Queued', 'Antre'], running: ['Running', 'Berjalan'], completed: ['Completed', 'Selesai'], failed: ['Failed', 'Gagal'], cancelled: ['Cancelled', 'Dibatalkan'], interrupted: ['Interrupted', 'Terputus'] } as Record<string, Msg>)[s]?.[en ? 0 : 1] ?? s;
+export const execTone = (s: string) => (s === 'completed' ? 'success' : s === 'failed' || s === 'interrupted' ? 'danger' : s === 'running' || s === 'queued' ? 'warning' : 'neutral');
+export const usageBasisLabel = (b: string | undefined, en: boolean) =>
+  ({ measured: ['Measured', 'Terukur'], partial: ['Partly measured', 'Sebagian terukur'], unavailable: ['Unavailable', 'Tidak tersedia'] } as Record<string, Msg>)[b ?? '']?.[en ? 0 : 1] ?? '';

@@ -436,6 +436,7 @@ export function registerCrewTests() {
       await page.route('**/api/v1/skills', async route => {
         const res = await route.fetch();
         const body = await res.json();
+        if (!Array.isArray(body.items)) return route.fulfill({ response: res, json: body }); // a request racing the re-login is answered 401: pass it through untouched
         const first = body.items.find((s: Json) => s.origin === 'builtin');
         body.items.push({ ...first, id: 'twin-id', slug: 'twin-slug', origin: 'custom' });
         await route.fulfill({ response: res, json: body });
@@ -636,6 +637,40 @@ export function registerCrewTests() {
       await page.goto('/#/integrations');
       await page.goBack();
       await expect(page.locator('dialog[open]')).toHaveCount(0);
+    });
+
+    test('Run Crew (#186 slice 4): honest entry point, saved configuration, no fake activity, bounded filtered history', async ({ page, baseURL }) => {
+      test.setTimeout(120_000);
+      const origin = new URL(baseURL!).origin;
+      await signIn(page, origin);
+      const h = await headersFor(page, origin);
+      const made = await (await page.request.post('/api/v1/crew', { headers: h, data: { name: 'Run Rae', responsibilities: 'Runs checks.' } })).json();
+      // history API: filters and bounded pages; nothing is invented for a Crew Member that never ran
+      for (const q of ['state=running', 'state=queued', 'project_id=nope', 'engine_kind=opencode', `crew_id=${made.id}&offset=5&limit=500`]) {
+        const r = await page.request.get(`/api/v1/crew-executions?${q}`);
+        expect([r.status(), (await r.json()).items]).toEqual([200, []]);
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto('/#/agents');
+      await expect(card(page, 'Run Rae')).toBeVisible();
+      await expect(page.locator('[data-crew-working]')).toHaveCount(0); // nothing is Working without an active execution
+      await page.locator('[data-crew-run-btn]').first().click();
+      const dlg = page.locator('dialog[open][data-crew-run]');
+      await expect(dlg).toBeVisible();
+      await expect(dlg.locator('[data-run-readiness]')).toHaveText('Draft');
+      await expect(dlg.locator('[data-run-reasons] li')).toHaveCount(2); // actionable reasons: no Engine, no Brain
+      await expect(dlg.locator('[data-action=runStart]')).toBeDisabled(); // not ready: the backend would refuse, so the UI does not offer it
+      await expect(dlg.locator('#run-project')).toHaveValue(''); // no project is chosen for the owner
+      await page.waitForTimeout(500); // let the dialog's open transition finish so contrast is measured on final colours
+      expect((await new AxeBuilder({ page }).include('dialog[open]').analyze()).violations).toEqual([]);
+      await snap(page, 'crew-run-dialog');
+      await page.keyboard.press('Escape');
+      // inspect shows an honest empty history
+      await page.locator('[data-crew-menu]').first().click();
+      await page.locator('[data-action=crInspect]').click();
+      await expect(page.locator('dialog[open] [data-exec-empty]')).toContainText('has not run yet');
+      await page.keyboard.press('Escape');
+      expect((await page.request.delete(`/api/v1/crew/${made.id}`, { headers: h })).status()).toBe(204);
     });
   });
 }

@@ -5,7 +5,7 @@
 //! payloads.
 
 use serde::Serialize;
-use sqlx::SqlitePool;
+use sqlx::{Connection, SqlitePool};
 
 use super::execution::{ExecutionRepository, JobLease};
 use crate::error::{Result, StoreError};
@@ -112,6 +112,15 @@ pub struct Usage {
     pub fallback: bool,
 }
 
+/// Optional equality filters for [`CrewExecRepository::page`].
+#[derive(Default, Clone, Copy)]
+pub struct Filter<'a> {
+    pub crew_id: Option<&'a str>,
+    pub project_id: Option<&'a str>,
+    pub state: Option<&'a str>,
+    pub engine_kind: Option<&'a str>,
+}
+
 pub struct CrewExecRepository;
 
 impl CrewExecRepository {
@@ -125,7 +134,9 @@ impl CrewExecRepository {
         n: &NewExecution,
         max_active: i64,
     ) -> Result<CrewExecution> {
-        let mut tx = pool.begin().await?;
+        // IMMEDIATE: a deferred read-then-write transaction fails at once with "database is locked" under contention
+        let mut conn = pool.acquire().await?;
+        let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
         let busy: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM crew_executions WHERE crew_id=? AND state IN ('queued','running')")
             .bind(&n.crew_id).fetch_one(&mut *tx).await?;
         if busy > 0 {
@@ -240,8 +251,34 @@ impl CrewExecRepository {
         crew_id: Option<&str>,
         limit: i64,
     ) -> Result<Vec<CrewExecution>> {
-        Ok(sqlx::query_as(concat!("SELECT ", cols!(), " FROM crew_executions WHERE (?1 IS NULL OR crew_id=?1) ORDER BY created_at DESC, id DESC LIMIT ?2"))
-            .bind(crew_id).bind(limit.clamp(1, 200)).fetch_all(pool).await?)
+        Self::page(
+            pool,
+            &Filter {
+                crew_id,
+                ..Filter::default()
+            },
+            0,
+            limit,
+        )
+        .await
+    }
+
+    /// Filtered, bounded page (newest first). `offset` is clamped to `0..=100_000`, `limit` to `1..=200`.
+    ///
+    /// # Errors
+    /// Query errors.
+    pub async fn page(
+        pool: &SqlitePool,
+        f: &Filter<'_>,
+        offset: i64,
+        limit: i64,
+    ) -> Result<Vec<CrewExecution>> {
+        Ok(sqlx::query_as(concat!("SELECT ", cols!(), " FROM crew_executions
+             WHERE (?1 IS NULL OR crew_id=?1) AND (?2 IS NULL OR project_id=?2) AND (?3 IS NULL OR state=?3)
+               AND (?4 IS NULL OR engine_kind=?4)
+             ORDER BY created_at DESC, id DESC LIMIT ?5 OFFSET ?6"))
+            .bind(f.crew_id).bind(f.project_id).bind(f.state).bind(f.engine_kind)
+            .bind(limit.clamp(1, 200)).bind(offset.clamp(0, 100_000)).fetch_all(pool).await?)
     }
 
     /// # Errors
@@ -257,7 +294,9 @@ impl CrewExecRepository {
     /// # Errors
     /// Query errors.
     pub async fn start(pool: &SqlitePool, id: &str, owner: &str) -> Result<Option<JobLease>> {
-        let mut tx = pool.begin().await?;
+        // IMMEDIATE: a deferred read-then-write transaction fails at once with "database is locked" under contention
+        let mut conn = pool.acquire().await?;
+        let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
         let t = now();
         let Some((dur, fence, key)) = sqlx::query_as::<_, (i64, i64, String)>(
             "SELECT e.max_duration_s, j.fence, j.idempotency_key FROM crew_executions e JOIN execution_jobs j ON j.id=e.job_id
@@ -283,7 +322,9 @@ impl CrewExecRepository {
     /// # Errors
     /// Query errors.
     pub async fn add_usage(pool: &SqlitePool, id: &str, u: &Usage) -> Result<CrewExecution> {
-        let mut tx = pool.begin().await?;
+        // IMMEDIATE: a deferred read-then-write transaction fails at once with "database is locked" under contention
+        let mut conn = pool.acquire().await?;
+        let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
         let t = now();
         let measured = u.input_tokens.is_some() || u.output_tokens.is_some();
         let (i, o) = (
@@ -343,7 +384,9 @@ impl CrewExecRepository {
         if !matches!(state, "completed" | "failed" | "cancelled" | "interrupted") {
             return Err(StoreError::Invalid("terminal state".into()));
         }
-        let mut tx = pool.begin().await?;
+        // IMMEDIATE: a deferred read-then-write transaction fails at once with "database is locked" under contention
+        let mut conn = pool.acquire().await?;
+        let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
         let t = now();
         let jobs = ExecutionRepository;
         if state == "completed" {
@@ -376,7 +419,9 @@ impl CrewExecRepository {
     /// # Errors
     /// `NotFound`, or a query error.
     pub async fn cancel_queued(pool: &SqlitePool, id: &str) -> Result<String> {
-        let mut tx = pool.begin().await?;
+        // IMMEDIATE: a deferred read-then-write transaction fails at once with "database is locked" under contention
+        let mut conn = pool.acquire().await?;
+        let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
         let t = now();
         let upd = sqlx::query("UPDATE crew_executions SET state='cancelled',outcome_code='CANCELLED',finished_at=?2 WHERE id=?1 AND state='queued'")
             .bind(id).bind(t).execute(&mut *tx).await?;
@@ -406,7 +451,9 @@ impl CrewExecRepository {
     /// # Errors
     /// Query errors.
     pub async fn reap_interrupted(pool: &SqlitePool) -> Result<u64> {
-        let mut tx = pool.begin().await?;
+        // IMMEDIATE: a deferred read-then-write transaction fails at once with "database is locked" under contention
+        let mut conn = pool.acquire().await?;
+        let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
         let t = now();
         let ids: Vec<String> = sqlx::query_scalar(
             "SELECT e.id FROM crew_executions e JOIN execution_jobs j ON j.id=e.job_id

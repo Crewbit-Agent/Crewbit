@@ -748,7 +748,7 @@ impl CrewRepository {
             return Err(CrewError::bad("actor", "CREW_ACTOR_NOT_AUTHORISED"));
         }
         let mut conn = pool.acquire().await?;
-        let mut tx = conn.begin().await?;
+        let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
         let t = now();
         let mut m = CrewMember {
             id: uuid::Uuid::new_v4().to_string(),
@@ -818,7 +818,7 @@ impl CrewRepository {
             return Err(CrewError::bad("actor", "CREW_ACTOR_NOT_AUTHORISED"));
         }
         let mut conn = pool.acquire().await?;
-        let mut tx = conn.begin().await?;
+        let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
         let before = Self::load(&mut tx, id).await?;
         if before.archived_at.is_some() {
             return Err(CrewError::bad("crew", "CREW_ARCHIVED"));
@@ -886,7 +886,7 @@ impl CrewRepository {
             return Err(CrewError::bad("actor", "CREW_ACTOR_NOT_AUTHORISED"));
         }
         let mut conn = pool.acquire().await?;
-        let mut tx = conn.begin().await?;
+        let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
         let r = sqlx::query("UPDATE crew_members SET enabled=?,row_version=row_version+1,updated_at=? WHERE id=? AND archived_at IS NULL")
             .bind(enabled).bind(now()).bind(id).execute(&mut *tx).await?;
         if r.rows_affected() == 0 {
@@ -922,7 +922,7 @@ impl CrewRepository {
             return Err(CrewError::bad("actor", "CREW_ACTOR_NOT_AUTHORISED"));
         }
         let mut conn = pool.acquire().await?;
-        let mut tx = conn.begin().await?;
+        let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
         let _ = Self::load(&mut tx, id).await?;
         if archived {
             let reports: i64 = sqlx::query_scalar(
@@ -963,7 +963,7 @@ impl CrewRepository {
             return Err(CrewError::bad("actor", "CREW_ACTOR_NOT_AUTHORISED"));
         }
         let mut conn = pool.acquire().await?;
-        let mut tx = conn.begin().await?;
+        let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
         let _ = Self::load(&mut tx, id).await?;
         sqlx::query("DELETE FROM crew_members WHERE id=?")
             .bind(id)
@@ -1036,7 +1036,7 @@ impl CrewRepository {
             return Err(CrewError::bad("actor", "CREW_ACTOR_NOT_AUTHORISED"));
         }
         let mut conn = pool.acquire().await?;
-        let mut tx = conn.begin().await?;
+        let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
         let m = Self::load(&mut tx, crew_id).await?;
         if m.archived_at.is_some() {
             return Err(CrewError::bad("crew", "CREW_ARCHIVED"));
@@ -1087,7 +1087,7 @@ impl CrewRepository {
             return Err(CrewError::bad("actor", "CREW_ACTOR_NOT_AUTHORISED"));
         }
         let mut conn = pool.acquire().await?;
-        let mut tx = conn.begin().await?;
+        let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
         let r = sqlx::query("DELETE FROM crew_member_skills WHERE crew_id=? AND skill_id=?")
             .bind(crew_id)
             .bind(skill_id)

@@ -8,6 +8,30 @@
 //!   Engine, Brain and Model attribution.
 //! * Everything fails closed: an Engine without a runner or without a usable scoped-provider mechanism never runs.
 pub mod context;
+
+/// Raise (or group) an in-app notification. In-app only: external routing is a separate, owner-configured step.
+pub async fn notify_pool(
+    pool: &sqlx::SqlitePool,
+    kind: &'static str,
+    severity: &'static str,
+    entity: &str,
+    summary: String,
+) {
+    if let Ok(mut c) = pool.acquire().await {
+        let _ = crate::integrations::notifications::raise(
+            &mut c,
+            &crate::integrations::notifications::Alert {
+                kind,
+                severity,
+                entity_id: entity.to_owned(),
+                summary,
+                route: false,
+            },
+            crate::auth::service::now_ms(),
+        )
+        .await;
+    }
+}
 pub mod gateway;
 pub mod runner;
 pub mod tools;
@@ -444,6 +468,16 @@ impl Hub {
             return;
         };
         let limit = Duration::from_secs(u64::try_from(secs).unwrap_or(600));
+        if let Ok(e) = CrewExecRepository::get(&hub.pool, &id).await {
+            notify_pool(
+                &hub.pool,
+                "crew.execution_started",
+                "info",
+                &format!("crew-exec:{id}:started"),
+                format!("{} started execution {id}.", e.crew_name),
+            )
+            .await;
+        }
         let (state, code): (&str, Option<&str>) = tokio::select! {
             () = grant.cancelled() => ("cancelled", Some("CANCELLED")),
             r = tokio::time::timeout(limit, runner.run(ctx)) => match r {
@@ -462,6 +496,55 @@ impl Hub {
         // Credentials leave memory before anything else happens (success, failure, cancel and timeout alike).
         hub.drop_grant(&token);
         let _ = CrewExecRepository::finish(&hub.pool, &lease, state, code).await;
+        hub.announce_finish(&id, state, code).await;
+    }
+
+    /// One in-app notification per terminal state (never per token or provider request) and one when the
+    /// configured fallback was actually used. Text carries ids/codes only: no task text, output or credentials.
+    async fn announce_finish(&self, id: &str, state: &str, code: Option<&str>) {
+        let Ok(e) = CrewExecRepository::get(&self.pool, id).await else {
+            return;
+        };
+        let (kind, sev, verb) = match state {
+            "completed" => ("crew.execution_completed", "info", "completed"),
+            "cancelled" => ("crew.execution_cancelled", "info", "was cancelled"),
+            _ => ("crew.execution_failed", "error", "failed"),
+        };
+        let why = code.map_or_else(String::new, |c| format!(" ({c})"));
+        notify_pool(
+            &self.pool,
+            kind,
+            sev,
+            &format!("crew-exec:{id}"),
+            format!("{} {verb}{why}. Execution {id}.", e.crew_name),
+        )
+        .await;
+        if e.fallback_used {
+            notify_pool(
+                &self.pool,
+                "crew.fallback_activated",
+                "warning",
+                &format!("crew-exec:{id}:fallback"),
+                format!(
+                    "{} used its configured fallback Brain/Model during execution {id}.",
+                    e.crew_name
+                ),
+            )
+            .await;
+        }
+        if let Some(c) = code.filter(|c| c.contains("BUDGET")) {
+            notify_pool(
+                &self.pool,
+                "crew.budget_exceeded",
+                "warning",
+                &format!("crew-exec:{id}:budget"),
+                format!(
+                    "{} reached an execution limit ({c}). Execution {id}.",
+                    e.crew_name
+                ),
+            )
+            .await;
+        }
     }
 
     fn drop_grant(&self, token: &str) {

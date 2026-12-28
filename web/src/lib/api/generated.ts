@@ -3681,6 +3681,10 @@ export interface paths {
                 query?: {
                     crew_id?: string;
                     limit?: number;
+                    project_id?: string;
+                    state?: string;
+                    engine_kind?: string;
+                    offset?: number;
                 };
                 header?: never;
                 path?: never;
