@@ -1392,12 +1392,10 @@ async fn assignment_is_the_owners_approval_and_claimed_tasks_cannot_change_hands
 #[ignore = "measurement, not a correctness test"]
 async fn measure_idle_stage_a_overhead_for_100_automatic_members() {
     let e = env().await;
-    let mut ids = Vec::new();
     for i in 0..100 {
         let c = e.crew(&format!("C{i}")).await;
         e.schedule(&c, "scheduled", true).await;
         e.authorize(&c).await;
-        ids.push(c);
     }
     // everyone is due at once: the worst case for one tick (bounded to 16 evaluations per tick)
     let t = std::time::Instant::now();
