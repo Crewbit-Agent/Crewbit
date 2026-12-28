@@ -104,8 +104,10 @@ async fn start(
 }
 
 /// Close executions whose runner is gone and tell the owner once (grouped by the notification store).
-async fn reap(s: &DocumentRouteState) {
-    if let Ok(n) = CrewExecRepository::reap_interrupted(s.auth.pool()).await
+pub(super) async fn reap(s: &DocumentRouteState) {
+    let reaped = CrewExecRepository::reap_interrupted(s.auth.pool()).await;
+    crate::crew_exec::sweep_incidents(s.auth.pool()).await;
+    if let Ok(n) = reaped
         && n > 0
     {
         crate::crew_exec::notify_pool(
@@ -343,7 +345,12 @@ async fn grants_put(
     }
 }
 
-async fn audit(s: &DocumentRouteState, action: &str, target: &str, diff: &serde_json::Value) {
+pub(super) async fn audit(
+    s: &DocumentRouteState,
+    action: &str,
+    target: &str,
+    diff: &serde_json::Value,
+) {
     if let Ok(mut c) = s.auth.pool().acquire().await {
         let _ = crewbit_store::EventsRepository
             .append_audit(

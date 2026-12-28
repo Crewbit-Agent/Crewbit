@@ -69,14 +69,14 @@ export function registerBottomNavTests() {
     const id = await project(page, origin, 'bn-active');
     await page.setViewportSize({ width: 390, height: 844 });
     const cases: [string, string][] = [['overview', 'workspace'], ['kanban', 'development'], ['repository', 'more'], ['pull-requests', 'more'], ['templates', 'knowledge'],
-      ['agents', 'workspace'], ['skills', 'workspace'], ['workflows', 'workspace'], ['health', 'monitoring'], ['integrations', 'workspace'], ['settings', 'more']];
+      ['agents', 'workspace'], ['skills', 'workspace'], ['workflows', 'workspace'], ['logs', 'monitoring'], ['integrations', 'workspace'], ['settings', 'more']];
     for (const [route, key] of cases) {
       await openRoute(page, id, route);
       expect(await page.locator('.bottom-nav [aria-current]').getAttribute('data-value')).toBe(key);
       expect(await page.locator('.bottom-nav .bn-item').evaluateAll(n => n.map(e => e.getAttribute('aria-label')))).toEqual(FULL);
     }
     // refresh, back/forward, project switch keep the state
-    await page.evaluate(() => { location.hash = '#/health'; });
+    await page.evaluate(() => { location.hash = '#/logs'; });
     await page.evaluate(() => { location.hash = '#/templates'; });
     await expect(page.locator('.bottom-nav [aria-current]')).toHaveAttribute('data-value', 'knowledge');
     await page.reload();
@@ -92,7 +92,7 @@ export function registerBottomNavTests() {
     // primary items navigate and the secondary nav follows
     await page.locator('.bottom-nav [data-value=monitoring]').click();
     await expect(page.locator('.bottom-nav [aria-current]')).toHaveAttribute('data-value', 'monitoring');
-    await expect(page.locator('.under-line .context-tabs button').first()).toHaveText(/Crew Health/);
+    await expect(page.locator('.under-line .context-tabs button').first()).toHaveText(/Execution Logs/);
   });
 
   test('bottom nav: More opens upward with every overflow section, keyboard and dismissal', async ({ page, baseURL }) => {

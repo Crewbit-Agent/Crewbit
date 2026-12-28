@@ -2,6 +2,7 @@
 mod automation;
 mod catalog;
 mod crew;
+mod crew_health;
 mod crew_run;
 mod library;
 mod monitoring;
@@ -83,6 +84,7 @@ struct WikiResponse {
     pub version: crewbit_store::KnowledgeVersionRow,
 }
 
+#[allow(clippy::too_many_lines)]
 pub fn routes(state: DocumentRouteState) -> Router {
     Router::new()
         .route(
@@ -160,6 +162,8 @@ pub fn routes(state: DocumentRouteState) -> Router {
         .route("/api/v1/crew/{id}/grants", crew_run::grants_route())
         .route("/api/v1/crew-policy", crew_run::policy_route())
         .nest("/api/v1/crew-executions", crew_run::routes())
+        .nest("/api/v1/crew-health", crew_health::health_routes())
+        .nest("/api/v1/crew-recovery", crew_health::recovery_routes())
         .nest("/api/v1/crew", crew::routes())
         .nest("/api/v1/workflows", automation::routes("workflows"))
         .route(

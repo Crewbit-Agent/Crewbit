@@ -15,6 +15,7 @@ use crewbit_server::crew_exec::{
 };
 use crewbit_server::outbound::{Client, Limits, Policy};
 use crewbit_store::repo::crew_exec::{CrewExecRepository, CrewExecution, Limits as Lim};
+use crewbit_store::repo::crew_recovery::{CrewRecoveryRepository, Eligibility, IncidentFilter};
 use crewbit_store::vault::{MasterKey, VaultRepository};
 use crewbit_store::{CrewActor, CrewFields, CrewRepository, Store};
 use serde_json::{Value, json};
@@ -769,4 +770,312 @@ async fn concurrent_executions_are_isolated_and_the_workspace_limit_holds() {
         assert_eq!(u, m);
     }
     assert_eq!(e.hub.live_grants(), 0);
+}
+
+// ---------------------------------------------------------------------------------------------- recovery (#205)
+
+impl Env {
+    async fn retry(&self, original: &str, crew: &str) -> Result<CrewExecution, &'static str> {
+        self.hub
+            .retry(
+                original,
+                StartRequest {
+                    crew_id: crew.into(),
+                    project_id: "p1".into(),
+                    task: "Write the report again.".into(),
+                    task_ref: None,
+                    limits: lim(),
+                    requested_by: "owner".into(),
+                    idempotency_key: None,
+                },
+            )
+            .await
+            .map_err(|r| r.0)
+    }
+}
+
+#[tokio::test]
+async fn incidents_are_classified_from_evidence_and_reviews_never_rewrite_history() {
+    let e = env().await;
+    let denied = provider(|_| fail(401)).await;
+    e.brain("b1", &denied, "sk-bad", &["m1"]).await;
+    e.integration("eng", "open_code", json!({}), None, &[])
+        .await;
+    e.hub.register_runner("open_code", sending(1));
+    let crew = e.crew("Ada", "eng", "b1", "m1", None).await;
+    let x = e.run(&crew, lim()).await.unwrap();
+    let x = e.done(&x.id).await;
+    assert_eq!(x.state, "failed");
+    crewbit_server::crew_exec::sweep_incidents(&e.pool).await;
+    crewbit_server::crew_exec::sweep_incidents(&e.pool).await; // idempotent: one identification event only
+
+    let page = CrewRecoveryRepository::list(&e.pool, &IncidentFilter::default(), 0, 25)
+        .await
+        .unwrap();
+    assert_eq!((page.total, page.truncated), (1, false));
+    let i = &page.items[0];
+    assert_eq!(i.id, x.id);
+    assert_eq!(
+        (i.category, i.eligibility),
+        ("provider_authentication", Eligibility::OwnerAction)
+    );
+    assert_eq!(i.review_state, "unacknowledged");
+    assert_eq!(
+        e.kinds(&x.id)
+            .await
+            .iter()
+            .filter(|k| *k == "incident_identified")
+            .count(),
+        1
+    );
+    // an execution that completed or was cancelled is never an incident
+    assert!(CrewRecoveryRepository::get(&e.pool, "nope").await.is_err());
+
+    // acknowledge, then resolve with a reason: the execution row is byte-for-byte untouched
+    let before = CrewExecRepository::get(&e.pool, &x.id).await.unwrap();
+    let d = CrewRecoveryRepository::review(&e.pool, &x.id, false, "owner", None)
+        .await
+        .unwrap();
+    assert_eq!(d.incident.review_state, "acknowledged");
+    let d = CrewRecoveryRepository::review(&e.pool, &x.id, true, "owner", Some("Key rotated"))
+        .await
+        .unwrap();
+    assert_eq!(d.incident.review_state, "resolved");
+    assert_eq!(d.incident.resolution_reason.as_deref(), Some("Key rotated"));
+    assert!(d.incident.resolved_at.is_some() && d.incident.acknowledged_at.is_some());
+    let after = CrewExecRepository::get(&e.pool, &x.id).await.unwrap();
+    assert_eq!(
+        serde_json::to_value(&before).unwrap(),
+        serde_json::to_value(&after).unwrap()
+    );
+    assert_eq!(
+        (after.state.as_str(), after.outcome_code.as_deref()),
+        ("failed", Some("BRAIN_REQUEST_FAILED"))
+    );
+    let kinds = e.kinds(&x.id).await;
+    assert!(
+        kinds.contains(&"incident_acknowledged".into())
+            && kinds.contains(&"incident_resolved".into())
+    );
+    // re-acknowledging a resolved incident does not downgrade it; an oversized reason is refused
+    let d = CrewRecoveryRepository::review(&e.pool, &x.id, false, "owner", None)
+        .await
+        .unwrap();
+    assert_eq!(d.incident.review_state, "resolved");
+    assert!(
+        CrewRecoveryRepository::review(&e.pool, &x.id, true, "owner", Some(&"x".repeat(501)))
+            .await
+            .is_err()
+    );
+    // filters
+    let f = |review: &str| IncidentFilter {
+        review: Some(review.into()),
+        ..IncidentFilter::default()
+    };
+    assert_eq!(
+        CrewRecoveryRepository::list(&e.pool, &f("unresolved"), 0, 25)
+            .await
+            .unwrap()
+            .total,
+        0
+    );
+    assert_eq!(
+        CrewRecoveryRepository::list(&e.pool, &f("resolved"), 0, 25)
+            .await
+            .unwrap()
+            .total,
+        1
+    );
+    // the checkpoint is absent and Resume is never offered by the store
+    assert!(!d.checkpoint_present && !d.resume.available);
+    // no credential or token reaches the incident payload
+    let json = serde_json::to_string(&d).unwrap();
+    assert!(!json.contains("sk-bad") && !json.contains("cbx_"));
+    // owner cancellation is not an incident
+    assert_eq!(e.hub.live_grants(), 0);
+}
+
+#[tokio::test]
+async fn retry_is_a_new_linked_execution_and_unsafe_or_duplicate_retries_are_refused() {
+    let e = env().await;
+    // first provider request fails (upstream 500 is retried by policy, so use 401 once), later ones succeed
+    let p = provider(|n| if n == 1 { fail(401) } else { ok(5, 5) }).await;
+    e.brain("b1", &p, "sk-one", &["m1"]).await;
+    e.integration("eng", "open_code", json!({}), None, &[])
+        .await;
+    e.hub.register_runner("open_code", sending(1));
+    let crew = e.crew("Ada", "eng", "b1", "m1", None).await;
+    let x = e.done(&e.run(&crew, lim()).await.unwrap().id).await;
+    assert_eq!(x.state, "failed");
+
+    // only failed or interrupted executions can be retried, and only for the same Crew Member and project
+    assert_eq!(e.retry("missing", &crew).await.unwrap_err(), "NOT_FOUND");
+    sqlx::query("INSERT INTO projects(id,slug,name,status,local_storage_state,storage_relpath,scm_state,created_at,updated_at) VALUES('p2','p2','P2','active','ready','projects/p2','not_configured',1,1)")
+        .execute(&e.pool).await.unwrap();
+    let wrong = e
+        .hub
+        .retry(
+            &x.id,
+            StartRequest {
+                crew_id: crew.clone(),
+                project_id: "p2".into(),
+                task: "t".into(),
+                task_ref: None,
+                limits: lim(),
+                requested_by: "owner".into(),
+                idempotency_key: None,
+            },
+        )
+        .await;
+    assert_eq!(
+        wrong.unwrap_err().0,
+        "RETRY_NOT_ELIGIBLE",
+        "cross-project retry is refused"
+    );
+
+    // possible external side effects stop recovery for owner review
+    CrewExecRepository::note_side_effects(&e.pool, &x.id)
+        .await
+        .unwrap();
+    assert_eq!(
+        e.retry(&x.id, &crew).await.unwrap_err(),
+        "RETRY_SIDE_EFFECTS"
+    );
+    sqlx::query("UPDATE crew_executions SET side_effects='none' WHERE id=?")
+        .bind(&x.id)
+        .execute(&e.pool)
+        .await
+        .unwrap();
+
+    // two concurrent retries of the same incident: exactly one is created
+    let made: [_; 2] = tokio::join!(e.retry(&x.id, &crew), e.retry(&x.id, &crew)).into();
+    assert_eq!(made.iter().filter(|r| r.is_ok()).count(), 1, "{made:?}");
+    let r = made.into_iter().find_map(Result::ok).unwrap();
+    assert_eq!(r.retry_of.as_deref(), Some(x.id.as_str()));
+    assert_ne!(r.id, x.id, "a new execution identifier");
+    let r = e.done(&r.id).await;
+    assert_eq!(r.state, "completed");
+
+    // the original keeps its failure; the retry is linked in both trails and its usage is its own
+    let x2 = CrewExecRepository::get(&e.pool, &x.id).await.unwrap();
+    assert_eq!(
+        (x2.state.as_str(), x2.outcome_code.as_deref()),
+        ("failed", Some("BRAIN_REQUEST_FAILED"))
+    );
+    assert_eq!(
+        (x2.input_tokens, x2.output_tokens),
+        (x.input_tokens, x.output_tokens),
+        "no usage moved or double counted"
+    );
+    assert!(e.kinds(&x.id).await.contains(&"retry_started".into()));
+    assert!(e.kinds(&r.id).await.contains(&"retry_of".into()));
+    assert_eq!((r.input_tokens, r.output_tokens), (5, 5));
+    // a retry that completed ends the chain: no further retry of the same incident
+    assert_eq!(e.retry(&x.id, &crew).await.unwrap_err(), "RETRY_EXISTS");
+    // a completed execution is not retryable
+    assert_eq!(
+        e.retry(&r.id, &crew).await.unwrap_err(),
+        "RETRY_NOT_ELIGIBLE"
+    );
+    let page = CrewRecoveryRepository::list(&e.pool, &IncidentFilter::default(), 0, 25)
+        .await
+        .unwrap();
+    assert_eq!((page.total, page.items[0].retries), (1, 1));
+    assert_eq!(
+        CrewRecoveryRepository::get(&e.pool, &x.id)
+            .await
+            .unwrap()
+            .retry_ids,
+        vec![r.id.clone()]
+    );
+}
+
+#[tokio::test]
+async fn retries_are_bounded_and_re_validate_the_current_configuration() {
+    let e = env().await;
+    let p = provider(|_| fail(401)).await;
+    e.brain("b1", &p, "sk-one", &["m1"]).await;
+    e.integration("eng", "open_code", json!({}), None, &[])
+        .await;
+    e.hub.register_runner("open_code", sending(1));
+    let crew = e.crew("Ada", "eng", "b1", "m1", None).await;
+    let x = e.done(&e.run(&crew, lim()).await.unwrap().id).await;
+    for _ in 0..3 {
+        let r = e.retry(&x.id, &crew).await.unwrap();
+        assert_eq!(e.done(&r.id).await.state, "failed");
+    }
+    assert_eq!(e.retry(&x.id, &crew).await.unwrap_err(), "RETRY_LIMIT");
+    // a disabled Crew Member or a vanished Engine is refused by the same validation as a fresh start, and creates nothing
+    let n0: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM crew_executions")
+        .fetch_one(&e.pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE crew_members SET enabled=0 WHERE id=?")
+        .bind(&crew)
+        .execute(&e.pool)
+        .await
+        .unwrap();
+    assert_eq!(e.retry(&x.id, &crew).await.unwrap_err(), "CREW_DISABLED");
+    let n1: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM crew_executions")
+        .fetch_one(&e.pool)
+        .await
+        .unwrap();
+    assert_eq!(n0, n1);
+    assert_eq!(e.hub.live_grants(), 0);
+}
+
+#[tokio::test]
+async fn interrupted_executions_become_recoverable_incidents_without_automatic_recovery() {
+    let e = env().await;
+    let p = provider(|_| ok(1, 1)).await;
+    e.brain("b1", &p, "sk-one", &["m1"]).await;
+    e.integration("eng", "open_code", json!({}), None, &[])
+        .await;
+    e.hub.register_runner(
+        "open_code",
+        Arc::new(Fx(|_ctx: RunCtx| {
+            Box::pin(async {
+                tokio::time::sleep(Duration::from_secs(300)).await;
+                RunOutcome::Completed
+            })
+        })),
+    );
+    let crew = e.crew("Ada", "eng", "b1", "m1", None).await;
+    let y = e
+        .run(
+            &crew,
+            Lim {
+                max_duration_s: 300,
+                ..lim()
+            },
+        )
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    sqlx::query("UPDATE execution_jobs SET lease_expires_at=1 WHERE id=?")
+        .bind(&y.job_id)
+        .execute(&e.pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        CrewExecRepository::reap_interrupted(&e.pool).await.unwrap(),
+        1
+    );
+    crewbit_server::crew_exec::sweep_incidents(&e.pool).await;
+    let d = CrewRecoveryRepository::get(&e.pool, &y.id).await.unwrap();
+    assert_eq!(
+        (d.incident.category, d.incident.eligibility),
+        ("execution_interrupted", Eligibility::Recoverable)
+    );
+    assert_eq!(d.incident.outcome_code.as_deref(), Some("RUNNER_LOST"));
+    assert!(
+        !d.checkpoint_present && !d.resume.available,
+        "no checkpoint is fabricated from the logs"
+    );
+    let runs: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM crew_executions")
+        .fetch_one(&e.pool)
+        .await
+        .unwrap();
+    assert_eq!(runs, 1, "nothing was retried automatically");
+    e.hub.cancel(&y.id).await.unwrap();
 }

@@ -34,7 +34,7 @@ export function registerGlobalHeaderTests() {
     const id = await project(page, origin, 'hdr-removed');
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 900 });
-      for (const route of ['overview', 'kanban', 'repository', 'templates', 'agents', 'health', 'logs', 'integrations', 'settings']) {
+      for (const route of ['overview', 'kanban', 'repository', 'templates', 'agents', 'logs', 'usage', 'integrations', 'settings']) {
         await openRoute(page, id, route);
         await expect(page.locator('#shell .demo-label')).toHaveCount(0);
         await expect(page.locator('#shell')).not.toContainText(/Local workspace|Ruang kerja lokal/);

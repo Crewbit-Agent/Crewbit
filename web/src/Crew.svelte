@@ -223,6 +223,7 @@
       <p class="muted">{en?'Your AI workforce. Each Crew Member has an identity, an Engine, a Brain, Skills and a place in the organisation. Assigning a Skill grants no permission.':'Tenaga kerja AI Anda. Setiap Crew Member punya identitas, Engine, Brain, Skill, dan posisi dalam organisasi. Menetapkan Skill tidak memberi izin.'}</p></div>
     <div class="od-cluster g8"><button class="btn primary" data-action="crNew" disabled={loading||busy} on:click={()=>openEditor()}><Icon name="plus"/><span>{en?'Create Crew Member':'Buat Crew Member'}</span></button></div>
   </div>
+  <slot name="tabs"/>
   <div class="toolbar k-toolbar od-cluster">
     <label class="search"><Icon name="search" size={17}/><span class="sr">{en?'Search Crew':'Cari Crew'}</span><input type="search" id="cr-query" placeholder={en?'Search Crew by name, role or description':'Cari Crew berdasarkan nama, peran, atau deskripsi'} autocomplete="off" bind:value={query} on:input={refilter}/></label>
     <label class="drop"><Icon name="users" size={16}/><span class="sr">{en?'Role':'Peran'}</span><select id="cr-role" bind:value={role} on:change={()=>void load()}><option value="">{en?'All roles':'Semua peran'}</option>{#each roles as r (r)}<option value={r}>{r}</option>{/each}</select></label>

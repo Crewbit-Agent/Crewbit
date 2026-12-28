@@ -32,6 +32,34 @@ pub async fn notify_pool(
         .await;
     }
 }
+/// Identify new incidents and notify the owner once for each that needs them. Idempotent.
+///
+/// Every failed or interrupted execution without an `incident_identified` event gets one (category and eligibility
+/// recorded in its trail); only incidents that need the owner raise an in-app notification.
+pub async fn sweep_incidents(pool: &sqlx::SqlitePool) {
+    use crewbit_store::repo::crew_recovery::{CrewRecoveryRepository, Eligibility};
+    let Ok(found) = CrewRecoveryRepository::identify_new(pool).await else {
+        return;
+    };
+    for i in found {
+        if matches!(
+            i.eligibility,
+            Eligibility::OwnerAction | Eligibility::Unavailable | Eligibility::NotRecoverable
+        ) {
+            notify_pool(
+                pool,
+                "crew.recovery_required",
+                "warning",
+                &format!("crew-exec:{}:recovery", i.id),
+                format!(
+                    "{} needs owner review ({}). Execution {}.",
+                    i.crew_name, i.category, i.id
+                ),
+            )
+            .await;
+        }
+    }
+}
 pub mod gateway;
 pub mod runner;
 pub mod tools;
@@ -190,6 +218,11 @@ impl Hub {
             m.insert(engine_kind.to_owned(), r);
         }
     }
+    /// Whether a production runner is registered for this Engine kind.
+    #[must_use]
+    pub fn has_runner(&self, kind: &str) -> bool {
+        self.runner(kind).is_some()
+    }
     fn runner(&self, kind: &str) -> Option<Arc<dyn Runner>> {
         self.runners.lock().ok().and_then(|m| m.get(kind).cloned())
     }
@@ -274,8 +307,30 @@ impl Hub {
     ///
     /// # Errors
     /// A stable refusal code; nothing is created and nothing runs when any check fails.
-    #[allow(clippy::too_many_lines)]
     pub async fn start(self: &Arc<Self>, r: StartRequest) -> Result<CrewExecution, Refusal> {
+        self.start_with(r, None).await
+    }
+
+    /// Owner-confirmed retry of a failed or interrupted execution: a **new** execution linked to the original through
+    /// `retry_of`, validated exactly like a fresh start (Crew, Engine, Brain, exact Model, project, limits) plus the
+    /// store's retry gate (same Crew and project, no possible side effects, no duplicate or runaway retries).
+    ///
+    /// # Errors
+    /// A stable refusal code; nothing is created and nothing runs when any check fails.
+    pub async fn retry(
+        self: &Arc<Self>,
+        original: &str,
+        r: StartRequest,
+    ) -> Result<CrewExecution, Refusal> {
+        self.start_with(r, Some(original.to_owned())).await
+    }
+
+    #[allow(clippy::too_many_lines)]
+    async fn start_with(
+        self: &Arc<Self>,
+        r: StartRequest,
+        retry_of: Option<String>,
+    ) -> Result<CrewExecution, Refusal> {
         let limits = &r.limits;
         if r.task.trim().is_empty() || r.task.len() > 8_000 {
             return Err(Refusal("TASK_INVALID"));
@@ -369,6 +424,7 @@ impl Hub {
                 .idempotency_key
                 .clone()
                 .unwrap_or_else(|| format!("crew-exec:{}", uuid::Uuid::new_v4())),
+            retry_of,
         };
         let exec = CrewExecRepository::create(&self.pool, &new, self.max_active)
             .await
@@ -377,7 +433,14 @@ impl Hub {
                 crewbit_store::StoreError::Conflict(c) if c == "EXECUTION_LIMIT" => {
                     Refusal("EXECUTION_LIMIT")
                 }
-                crewbit_store::StoreError::Conflict(_) => Refusal("DUPLICATE_EXECUTION"),
+                crewbit_store::StoreError::Conflict(c) => Refusal(match c.as_str() {
+                    "RETRY_NOT_ELIGIBLE" => "RETRY_NOT_ELIGIBLE",
+                    "RETRY_SIDE_EFFECTS" => "RETRY_SIDE_EFFECTS",
+                    "RETRY_EXISTS" => "RETRY_EXISTS",
+                    "RETRY_LIMIT" => "RETRY_LIMIT",
+                    _ => "DUPLICATE_EXECUTION",
+                }),
+                crewbit_store::StoreError::NotFound(_) => Refusal("NOT_FOUND"),
                 _ => Refusal("INTERNAL"),
             })?;
         let _ = CrewExecRepository::event(
@@ -532,6 +595,7 @@ impl Hub {
             )
             .await;
         }
+        sweep_incidents(&self.pool).await;
         if let Some(c) = code.filter(|c| c.contains("BUDGET")) {
             notify_pool(
                 &self.pool,
@@ -570,6 +634,14 @@ impl Hub {
         CrewExecRepository::cancel_queued(&self.pool, id)
             .await
             .map_err(|_| Refusal("NOT_FOUND"))
+    }
+
+    /// True while a running execution has been asked to stop but its runner has not finished yet (in-memory only).
+    #[must_use]
+    pub fn is_cancelling(&self, id: &str) -> bool {
+        self.grants
+            .lock()
+            .is_ok_and(|g| g.values().any(|x| x.exec_id == id && x.is_cancelled()))
     }
 
     /// Number of live grants (credentials held in memory); zero when nothing is executing.

@@ -590,7 +590,13 @@ export function registerCrewTests() {
       expect(gone.readiness.reasons.map((x: Json) => x.code)).toContain('BRAIN_DISABLED');
       expect(gone.brain_model).toBe('demo-model-2'); // never replaced silently
       await page.request.delete(`/api/v1/crew/${bo.id}`, { headers: h2 });
-      for (const i of ids) await page.request.delete(`/api/v1/integrations/${i}`, { headers: h2 });
+      // remove every integration this test created and prove it: a silent failure here leaks state into later suites
+      for (const i of ids) {
+        await expect(async () => {
+          const r = await page.request.delete(`/api/v1/integrations/${i}`, { headers: h2 });
+          expect([204, 404], `delete ${i}: ${r.status()} ${await r.text()}`).toContain(r.status());
+        }).toPass({ timeout: 10_000 });
+      }
       await new Promise(r => catalog.close(r));
     });
     test('Set up links keep the unsaved form and open the matching Integrations category (#186)', async ({ page, baseURL }) => {
