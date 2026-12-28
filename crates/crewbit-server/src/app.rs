@@ -143,6 +143,7 @@ fn build_parts(
         integration_state.options.key_file.clone(),
         format!("http://{gateway_host}:{}/gateway/v1", config.bind.port()),
     );
+    hub.set_data_dir(config.data_dir.clone());
     // Production Engine runners (OpenCode, Codex). Leftovers of a previous server process are removed first.
     let _ = crate::crew_exec::runner::sweep_stale(&config.data_dir);
     for kind in [

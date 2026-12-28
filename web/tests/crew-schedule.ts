@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { signIn, snap } from './ui-regressions';
+import { archiveProject } from './task-continuity';
 
 // Crew working schedule foundation (#207, Slice 1). Registered from foundation.spec.ts (shared disposable server).
 // Everything goes through the real UI and API against the real database: Crew Members are created and removed through
@@ -385,8 +386,7 @@ export function registerCrewScheduleTests() {
       } finally {
         await cleanup(page, origin, made);
         if (task && project) {
-          const hh = await headersFor(page, origin);
-          await page.request.post(`/api/v1/projects/${project}/archive`, { headers: hh, data: { row_version: 1 } });
+          await archiveProject(page, origin, project);
         }
       }
     });

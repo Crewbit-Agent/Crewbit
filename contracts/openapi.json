@@ -6198,6 +6198,425 @@
             }
           }
         },
+        "/api/v1/crew-scheduler/tasks/{id}/progress": {
+          "get": {
+            "summary": "Owner-only: persisted Task progress (steps, verification states, next action, blockers, evidence, repo/artifact refs, continuation state)",
+            "parameters": [
+              {
+                "name": "id",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                },
+                "in": "path"
+              }
+            ],
+            "responses": {
+              "200": {
+                "description": "OK",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "type": "object",
+                      "additionalProperties": true
+                    }
+                  }
+                }
+              },
+              "401": {
+                "description": "Authentication required"
+              },
+              "403": {
+                "description": "CSRF token missing or invalid"
+              },
+              "404": {
+                "description": "Not found"
+              },
+              "409": {
+                "description": "Refused or stale (stable reason code in field_errors)"
+              },
+              "400": {
+                "description": "Invalid request (stable code in field_errors)"
+              }
+            }
+          }
+        },
+        "/api/v1/crew-scheduler/tasks/{id}/progress/revisions": {
+          "get": {
+            "summary": "Owner-only: immutable progress revisions, newest first (keyset by revision)",
+            "parameters": [
+              {
+                "name": "id",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                },
+                "in": "path"
+              },
+              {
+                "name": "before",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                },
+                "in": "query"
+              },
+              {
+                "name": "limit",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                },
+                "in": "query"
+              }
+            ],
+            "responses": {
+              "200": {
+                "description": "OK",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "type": "object",
+                      "additionalProperties": true
+                    }
+                  }
+                }
+              },
+              "401": {
+                "description": "Authentication required"
+              },
+              "403": {
+                "description": "CSRF token missing or invalid"
+              },
+              "404": {
+                "description": "Not found"
+              },
+              "409": {
+                "description": "Refused or stale (stable reason code in field_errors)"
+              },
+              "400": {
+                "description": "Invalid request (stable code in field_errors)"
+              }
+            }
+          }
+        },
+        "/api/v1/crew-scheduler/tasks/{id}/progress/checkpoint": {
+          "get": {
+            "summary": "Owner-only: the last valid checkpoint snapshot",
+            "parameters": [
+              {
+                "name": "id",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                },
+                "in": "path"
+              }
+            ],
+            "responses": {
+              "200": {
+                "description": "OK",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "type": "object",
+                      "additionalProperties": true
+                    }
+                  }
+                }
+              },
+              "401": {
+                "description": "Authentication required"
+              },
+              "403": {
+                "description": "CSRF token missing or invalid"
+              },
+              "404": {
+                "description": "Not found"
+              },
+              "409": {
+                "description": "Refused or stale (stable reason code in field_errors)"
+              },
+              "400": {
+                "description": "Invalid request (stable code in field_errors)"
+              }
+            }
+          }
+        },
+        "/api/v1/crew-scheduler/tasks/{id}/progress/verify": {
+          "post": {
+            "summary": "Owner-only: verify steps (owner evidence); a fully verified Task goes to review, never straight to done",
+            "parameters": [
+              {
+                "name": "id",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                },
+                "in": "path"
+              }
+            ],
+            "requestBody": {
+              "required": true,
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "step_ids",
+                      "expected_revision"
+                    ],
+                    "properties": {
+                      "step_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "expected_revision": {
+                        "type": "integer"
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "responses": {
+              "200": {
+                "description": "OK",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "type": "object",
+                      "additionalProperties": true
+                    }
+                  }
+                }
+              },
+              "401": {
+                "description": "Authentication required"
+              },
+              "403": {
+                "description": "CSRF token missing or invalid"
+              },
+              "404": {
+                "description": "Not found"
+              },
+              "409": {
+                "description": "Refused or stale (stable reason code in field_errors)"
+              },
+              "400": {
+                "description": "Invalid request (stable code in field_errors)"
+              }
+            }
+          }
+        },
+        "/api/v1/crew-scheduler/tasks/{id}/progress/review": {
+          "post": {
+            "summary": "Owner-only: review a Task that needs it and mark it continuable or blocked",
+            "parameters": [
+              {
+                "name": "id",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                },
+                "in": "path"
+              }
+            ],
+            "requestBody": {
+              "required": true,
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "continuation",
+                      "expected_revision"
+                    ],
+                    "properties": {
+                      "continuation": {
+                        "type": "string",
+                        "enum": [
+                          "continuable",
+                          "blocked"
+                        ]
+                      },
+                      "expected_revision": {
+                        "type": "integer"
+                      },
+                      "accept_repository": {
+                        "type": "boolean"
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "responses": {
+              "200": {
+                "description": "OK",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "type": "object",
+                      "additionalProperties": true
+                    }
+                  }
+                }
+              },
+              "401": {
+                "description": "Authentication required"
+              },
+              "403": {
+                "description": "CSRF token missing or invalid"
+              },
+              "404": {
+                "description": "Not found"
+              },
+              "409": {
+                "description": "Refused or stale (stable reason code in field_errors)"
+              },
+              "400": {
+                "description": "Invalid request (stable code in field_errors)"
+              }
+            }
+          }
+        },
+        "/api/v1/crew-scheduler/tasks/{id}/continuation": {
+          "get": {
+            "summary": "Owner-only: manual and automatic continuation eligibility with the evidence behind it",
+            "parameters": [
+              {
+                "name": "id",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                },
+                "in": "path"
+              }
+            ],
+            "responses": {
+              "200": {
+                "description": "OK",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "type": "object",
+                      "additionalProperties": true
+                    }
+                  }
+                }
+              },
+              "401": {
+                "description": "Authentication required"
+              },
+              "403": {
+                "description": "CSRF token missing or invalid"
+              },
+              "404": {
+                "description": "Not found"
+              },
+              "409": {
+                "description": "Refused or stale (stable reason code in field_errors)"
+              },
+              "400": {
+                "description": "Invalid request (stable code in field_errors)"
+              }
+            }
+          }
+        },
+        "/api/v1/crew-scheduler/tasks/{id}/continue": {
+          "post": {
+            "summary": "Owner-only Continue Task: starts a NEW Execution for the same unfinished Task (not Resume, not Retry); optimistic revision, one winner under concurrency",
+            "parameters": [
+              {
+                "name": "id",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                },
+                "in": "path"
+              }
+            ],
+            "requestBody": {
+              "required": true,
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "crew_id",
+                      "expected_revision"
+                    ],
+                    "properties": {
+                      "crew_id": {
+                        "type": "string"
+                      },
+                      "expected_revision": {
+                        "type": "integer"
+                      },
+                      "acknowledge_side_effects": {
+                        "type": "boolean"
+                      },
+                      "max_duration_s": {
+                        "type": "integer"
+                      },
+                      "max_requests": {
+                        "type": "integer"
+                      },
+                      "max_tokens": {
+                        "type": "integer"
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "responses": {
+              "200": {
+                "description": "OK",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "type": "object",
+                      "additionalProperties": true
+                    }
+                  }
+                }
+              },
+              "401": {
+                "description": "Authentication required"
+              },
+              "403": {
+                "description": "CSRF token missing or invalid"
+              },
+              "404": {
+                "description": "Not found"
+              },
+              "409": {
+                "description": "Refused or stale (stable reason code in field_errors)"
+              },
+              "400": {
+                "description": "Invalid request (stable code in field_errors)"
+              },
+              "202": {
+                "description": "Accepted: a new Execution was started",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "type": "object",
+                      "additionalProperties": true
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
     "/api/v1/crew-policy": {
       "get": {
         "summary": "Owner-only: workspace autonomy policy (deny by default)",

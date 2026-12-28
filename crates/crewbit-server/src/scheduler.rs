@@ -19,6 +19,7 @@ use crewbit_store::repo::crew_scheduler::{
     Candidate, Claim, ClaimRequest, CrewSchedulerRepository as Repo, Evaluation, HeartbeatState,
     PolicyRow,
 };
+use crewbit_store::repo::task_progress::TaskProgressRepository;
 use serde_json::{Value, json};
 use sqlx::SqlitePool;
 use std::collections::HashMap;
@@ -188,12 +189,17 @@ fn backoff_ms(failures: i64) -> i64 {
 }
 
 fn task_text(c: &Candidate) -> String {
-    let mut t = c.title.clone();
-    if let Some(d) = c.description.as_deref().filter(|d| !d.is_empty()) {
+    task_text_of(&c.title, c.description.as_deref(), &c.acceptance_json)
+}
+/// The Task as the Execution receives it: objective, description and acceptance criteria (bounded).
+#[must_use]
+pub fn task_text_of(title: &str, description: Option<&str>, acceptance_json: &str) -> String {
+    let mut t = title.to_owned();
+    if let Some(d) = description.filter(|d| !d.is_empty()) {
         t.push_str("\n\n");
         t.push_str(d);
     }
-    if let Ok(Value::Array(a)) = serde_json::from_str::<Value>(&c.acceptance_json)
+    if let Ok(Value::Array(a)) = serde_json::from_str::<Value>(acceptance_json)
         && !a.is_empty()
     {
         t.push_str("\n\nAcceptance criteria:");
@@ -303,6 +309,7 @@ impl Scheduler {
         let _g = self.gate.lock().await;
         self.reconcile_intents(now).await;
         self.settle_finished(now).await;
+        self.settle_manual(now).await;
     }
 
     /// A pending intent is a crash between the claim and the answer of the Execution Manager. If an execution exists
@@ -325,6 +332,73 @@ impl Scheduler {
         }
     }
 
+    /// Tell the owner what became of a Task after an execution ended (one notice per state, deduplicated; routine
+    /// checkpoints and progress reports never notify).
+    async fn announce_task(&self, task_id: &str) {
+        let Ok(Some(p)) = TaskProgressRepository::get(&self.pool, task_id).await else {
+            return;
+        };
+        let (kind, sev, text) = match p.continuation.as_str() {
+            "complete" => (
+                "crew.task_completed",
+                "info",
+                "A Task is complete: every step is verified.",
+            ),
+            "continuable" => (
+                "crew.task_partial",
+                "info",
+                "A Task is partly done. It will continue from its last checkpoint in the next eligible working session.",
+            ),
+            "blocked" => (
+                "crew.task_blocked",
+                "warning",
+                "A Task is blocked. Its progress is preserved.",
+            ),
+            "recovery_required" => (
+                "crew.task_review",
+                "warning",
+                "A Task's execution failed or was interrupted. Review it in Recovery before it continues.",
+            ),
+            "review_required" | "awaiting_verification" => (
+                "crew.task_review",
+                "warning",
+                "A Task needs your review before it continues or completes.",
+            ),
+            _ => return,
+        };
+        notify_pool(
+            &self.pool,
+            kind,
+            sev,
+            &format!("task:{task_id}:{}:{}", p.continuation, p.revision),
+            text.to_owned(),
+        )
+        .await;
+    }
+
+    /// Manual runs that worked on a Task (Continue Task, owner starts): settle their outcome the same way.
+    async fn settle_manual(&self, now: i64) {
+        let Ok(list) = TaskProgressRepository::unsettled_manual(&self.pool).await else {
+            return;
+        };
+        for (task, exec, state, code, side) in list {
+            if TaskProgressRepository::settle_execution(
+                &self.pool,
+                &task,
+                &exec,
+                &state,
+                code.as_deref(),
+                &side,
+                now,
+            )
+            .await
+            .is_ok()
+            {
+                self.announce_task(&task).await;
+            }
+        }
+    }
+
     async fn settle_finished(&self, now: i64) {
         let Ok(list) = Repo::unsettled_finished(&self.pool).await else {
             return;
@@ -333,6 +407,7 @@ impl Scheduler {
             if Repo::settle(&self.pool, &f, now).await.is_err() {
                 continue;
             }
+            self.announce_task(&f.task_id).await;
             let ok = matches!(f.state.as_str(), "completed" | "cancelled");
             let failures = Repo::heartbeat(&self.pool, &f.crew_id)
                 .await
@@ -353,9 +428,18 @@ impl Scheduler {
                 now,
             )
             .await;
+            // A Task that was only partly done is re-queued for the NEXT heartbeat: re-dispatching it the moment the
+            // previous execution ended could loop on a Task that makes no progress. Other assigned work is looked at
+            // right away, through the normal (coalesced) event path.
+            let requeued = TaskProgressRepository::get(&self.pool, &f.task_id)
+                .await
+                .ok()
+                .flatten()
+                .is_some_and(|p| p.continuation == "continuable");
             if ok {
-                // capacity freed: look at the next assigned task, through the normal (coalesced) event path
-                self.request_at(&f.crew_id, "execution_finished", now);
+                if !requeued {
+                    self.request_at(&f.crew_id, "execution_finished", now);
+                }
             } else if failures + 1 >= FAILURE_NOTICE_AT {
                 notify_pool(
                     &self.pool,
@@ -375,6 +459,7 @@ impl Scheduler {
         let _g = self.gate.lock().await;
         self.reconcile_intents(now).await;
         self.settle_finished(now).await;
+        self.settle_manual(now).await;
         let paused = Repo::global_paused(&self.pool).await.is_ok_and(|p| p.0);
         let (Ok(schedules), Ok(states)) = (
             CrewScheduleRepository::all(&self.pool).await,
@@ -719,6 +804,30 @@ impl Scheduler {
                 }
                 Err(_) => return None,
             };
+            // Dispatch-boundary revalidation of unfinished work (#207 Slice 3b): the recorded artifacts and repository must
+            // still be what the progress says. Anything else fails closed: the claim and the reservation are given back, the
+            // progress is kept and the owner is asked.
+            if cand.resumed
+                && let Err(code) = crate::continuity::preflight(
+                    &self.pool,
+                    self.hub.data_dir(),
+                    &cand.task_id,
+                    now,
+                )
+                .await
+            {
+                let _ = Repo::release(&self.pool, &intent.id, code, now).await;
+                notify_pool(
+                    &self.pool,
+                    "crew.task_continuation_refused",
+                    "warning",
+                    &format!("task:{}:refused:{code}", cand.task_id),
+                    format!("Automatic continuation of a Task was refused ({code}). Its progress is preserved and needs your review."),
+                )
+                .await;
+                refused = "TASK_NOT_CLAIMABLE";
+                continue;
+            }
             let req = StartRequest {
                 crew_id: crew_id.to_owned(),
                 project_id: cand.project_id.clone(),
@@ -731,6 +840,16 @@ impl Scheduler {
             return match self.hub.start(req).await {
                 Ok(exec) => {
                     let _ = Repo::bind_execution(&self.pool, &intent.id, &exec.id, now).await;
+                    if cand.resumed {
+                        notify_pool(
+                            &self.pool,
+                            "crew.task_continued",
+                            "info",
+                            &format!("task:{}:continued:{}", cand.task_id, exec.id),
+                            format!("{} continues an unfinished Task from its last checkpoint. Execution {}.", crew.member.name, exec.id),
+                        )
+                        .await;
+                    }
                     notify_pool(
                         &self.pool,
                         "crew.schedule_started",
