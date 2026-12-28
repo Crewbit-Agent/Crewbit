@@ -15,7 +15,11 @@ export default defineConfig({
   forbidOnly: Boolean(process.env.CI),
   retries: 0,
   workers: 1,
-  use: { baseURL: 'http://127.0.0.1:18080', browserName: 'chromium', headless: true },
+  // Failure diagnostics (#207 Slice 3a): traces and screenshots are kept only for failing tests (nothing is stored for green
+  // runs) and an HTML report is written next to them. They live in test-results/ and playwright-report/ (git-ignored).
+  // Uploading them from CI needs a workflow change, which is proposed separately for owner approval (TESTING.md).
+  reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
+  use: { baseURL: 'http://127.0.0.1:18080', browserName: 'chromium', headless: true, trace: 'retain-on-failure', screenshot: 'only-on-failure' },
   webServer: {
     command: 'python3 ../scripts/e2e_server.py',
     url: 'http://127.0.0.1:18080/healthz',

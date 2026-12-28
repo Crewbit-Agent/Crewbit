@@ -459,7 +459,14 @@ export function registerCrewTests() {
       const h3 = await headersFor(page, origin);
       for (const m of [bo.id, ada.id]) await page.request.delete(`/api/v1/crew/${m}`, { headers: h3 });
       for (const sk of [a, b, off]) await page.request.delete(`/api/v1/skills/${sk.id}`, { headers: h3 });
-      for (const i of [hot, cold]) await page.request.delete(`/api/v1/integrations/${i}`, { headers: h3 });
+      // asserted, retried removal: an unchecked delete here once left an Integration behind on a slow runner (found by the
+      // isolation guard, #207 Slice 3a)
+      for (const i of [hot, cold]) {
+        await expect(async () => {
+          const r = await page.request.delete(`/api/v1/integrations/${i}`, { headers: h3 });
+          expect([204, 404], `delete ${i}: ${r.status()} ${await r.text()}`).toContain(r.status());
+        }).toPass({ timeout: 10_000 });
+      }
       await new Promise(r => receiver.close(r));
     });
 

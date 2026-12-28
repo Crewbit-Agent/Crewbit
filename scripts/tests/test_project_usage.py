@@ -27,7 +27,7 @@ class ProjectUsage(unittest.TestCase):
         for project in ("a", "b"):
             db.execute("""INSERT INTO projects(id,slug,name,status,local_storage_state,
                 storage_relpath,scm_state,created_at,updated_at)
-                VALUES(?1,?1,?1,'active','ready',?1,'not_configured',1,1)""", (project,))
+                VALUES(:p,:p,:p,'active','ready',:p,'not_configured',1,1)""", {"p": project})
         db.execute("UPDATE execution_jobs SET project_id='a' WHERE id='job'")
 
         def receipt(key, cost, currency="USD", project="a"):

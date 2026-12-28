@@ -9,7 +9,7 @@ import { project, signIn, snap } from './ui-regressions';
 const secret = process.env.CREWBIT_E2E_OWNER!;
 type Json = Record<string, unknown>;
 
-function db(sql: string, rows: Array<Array<string | number | null>> = []) {
+export function db(sql: string, rows: Array<Array<string | number | null>> = []) {
   execFileSync('python3', ['-c', `
 import os,sqlite3,sys,json
 from pathlib import Path
@@ -22,8 +22,8 @@ if rows:
 else: c.execute(sql)
 c.commit()`, sql, JSON.stringify(rows)]);
 }
-const INS = 'insert into notifications(id,kind,severity,entity_id,summary,created_at,last_at,read_at,occurrences) values (?,?,?,?,?,?,?,?,1)';
-const clear = () => db('delete from notifications');
+export const INS = 'insert into notifications(id,kind,severity,entity_id,summary,created_at,last_at,read_at,occurrences) values (?,?,?,?,?,?,?,?,1)';
+export const clear = () => db('delete from notifications');
 const bell = (page: Page) => page.locator('#shell .bell');
 const modal = (page: Page) => page.locator('dialog[open][data-notifications]');
 /** The UI only has write rights (CSRF) after a login in this page load; a reload restores a read-only session. */
@@ -134,7 +134,10 @@ export function registerNotificationTests() {
         await expect(page).toHaveURL(/#\/skills/);
         await expect(modal(page)).toBeVisible();
         await modal(page).locator('[data-nt-tab=read]').click();
-        await expect(modal(page).locator('[data-nt-id=n2] [data-nt-gone]')).toHaveCount(0); // gone flag is per session view; the read row stays listed
+        // the read row stays listed. Wait for it first: asserting an absent flag before the Read list has rendered passes
+        // vacuously on a fast machine and fails on a slow one (CI); the modal remembers, for this session, that the target is gone.
+        await expect(modal(page).locator('[data-nt-id=n2]')).toHaveCount(1);
+        await expect(modal(page).locator('[data-nt-id=n2] [data-nt-gone]')).toHaveCount(1);
         await expect(modal(page).locator('.nt-row')).toHaveCount(3);
         // persistence: reload keeps the count (backend state), and the badge reflects the one remaining
         await page.reload();
@@ -214,6 +217,97 @@ export function registerNotificationTests() {
         clear();
         const del = await page.request.delete(`/api/v1/integrations/${made.id}`, { headers: await headersFor(page, origin) });
         expect(del.status()).toBe(204);
+      }
+    });
+
+    // Dedicated bell-badge coverage (#207 Slice 3a). The unread counter is an aria-hidden *indicator* positioned over the bell's
+    // top-right corner, never a button label: the generic #149 alignment audit ignores exactly that element, and this test
+    // owns its positioning, clipping, readability, accessible name, overflow presentation, live update and responsive fit.
+    test('Notification bell badge: counts 0/1/3/9/10/99/100+, geometry, accessible name, update and responsive fit', async ({ page, baseURL }) => {
+      test.setTimeout(180_000);
+      const origin = new URL(baseURL!).origin;
+      await signIn(page, origin);
+      const seed = (n: number) => {
+        const now = Date.now();
+        clear();
+        if (n) db(INS, Array.from({ length: n }, (_, i) => [`bd${i}`, 'crew.report', 'info', `report:bd${i}`, `Badge fixture ${i}.`, now - i * 1000, now - i * 1000, null]));
+      };
+      const geometry = (pg: Page) => pg.evaluate(() => {
+        const b = document.querySelector('#shell .bell') as HTMLElement, badge = b.querySelector('[data-bell-badge]') as HTMLElement | null;
+        const icon = b.querySelector('.od-icon') as HTMLElement;
+        const br = b.getBoundingClientRect(), ir = icon.getBoundingClientRect();
+        if (!badge) return { badge: false as const, name: b.getAttribute('aria-label'), buttonH: br.height };
+        const r = badge.getBoundingClientRect(), cs = getComputedStyle(badge);
+        const rgb = (c: string) => (c.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number);
+        const lum = (c: number[]) => { const [R = 0, G = 0, B = 0] = c.map(v => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * R + 0.7152 * G + 0.0722 * B; };
+        const l1 = lum(rgb(cs.color)), l2 = lum(rgb(cs.backgroundColor));
+        const cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2, hit = document.elementFromPoint(cx, cy);
+        return {
+          badge: true as const, text: badge.textContent!.trim(), name: b.getAttribute('aria-label'), hidden: badge.getAttribute('aria-hidden'),
+          w: r.width, h: r.height, fontSize: parseFloat(cs.fontSize), contrast: (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05),
+          insideViewport: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
+          // top-right of the bell, hugging the icon's corner without covering the icon's centre
+          topRight: r.top <= br.top + br.height / 2 && r.left + r.width / 2 >= br.left + br.width / 2 && r.right <= br.right + 1,
+          coversIconCentre: (ir.left + ir.right) / 2 >= r.left && (ir.left + ir.right) / 2 <= r.right && (ir.top + ir.bottom) / 2 >= r.top && (ir.top + ir.bottom) / 2 <= r.bottom,
+          visibleOnTop: !!hit && (badge === hit || badge.contains(hit)), buttonH: br.height, noOverflow: document.documentElement.scrollWidth <= innerWidth,
+        };
+      });
+      try {
+        for (const [n, shown] of [[0, ''], [1, '1'], [3, '3'], [9, '9'], [10, '10'], [99, '99'], [100, '99+'], [137, '99+']] as const) {
+          seed(n);
+          await page.setViewportSize({ width: 1440, height: 900 });
+          await relogin(page);
+          await page.goto('/#/overview');
+          if (!n) {
+            await expect(bell(page)).toBeVisible();
+            await expect(bell(page).locator('[data-bell-badge]')).toHaveCount(0);
+            expect((await geometry(page)).name, 'no count in the name when nothing is unread').toBe('Notifications');
+            continue;
+          }
+          await expect(bell(page).locator('[data-bell-badge]')).toHaveText(shown);
+          const g = await geometry(page);
+          if (!g.badge) throw new Error('badge expected');
+          expect(g.hidden, 'decorative: the count lives in the accessible name').toBe('true');
+          expect(g.name).toBe(`Notifications, ${shown} unread`);
+          expect(g.topRight, `${shown} sits at the bell's top-right`).toBe(true);
+          expect(g.coversIconCentre, `${shown} must not cover the bell icon`).toBe(false);
+          expect(g.insideViewport && g.visibleOnTop, `${shown} is not clipped or covered`).toBe(true);
+          expect(g.h).toBe(16);
+          expect(g.w, `${shown} width`).toBeLessThanOrEqual(shown.length > 2 ? 34 : 26);
+          expect(g.fontSize).toBeGreaterThanOrEqual(10);
+          expect(g.contrast, `${shown} contrast`).toBeGreaterThanOrEqual(4.5);
+          expect(g.buttonH, 'the badge never changes the 36px+ touch target').toBeGreaterThanOrEqual(32);
+        }
+        // responsive fit with the widest presentation, Indonesian included
+        seed(120);
+        for (const [w, hgt, locale] of [[1440, 900, 'en'], [1024, 768, 'en'], [768, 1024, 'en'], [390, 844, 'id'], [320, 640, 'id']] as const) {
+          await page.evaluate((l) => { localStorage.setItem('crewbit.locale', l); }, locale);
+          await page.setViewportSize({ width: w, height: hgt });
+          await page.reload();
+          await expect(bell(page).locator('[data-bell-badge]')).toHaveText('99+');
+          const g = await geometry(page);
+          if (!g.badge) throw new Error('badge expected');
+          expect(g.name).toBe(locale === 'id' ? 'Notifikasi, 99+ belum dibaca' : 'Notifications, 99+ unread');
+          expect(g.insideViewport && g.visibleOnTop && g.noOverflow && !g.coversIconCentre, `${w}px`).toBe(true);
+          await snap(page, `bell-badge-${w}-${locale}`);
+        }
+        await page.evaluate(() => { localStorage.setItem('crewbit.locale', 'en'); });
+        // live update + modal interaction: opening keeps the count, marking everything read removes the badge
+        seed(3);
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await relogin(page);
+        await expect(bell(page).locator('[data-bell-badge]')).toHaveText('3');
+        await bell(page).click();
+        await expect(modal(page)).toBeVisible();
+        await expect(bell(page).locator('[data-bell-badge]')).toHaveText('3');
+        await modal(page).locator('[data-action=ntReadAll]').click();
+        await expect(bell(page).locator('[data-bell-badge]')).toHaveCount(0);
+        await page.keyboard.press('Escape');
+        await expect(modal(page)).toHaveCount(0);
+        await expect(bell(page)).toBeFocused();
+        await expect(bell(page)).toHaveAttribute('aria-label', 'Notifications');
+      } finally {
+        clear();
       }
     });
   });

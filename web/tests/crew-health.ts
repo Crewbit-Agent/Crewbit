@@ -159,7 +159,19 @@ export function registerCrewHealthTests() {
         expect(r.status()).toBe(400);
         expect(JSON.stringify(await r.json())).toContain('CREW_MANAGER_CYCLE');
         expect(cto.manager_id).toBe('ceo');
-        expect(() => py(`c.execute("update crew_members set manager_id='cto' where id='ceo'")`)).toThrow();
+        // the database trigger refuses the cycle even for a direct write: asserted explicitly (no unhandled traceback) and the
+        // valid hierarchy must be unchanged afterwards
+        py(`
+before=c.execute("select id,manager_id from crew_members order by id").fetchall()
+try:
+    c.execute("update crew_members set manager_id='cto' where id='ceo'")
+except sqlite3.IntegrityError as e:
+    assert 'crew reporting cycle' in str(e), str(e)
+else:
+    raise SystemExit('the reporting-cycle trigger did not reject the write')
+c.rollback()
+assert c.execute("select id,manager_id from crew_members order by id").fetchall()==before, 'hierarchy changed'
+assert c.execute("select manager_id from crew_members where id='cto'").fetchone()[0]=='ceo'`);
         // a click opens that member in the Members tab
         await node('be').locator('.co-name').click();
         await expect(page).toHaveURL(/#\/agents$/);
