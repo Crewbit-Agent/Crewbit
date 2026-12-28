@@ -300,7 +300,7 @@ export function registerCrewScheduleTests() {
         await card(page, a).locator('[data-action=csAuth]').click();
         const dlg = page.locator('dialog[open][aria-labelledby=cs-auth-title]');
         await expect(dlg).toBeVisible();
-        await expect(dlg.locator('[data-policy-project]')).toHaveCount(await dlg.locator('[data-policy-project]').count());
+        await expect(dlg.locator(`[data-policy-project="${project}"]`)).toBeAttached(); // projects load asynchronously
         await dlg.locator('[data-action=csAuthSave]').click();
         await expect(dlg.locator('#cs-p-proj-err')).toBeVisible();
         expect((await page.request.get(`/api/v1/crew-scheduler/policy/${a}`)).status()).toBe(200);
