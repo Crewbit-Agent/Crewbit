@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Workspace → Crew (#205): Members | Organization | Health | Recovery. Members is the existing Crew management page,
+  // Workspace → Crew (#205): Members | Organization | Health | Recovery | Schedule. Members is the existing Crew management page,
   // unchanged; the other tabs load on demand. The active tab lives in the URL hash (`#/agents/<tab>`).
   import Crew from './Crew.svelte';
   import CrewTabs from './CrewTabs.svelte';
@@ -10,7 +10,7 @@
   export let navigate:(key:string)=>void;
   export let selectTab:(t:CrewTab)=>void;
   $: en=locale==='en';
-  const load={organization:()=>import('./CrewOrg.svelte'),health:()=>import('./CrewHealth.svelte'),recovery:()=>import('./CrewRecovery.svelte')};
+  const load={organization:()=>import('./CrewOrg.svelte'),health:()=>import('./CrewHealth.svelte'),recovery:()=>import('./CrewRecovery.svelte'),schedule:()=>import('./CrewSchedule.svelte')};
 </script>
 {#if tab==='members'}
   <Crew {locale} {reauth}><CrewTabs slot="tabs" {tab} {en} on:select={e=>selectTab(e.detail)}/></Crew>
@@ -20,6 +20,7 @@
       <div class="od-field g4"><div class="od-row g12"><h1 tabindex="-1">Crew</h1></div>
         <p class="muted">{tab==='organization'?(en?'Who reports to whom, from the reporting lines you configured.':'Siapa melapor kepada siapa, berdasarkan garis pelaporan yang Anda atur.')
           :tab==='health'?(en?'Per Crew Member: configuration, availability and activity from recorded state. No provider is contacted to compute it.':'Per Crew Member: konfigurasi, ketersediaan, dan aktivitas dari status tercatat. Tidak ada provider yang dihubungi untuk menghitungnya.')
+          :tab==='schedule'?(en?'Operating mode and working schedule per Crew Member. Saved configuration only; nothing starts automatically yet.':'Mode operasi dan jadwal kerja per Crew Member. Hanya konfigurasi tersimpan; belum ada yang dimulai otomatis.')
           :(en?'Failed or interrupted executions that may need your decision. Nothing is recovered automatically.':'Eksekusi gagal atau terputus yang mungkin perlu keputusan Anda. Tidak ada yang dipulihkan otomatis.')}</p></div>
     </div>
     <CrewTabs {tab} {en} on:select={e=>selectTab(e.detail)}/>

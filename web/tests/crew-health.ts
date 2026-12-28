@@ -72,16 +72,16 @@ const INTEGRATIONS = [
 
 export function registerCrewHealthTests() {
   test.describe('crew health & recovery (#205)', () => {
-    test('Crew has exactly four tabs, Members is the default, URLs and legacy routes work, Monitoring is reduced', async ({ page, baseURL }) => {
+    test('Crew has exactly five tabs (Schedule added in #207), Members is the default, URLs and legacy routes work, Monitoring is reduced', async ({ page, baseURL }) => {
       const origin = new URL(baseURL!).origin;
       await signIn(page, origin);
       const id = await project(page, origin, 'ch-nav');
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.goto('/#/agents');
-      await expect(tabs(page)).toHaveText(['Members', 'Organization', 'Health', 'Recovery']);
+      await expect(tabs(page)).toHaveText(['Members', 'Organization', 'Health', 'Recovery', 'Schedule']);
       await expect(page.locator('[data-crew-tab=members]')).toHaveAttribute('aria-selected', 'true');
       await expect(page.locator('[data-action=crNew]')).toBeVisible();
-      for (const t of ['organization', 'health', 'recovery']) {
+      for (const t of ['organization', 'health', 'recovery', 'schedule']) {
         await page.locator(`[data-crew-tab=${t}]`).click();
         await expect(page).toHaveURL(new RegExp(`#/agents/${t}$`));
         await expect(page.locator('[data-crew-tab=' + t + ']')).toHaveAttribute('aria-selected', 'true');
@@ -90,12 +90,12 @@ export function registerCrewHealthTests() {
         await expect(page.locator('[data-crew-tab=' + t + ']')).toHaveAttribute('aria-selected', 'true');
         expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
       }
-      await page.goBack();
-      await expect(page.locator('[data-crew-tab=health]')).toHaveAttribute('aria-selected', 'true');
+      await page.goBack(); // the last tab visited above was Schedule, so Back lands on Recovery
+      await expect(page.locator('[data-crew-tab=recovery]')).toHaveAttribute('aria-selected', 'true');
       // keyboard: arrows move between tabs
-      await page.locator('[data-crew-tab=health]').focus();
+      await page.locator('[data-crew-tab=recovery]').focus();
       await page.keyboard.press('ArrowRight');
-      await expect(page.locator('[data-crew-tab=recovery]')).toBeFocused();
+      await expect(page.locator('[data-crew-tab=schedule]')).toBeFocused();
       await page.keyboard.press('Home');
       await expect(page.locator('[data-crew-tab=members]')).toHaveAttribute('aria-selected', 'true');
       // legacy Monitoring routes (also project scoped) resolve to the Crew tabs
@@ -110,15 +110,17 @@ export function registerCrewHealthTests() {
       await expect(page.locator('.under-line .context-tabs button')).toHaveText(['Execution Logs', 'Token & Cost', 'Resource Monitor']);
       await page.goto('/#/agents/health');
       await expect(page.locator('.under-line .context-tabs [aria-current=page]')).toHaveText('Crew');
-      await expect(page.getByRole('tab', { name: /Schedule|Jadwal/ })).toHaveCount(0);
+      // Schedule is an internal Crew tab only: never a primary or secondary navigation entry
+      await expect(page.locator('.primary-nav').getByText(/Schedule|Jadwal/)).toHaveCount(0);
+      await expect(page.locator('.under-line .context-tabs').getByText(/Schedule|Jadwal/)).toHaveCount(0);
       // Indonesian + light, every viewport: no horizontal overflow
       await page.evaluate(() => { localStorage.setItem('crewbit.locale', 'id'); localStorage.setItem('crewbit.theme', 'light'); });
       for (const w of [1440, 1024, 768, 390, 320]) {
         await page.setViewportSize({ width: w, height: 900 });
-        for (const t of ['', 'organization', 'health', 'recovery']) {
+        for (const t of ['', 'organization', 'health', 'recovery', 'schedule']) {
           await page.goto('/#/agents' + (t ? '/' + t : ''));
           await page.reload();
-          await expect(tabs(page)).toHaveText(['Anggota', 'Organisasi', 'Kesehatan', 'Pemulihan']);
+          await expect(tabs(page)).toHaveText(['Anggota', 'Organisasi', 'Kesehatan', 'Pemulihan', 'Jadwal']);
           expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${w} ${t}`).toBe(true);
         }
       }

@@ -12,6 +12,7 @@ pub const MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
 pub mod crypto;
 pub mod error;
 pub mod repo;
+pub mod schedule;
 pub mod skill_package;
 pub mod store;
 pub mod vault;

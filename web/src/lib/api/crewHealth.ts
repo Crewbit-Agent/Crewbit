@@ -1,8 +1,11 @@
 // Crew Health & Recovery client (#205). Health is derived by the backend from persisted state; nothing here probes a provider.
 import { apiRequest } from './auth';
 import type { components } from './generated';
+import type { Scheduling } from './crewSchedule';
 
 export type HealthItem = components['schemas']['CrewHealthItem'] & {
+  /** A fourth, independent dimension (#207): Off duty and Paused are schedule facts, never failures. */
+  scheduling: Scheduling;
   engine: Integ | null; brain: Integ | null;
   fallback: { enabled: boolean; state: string; code: string | null; brain_integration_id: string | null; model: string | null };
   configuration: { state: string; readiness: string; reasons: { code: string; fix: string }[] };
@@ -36,7 +39,7 @@ const qs = (o: Record<string, string | number | boolean | undefined>) => {
   return s ? '?' + s : '';
 };
 const id = encodeURIComponent;
-export const listHealth = (q: { q?: string; config?: string; availability?: string; activity?: string; attention?: boolean; offset?: number; limit?: number } = {}) =>
+export const listHealth = (q: { q?: string; config?: string; availability?: string; activity?: string; attention?: boolean; scheduling?: string; offset?: number; limit?: number } = {}) =>
   apiRequest<HealthList>('/api/v1/crew-health' + qs(q));
 export const getHealth = (m: string) => apiRequest<HealthDetail>(`/api/v1/crew-health/${id(m)}`);
 export interface IncidentQuery { q?: string; crew_id?: string; project_id?: string; category?: string; eligibility?: string; review?: string; range?: string; offset?: number; limit?: number }

@@ -170,6 +170,7 @@ struct Data {
     latest: HashMap<String, (String, String, Option<String>, i64)>,
     stats: HashMap<String, Stats>,
     unresolved: HashMap<String, (i64, Option<i64>)>,
+    schedules: HashMap<String, crewbit_store::repo::crew_schedule::ScheduleRow>,
 }
 
 async fn gather(s: &DocumentRouteState, days: i64) -> Result<Data, crewbit_store::StoreError> {
@@ -231,6 +232,7 @@ async fn gather(s: &DocumentRouteState, days: i64) -> Result<Data, crewbit_store
             .map(|(c, id, st, code, t)| (c, (id, st, code, t)))
             .collect(),
         stats,
+        schedules: crewbit_store::repo::crew_schedule::CrewScheduleRepository::all(pool).await?,
         unresolved: CrewRecoveryRepository::unresolved_by_crew(pool)
             .await?
             .into_iter()
@@ -265,7 +267,14 @@ fn item(s: &DocumentRouteState, d: &Data, c: &CrewDetail) -> Value {
     } else {
         "partial"
     };
+    let sched =
+        d.schedules.get(&m.id).cloned().unwrap_or_else(|| {
+            crewbit_store::repo::crew_schedule::ScheduleRow::manual_default(&m.id)
+        });
+    let scheduling = super::crew_schedule::scheduling(&sched, m.enabled, d.now);
     json!({
+        // a fourth, independent dimension: Off duty / Paused are schedule facts, never failures or attention
+        "scheduling": scheduling,
         "id": m.id, "name": m.name, "role": m.role, "avatar": m.avatar, "description": m.description,
         "responsibilities": m.responsibilities, "enabled": m.enabled, "manager_id": m.manager_id,
         "engine": integ_json(engine, d.now), "brain": integ_json(brain, d.now), "model": m.brain_model,
@@ -300,6 +309,7 @@ struct ListQuery {
     config: Option<String>,
     availability: Option<String>,
     activity: Option<String>,
+    scheduling: Option<String>,
     attention: Option<bool>,
     days: Option<i64>,
     offset: Option<usize>,
@@ -347,6 +357,7 @@ async fn list(
         eq(&q.config, &v["configuration"]["state"])
             && eq(&q.availability, &v["availability"]["state"])
             && eq(&q.activity, &v["activity"]["state"])
+            && eq(&q.scheduling, &v["scheduling"]["availability"]["state"])
             && (q.attention != Some(true) || v["attention"] == true)
             && needle.as_deref().is_none_or(|n| {
                 ["name", "role", "description", "responsibilities"]

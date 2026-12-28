@@ -85,7 +85,7 @@
   }
   function navigate(key: string, project = selectedProject) {
     if (key.startsWith('agents/')) key = key.slice(7);
-    if (key === 'organization' || key === 'health' || key === 'recovery') { openCrewTab(key); return; }
+    if (key === 'organization' || key === 'health' || key === 'recovery' || key === 'schedule') { openCrewTab(key); return; }
     if (key === 'agents') crewTab = 'members';
     const local = groups.some(group => (group.key === 'development' || group.key === 'source') &&
       group.items.some(item => item.route === key));

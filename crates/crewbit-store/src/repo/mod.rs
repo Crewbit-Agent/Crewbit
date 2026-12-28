@@ -11,6 +11,7 @@ pub mod crew_auto;
 pub mod crew_compat;
 pub mod crew_exec;
 pub mod crew_recovery;
+pub mod crew_schedule;
 pub mod events;
 pub mod execution;
 pub mod integrations;
