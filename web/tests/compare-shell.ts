@@ -10,7 +10,7 @@ const source = '/Users/muhammadabid/Project/Crewbit/sc/docs/design-reference/Cre
 async function geometry(page: Page, populated:boolean,route:string) {
   return page.evaluate(async ({populated,route}) => {
     await document.fonts.ready;
-    return ['#shell','.top-line','.brand','.project-picker','.primary-nav','.tools','.under-line','.context-tabs',['prd','roadmap','prototype','wiki'].includes(route) ? '.studio-head' : '.page-heading',...(['integrations','notifications','settings'].includes(route)?['.sys-page','.sys-heading','.sys-page .context-tabs',route==='settings'?'.sys-setting-card':'.sys-toolbar',
+    return ['#shell','.top-line','.brand','.project-picker','.primary-nav','.tools','.under-line','.context-tabs',['prd','roadmap','prototype','wiki'].includes(route) ? '.studio-head' : '.page-heading',...(['integrations','settings'].includes(route)?['.sys-page','.sys-heading','.sys-page .context-tabs',route==='settings'?'.sys-setting-card':'.sys-toolbar',
         ...(route==='integrations'?['.sys-band','#field-ig-category','#ig-results','.sys-group-head','.sys-grid','.sys-card']:route==='notifications'?['#field-nf-category','#field-nf-severity','#field-nf-project','#nf-results',document.querySelector('#nf-results .sys-item')?'.sys-item':'.empty']:[])]:route==='resources'?['.rs-toolbar','#rs-body','.rs-offline','.rs-kpis',
         ...[1,2,3,4].map(index=>'.rs-kpis > .mon-kpi:nth-child('+index+')'),
         '.rs-kpis > .mon-kpi:last-child b + span','.rs-kpis > .mon-kpi:last-child small:last-child',
@@ -161,7 +161,7 @@ export async function compareShell(app: Page,populated=false,route='overview') {
           st.wiki=[{text:'## Cartography',version:2,manual:true,path:'',updated:'2026-12-22T00:00:00Z',refs:[],history:[]}];
           cb.ui(p).wiki.section=0;
         }
-        if(['integrations','notifications','settings'].includes(route)){
+        if(['integrations','settings'].includes(route)){
           cb.S.route=route;
           cb.S.pid='all';
           cb.db.projects=[];
@@ -516,7 +516,7 @@ export async function compareShell(app: Page,populated=false,route='overview') {
       }
       if(route==='usage') await app.locator('#us-project').selectOption({label:'usage-atlas'});
       if(route==='logs') await app.locator('#lg-project').selectOption({label:'telemetry-atlas'});
-      await app.locator(['integrations','notifications','settings'].includes(route)?'.sys-heading':route==='resources'?'.rs-kpis':['logs','usage','health','recovery'].includes(route)?'.mon-page .empty':['agents','skills','workflows'].includes(route)?'.aw-page .empty':['templates','history'].includes(route)?'#k-results .empty':route==='knowledge'?'.k-reader':['ci','releases','issues','branches','repository','pull-requests'].includes(route)?'.git-work .empty':route === 'wiki' ? '#md-output' : route === 'prototype' ? '#ed-frame h2' : route === 'roadmap' ? '.phase-bar' : route === 'prd' ? '#md-output' : route === 'kanban' ? '.task-card:first-of-type' : route !== 'overview' ? '.project-card' : populated ? '#work .attention .empty' : '#work .empty').first().waitFor();
+      await app.locator(['integrations','settings'].includes(route)?'.sys-heading':route==='resources'?'.rs-kpis':['logs','usage','health','recovery'].includes(route)?'.mon-page .empty':['agents','skills','workflows'].includes(route)?'.aw-page .empty':['templates','history'].includes(route)?'#k-results .empty':route==='knowledge'?'.k-reader':['ci','releases','issues','branches','repository','pull-requests'].includes(route)?'.git-work .empty':route === 'wiki' ? '#md-output' : route === 'prototype' ? '#ed-frame h2' : route === 'roadmap' ? '.phase-bar' : route === 'prd' ? '#md-output' : route === 'kanban' ? '.task-card:first-of-type' : route !== 'overview' ? '.project-card' : populated ? '#work .attention .empty' : '#work .empty').first().waitFor();
       if (route === 'wizard') {
         for (const page of [app,reference]) {
           await page.locator('.page-heading [data-action="createProject"]').click({timeout:3000});
@@ -554,7 +554,7 @@ export async function compareShell(app: Page,populated=false,route='overview') {
             if (step === 3) await page.locator('input[value=defer]').check();
           }
         }
-        const key = (['integrations','notifications','settings','logs','resources','usage','health','recovery','agents','skills','workflows','templates','history','knowledge','ci','releases','issues','branches','repository','pull-requests'].includes(route)?route+'-':route === 'wiki' ? 'wiki-' : route === 'prototype' ? 'prototype-' : route === 'roadmap' ? 'roadmap-' : route === 'prd' ? 'prd-' : route === 'kanban' ? 'kanban-'+step+'-' : route === 'wizard' ? 'wizard-'+step+'-' : route === 'projects' ? 'projects-' : populated ? "atlas-" : "")+[width,theme,lang].join('-');
+        const key = (['integrations','settings','logs','resources','usage','health','recovery','agents','skills','workflows','templates','history','knowledge','ci','releases','issues','branches','repository','pull-requests'].includes(route)?route+'-':route === 'wiki' ? 'wiki-' : route === 'prototype' ? 'prototype-' : route === 'roadmap' ? 'roadmap-' : route === 'prd' ? 'prd-' : route === 'kanban' ? 'kanban-'+step+'-' : route === 'wizard' ? 'wizard-'+step+'-' : route === 'projects' ? 'projects-' : populated ? "atlas-" : "")+[width,theme,lang].join('-');
         // The preview-only banner is absent in an owner workspace. Keep raw captures separate.
         if (matrix) await reference.locator('#work > .cb-preview-strip').evaluate(node => node.remove());
         if (matrix) {
@@ -645,7 +645,7 @@ export async function compareShell(app: Page,populated=false,route='overview') {
       }
     }
   }
-  await writeFile(directory+(['integrations','notifications','settings','logs','resources','usage','health','recovery','agents','skills','workflows','templates','history','knowledge','ci','releases','issues','branches','repository','pull-requests'].includes(route)?'/'+route+'-report.json':route === 'wiki' ? '/wiki-report.json' : route === 'prototype' ? '/prototype-report.json' : route === 'roadmap' ? '/roadmap-report.json' : route === 'prd' ? '/prd-report.json' : route === 'kanban' ? '/kanban-report.json' : route === 'wizard' ? '/wizard-report.json' : route === 'projects' ? '/projects-report.json' : populated ? '/atlas-report.json' : '/report.json'),JSON.stringify(results,null,2));
+  await writeFile(directory+(['integrations','settings','logs','resources','usage','health','recovery','agents','skills','workflows','templates','history','knowledge','ci','releases','issues','branches','repository','pull-requests'].includes(route)?'/'+route+'-report.json':route === 'wiki' ? '/wiki-report.json' : route === 'prototype' ? '/prototype-report.json' : route === 'roadmap' ? '/roadmap-report.json' : route === 'prd' ? '/prd-report.json' : route === 'kanban' ? '/kanban-report.json' : route === 'wizard' ? '/wizard-report.json' : route === 'projects' ? '/projects-report.json' : populated ? '/atlas-report.json' : '/report.json'),JSON.stringify(results,null,2));
   await reference.close();
   await app.evaluate(prefs => {
     for(const key of ['theme','locale'] as const){

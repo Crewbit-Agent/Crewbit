@@ -3,13 +3,10 @@ export const groups = [
   { "key": "workspace", "home": "overview", "icon": "layout-dashboard", "label": ["Workspace", "Ruang Kerja"], items: [
     {"route": "overview", "label": ["Overview", "Ringkasan"], "icon": "layout-dashboard"},
     {"route": "projects", "label": ["Projects", "Proyek"], "icon": "folder-closed"},
+    {"route": "integrations", "label": ["Integration", "Integrasi"], "icon": "plug"},
+    {"route": "skills", "label": ["Skill", "Skill"], "icon": "sparkles"},
     {"route": "agents", "label": ["Crew", "Crew"], "icon": "bot"},
-    {"route": "skills", "label": ["Skills", "Skill"], "icon": "sparkles"},
     {"route": "workflows", "label": ["Workflows", "Alur Kerja"], "icon": "workflow"},
-  ] },
-  { "key": "integrations", "home": "integrations", "icon": "plug", "label": ["Integrations", "Integrasi"], items: [
-    {"route": "integrations", "label": ["Integrations", "Integrasi"], "icon": "plug"},
-    {"route": "notifications", "label": ["Notifications", "Notifikasi"], "icon": "bell"},
   ] },
   { "key": "knowledge", "home": "templates", "icon": "book-open", "label": ["Knowledge", "Pengetahuan"], items: [
     {"route": "templates", "label": ["Template Library", "Pustaka Template"], "icon": "layout-grid"},
@@ -43,19 +40,18 @@ export const groups = [
   ] },
 ] as const;
 
-// Owner-approved fixed primary bar (#140, revised in #173): Workspace | Integrations | Knowledge | Development | Monitoring | More (Source Control, Settings): only these groups are ever rendered in the
+// Owner-approved fixed primary bar (#140, revised in #173 and #203): Workspace | Knowledge | Development | Monitoring | More (Source Control, Settings). Integration lives in Workspace; Notifications is a header modal, not a route: only these groups are ever rendered in the
 // primary navbar; every other registered group is reachable exclusively through More.
-const primaryKeys: readonly string[] = ['workspace', 'integrations', 'knowledge', 'development', 'monitoring'];
+const primaryKeys: readonly string[] = ['workspace', 'knowledge', 'development', 'monitoring'];
 export const primaryGroups = groups.filter(g => primaryKeys.includes(g.key));
 export const overflowGroups = groups.filter(g => !primaryKeys.includes(g.key));
 
-// Compact-layout floating bottom bar (#140, six entries since #173): same entries as the top bar, with the icons and
+// Compact-layout floating bottom bar (#140, five entries since #203): same entries as the top bar, with the icons and
 // short labels that fit narrow screens. Keys must match primaryGroups plus "more"; the full group
 // label stays the accessible name. Visible text must be whole words of that name (WCAG 2.5.3), so
 // only multi-word labels are shortened (Source Control -> Source, Ruang Kerja -> Ruang).
 export const bottomNav = [
   { key: 'workspace', icon: 'layout-grid', short: ['Workspace', 'Ruang'] },
-  { key: 'integrations', icon: 'plug', short: ['Integrations', 'Integrasi'] },
   { key: 'knowledge', icon: 'book-open', short: ['Knowledge', 'Pengetahuan'] },
   { key: 'development', icon: 'code-xml', short: ['Development', 'Pengembangan'] },
   { key: 'monitoring', icon: 'activity', short: ['Monitoring', 'Pemantauan'] },

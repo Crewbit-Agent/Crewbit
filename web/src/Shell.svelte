@@ -4,7 +4,9 @@
   import Icon from './Icon.svelte';
   import DialogClose from './DialogClose.svelte';
   import BottomNav from './BottomNav.svelte';
-  import type { Project } from './lib/api/auth';
+  import type NotificationModal from './NotificationModal.svelte';
+  import { listAlertsPage, subscribeIntegrationEvents, type Project } from './lib/api/auth';
+  import { requestOpen, takeOpen } from './lib/deeplink';
 
   export let route: string;
   export let locale: 'en' | 'id';
@@ -31,6 +33,37 @@
   let quickHidden = false;
   function measureQuick() { quickHidden = !!quick && !quick.offsetWidth; }
   onMount(measureQuick);
+  // Notification modal + bell badge (#203). The count comes from the backend; it is refreshed when the page loads,
+  // when an integration event arrives, when the tab becomes visible again, and once a minute while visible.
+  // Loaded on first use: the modal is not part of the initial bundle (#203).
+  let notes: NotificationModal;
+  let NotesComponent: typeof NotificationModal | undefined;
+  let unread = 0;
+  async function refreshUnread() {
+    try { unread = (await listAlertsPage({ state: 'unread', limit: 1 })).unread; } catch { /* keep the last known count */ }
+  }
+  async function openNotifications() {
+    closeMenu(); dialog?.close();
+    NotesComponent ??= (await import('./NotificationModal.svelte')).default;
+    await tick();
+    void notes?.open();
+  }
+  function legacyOpen() { if (takeOpen('notifications') !== undefined) void openNotifications(); }
+  onMount(() => {
+    void refreshUnread();
+    legacyOpen();
+    const stop = subscribeIntegrationEvents(() => void refreshUnread());
+    const timer = setInterval(() => { if (document.visibilityState === 'visible') void refreshUnread(); }, 60_000);
+    const visible = () => { if (document.visibilityState === 'visible') void refreshUnread(); };
+    const onOpen = (e: Event) => { if ((e as CustomEvent<string>).detail === 'notifications') legacyOpen(); };
+    document.addEventListener('visibilitychange', visible);
+    window.addEventListener('crewbit-open', onOpen);
+    return () => { stop(); clearInterval(timer); document.removeEventListener('visibilitychange', visible); window.removeEventListener('crewbit-open', onOpen); };
+  });
+  function noteGo(e: CustomEvent<{ route: string; open?: { kind: 'execution' | 'crew'; id: string } }>) {
+    if (e.detail.open) requestOpen(e.detail.open.kind, e.detail.open.id);
+    go(e.detail.route);
+  }
   // Workspace selector placement, decided from the width the header actually has (see fit()):
   //   full    icon + name + chevron next to the logo
   //   compact icon + chevron next to the logo
@@ -173,7 +206,7 @@
     </nav>
     <div class="od-row tools">
       <button type="button" class="cmd-btn" data-action="command" aria-label={commands} aria-keyshortcuts="Control+K Meta+K" title={(en ? 'Search' : 'Cari')+' (Ctrl / ⌘ K)'} on:click={() => show('command')}><Icon name="search" size={20} /></button>
-      <button type="button" class="ib bell" aria-label={en ? 'Notifications' : 'Notifikasi'} title={en ? 'Notifications' : 'Notifikasi'} data-action="menu" data-value="bell" aria-expanded={menu === 'bell'} on:click={e => openMenu('bell',e.currentTarget)}><Icon name="bell" size={20} /></button>
+      <button type="button" class="ib bell" aria-label={(en ? 'Notifications' : 'Notifikasi') + (unread ? (en ? `, ${unread > 99 ? '99+' : unread} unread` : `, ${unread > 99 ? '99+' : unread} belum dibaca`) : '')} title={en ? 'Notifications' : 'Notifikasi'} data-action="notifications" aria-haspopup="dialog" on:click={() => void openNotifications()}><Icon name="bell" size={20} />{#if unread}<span class="bell-badge" data-bell-badge aria-hidden="true">{unread > 99 ? '99+' : unread}</span>{/if}</button>
       <i class="divider"></i>
       <div class="od-row quick" bind:this={quick}>
         <button type="button" class="ib" data-action="theme" title={themeLabel} aria-label={themeLabel} on:click={toggleTheme}><Icon name={theme === 'dark' ? 'sun' : 'moon'} size={19} /></button>
@@ -253,8 +286,6 @@
   {:else if menu === 'language'}
     {@render row('English (EN)','globe',() => { if (!en) toggleLocale(); closeMenu(true); },en)}
     {@render row('Bahasa Indonesia (ID)','globe',() => { if (en) toggleLocale(); closeMenu(true); },!en)}
-  {:else if menu === 'bell'}
-    {@render row(en ? 'Notifications' : 'Notifikasi','bell',() => go('notifications'))}
   {:else if menu === 'prefs'}
     {@render prefs()}
   {/if}
@@ -285,3 +316,4 @@
   </div>
   {#if modal === 'command'}<div class="dialog-foot"><small>{en ? '↑ ↓ Navigate · Enter Open · Esc Close' : '↑ ↓ Navigasi · Enter Buka · Esc Tutup'}</small></div>{/if}
 </dialog>
+{#if NotesComponent}<NotesComponent {en} {locale} bind:unread bind:this={notes} on:unread={(e: CustomEvent<number>) => (unread = e.detail)} on:go={noteGo} on:reauth={() => void signOut()} />{/if}

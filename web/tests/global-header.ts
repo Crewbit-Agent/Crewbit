@@ -181,24 +181,25 @@ export function registerGlobalHeaderTests() {
       expect(box!.y + box!.height).toBeLessThanOrEqual(height + 1);
       // every section is reachable from the palette when the primary nav is hidden
       expect(await dialog.locator('.cmd-results .menu-label').allInnerTexts())
-        .toEqual(['Workspace', 'Integrations', 'Knowledge', 'Development', 'Monitoring', 'Source Control', 'Settings']);
+        .toEqual(['Workspace', 'Knowledge', 'Development', 'Monitoring', 'Source Control', 'Settings']);
       if (width === 390) await snap(page, 'compact-search-390');
       await dialog.locator('#cmd-input').fill('resource');
       await dialog.locator('.cmd-results .menu-item', { hasText: 'Resource Monitor' }).click();
       await expect(page).toHaveURL(/#\/resources/);
       await expect(page.locator('.under-line .context-tabs [aria-current=page]')).toHaveText(/Resource Monitor/);
-      // Notifications
+      // Notifications: the bell opens the global modal without leaving the page
       await page.locator('#shell .bell').click();
-      const bell = page.locator('.pop-bell');
+      const bell = page.locator('dialog[open][data-notifications]');
       await expect(bell).toBeVisible();
       await page.waitForTimeout(250);
       const b = await bell.boundingBox();
       expect(b!.x).toBeGreaterThanOrEqual(0);
       expect(b!.x + b!.width).toBeLessThanOrEqual(width);
       expect(b!.y + b!.height).toBeLessThanOrEqual(height + 1);
+      await expect(page).toHaveURL(/#\/resources/);
       if (width === 390) await snap(page, 'compact-bell-390');
       await page.keyboard.press('Escape');
-      await expect(bell).toBeHidden();
+      await expect(bell).toHaveCount(0);
     }
   });
 
@@ -214,8 +215,8 @@ export function registerGlobalHeaderTests() {
       await page.keyboard.press('Escape');
       await expect(page.locator('dialog[open]')).toHaveCount(0);
     }
-    expect((await page.locator('.primary-nav > button').allInnerTexts()).map(t => t.trim())).toEqual(['Workspace', 'Integrations', 'Knowledge', 'Development', 'Monitoring', 'More']);
-    await expect(page.locator('.primary-nav [aria-current]')).toHaveAttribute('data-value', 'integrations');
-    await expect(page.locator('.under-line .context-tabs button')).toHaveText([/Integrations/, /Notifications/]);
+    expect((await page.locator('.primary-nav > button').allInnerTexts()).map(t => t.trim())).toEqual(['Workspace', 'Knowledge', 'Development', 'Monitoring', 'More']);
+    await expect(page.locator('.primary-nav [aria-current]')).toHaveAttribute('data-value', 'workspace');
+    await expect(page.locator('.under-line .context-tabs button')).toHaveText([/Overview/, /Projects/, /Integration/, /Skill/, /Crew/, /Workflows/]);
   });
 }

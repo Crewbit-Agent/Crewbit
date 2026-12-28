@@ -7,7 +7,7 @@ const trail = '.sys-breadcrumb, .sys-eyebrow';
 const routes: [string, RegExp][] = [
   ['kanban', /Projects.*Kanban/s], ['prd', /Projects/s], ['prototype', /Projects/s], ['roadmap', /Projects/s],
   ['wiki', /Projects/s], ['repository', /Projects/s],
-  ['integrations', /Workspace administration.*Integrations/s], ['notifications', /Workspace administration.*Notifications/s],
+  ['integrations', /Workspace administration.*Integrations/s],
   ['settings', /Workspace administration.*Settings/s],
 ];
 

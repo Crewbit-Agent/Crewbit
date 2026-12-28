@@ -1,0 +1,23 @@
+/* Notification modal (#203): tokens only; reuses the shared dialog, tabs and pill classes. */
+.nt-dialog{width:min(560px,calc(100vw - 32px));max-height:min(720px,calc(100dvh - 32px));display:flex;flex-direction:column}
+.nt-dialog[open]{display:flex}
+.nt-title{display:flex;align-items:center;gap:10px;min-inline-size:0}
+.nt-tabs{display:flex;flex-wrap:wrap;align-items:center;gap:0 4px;padding:0 20px;border-block-end:1px solid var(--line)}
+.nt-tablist{display:flex;gap:4px}
+.nt-tabs [role=tab]{min-height:44px;padding:0 10px;color:var(--secondary);border-block-end:2px solid transparent;font-weight:650}
+.nt-tabs [role=tab][aria-selected=true]{color:var(--text);border-block-end-color:var(--primary)}
+.nt-tabs [role=tab]:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.nt-all{margin-inline-start:auto}
+.nt-body{flex:0 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain}
+.nt-list{display:grid;gap:2px;margin:0;padding:0;list-style:none}
+.nt-item{display:flex;align-items:flex-start;gap:12px;width:100%;min-height:44px;padding:10px 8px;border-radius:10px;text-align:start;color:var(--text)}
+.nt-item:hover{background:var(--subtle)}
+.nt-item:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.nt-icon{flex:none;display:grid;place-items:center;width:22px;height:22px;margin-block-start:1px;color:var(--secondary)}
+.nt-text{display:grid;flex:1;min-width:0;gap:2px}
+.nt-desc{color:var(--secondary);overflow-wrap:anywhere}
+.nt-dot{flex:none;width:8px;height:8px;margin-block-start:7px;border-radius:50%;background:var(--primary)}
+.nt-row:not(.unread) .nt-text b{font-weight:550}
+@media (max-width:600px){.nt-dialog{width:calc(100% - 16px);max-width:none;height:fit-content;min-height:0;margin:auto 8px calc(8px + env(safe-area-inset-bottom));max-height:calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));border-radius:var(--overlay)}.nt-tabs{padding:0 12px}}
+.ib.bell{position:relative}
+.bell-badge{position:absolute;inset-block-start:2px;inset-inline-end:0;min-width:16px;height:16px;padding:0 4px;border-radius:999px;background:var(--primary);color:var(--on-primary);font-size:10px;font-weight:700;line-height:16px;text-align:center}

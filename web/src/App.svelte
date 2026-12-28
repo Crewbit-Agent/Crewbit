@@ -42,9 +42,10 @@
     view = 'login';
     error = locale === 'en' ? 'Sign in again and review the draft before submitting.' : 'Login kembali dan tinjau draf sebelum mengirim.';
   }
-  // Loaded on first visit to Settings / Integrations / Notifications so the initial bundle stays within budget.
+  // Loaded on first visit to Settings / Integrations so the initial bundle stays within budget.
   const loadSystemPage=()=>import('./SystemPage.svelte');
   import {getAppearance,type Appearance} from './lib/api/auth';
+  import {requestOpen} from './lib/deeplink';
   function applyAppearance(value:Appearance) {
     theme=value.theme;
     locale=value.locale;
@@ -97,13 +98,18 @@
     navigate(reset ? 'overview' : key, project);
   }
   const routeNames = new Map<string, string>([
-    ['overview','Overview'],['projects','Projects'],['prd','PRD Studio'],['prototype','Prototype Studio'],['kanban','Kanban'],['roadmap','Roadmap'],['wiki','Wiki Codebase'],['repository','Repository'],['issues','Issues'],['branches','Branches'],['pull-requests','Pull Requests'],['ci','CI/CD'],['releases','Releases'],['templates','Template Library'],['knowledge','Knowledge Base'],['history','Project History'],['agents','Agents'],['skills','Skills'],['workflows','Workflows'],['health','Agent Health'],['recovery','Recovery Center'],['logs','Execution Logs'],['usage','Token & Cost Usage'],['resources','Resource Monitor'],['integrations','Integrations'],['notifications','Notifications'],['settings','Settings']
+    ['overview','Overview'],['projects','Projects'],['prd','PRD Studio'],['prototype','Prototype Studio'],['kanban','Kanban'],['roadmap','Roadmap'],['wiki','Wiki Codebase'],['repository','Repository'],['issues','Issues'],['branches','Branches'],['pull-requests','Pull Requests'],['ci','CI/CD'],['releases','Releases'],['templates','Template Library'],['knowledge','Knowledge Base'],['history','Project History'],['agents','Agents'],['skills','Skills'],['workflows','Workflows'],['health','Agent Health'],['recovery','Recovery Center'],['logs','Execution Logs'],['usage','Token & Cost Usage'],['resources','Resource Monitor'],['integrations','Integrations'],['settings','Settings']
   ]);
   function routeFor(name: string): string { const key = [...routeNames.entries()].find(([, label]) => label === name)?.[0] ?? name.toLowerCase().replaceAll(' ', '-'); return key; }
   function selectRoute(name: string): void { activeRoute = name; const key = routeFor(name); location.hash = selectedProject && groups.some(group => (group.key === 'development' || group.key === 'source') && group.items.some(item => item.route === key)) ? `#/p/${selectedProject.id}/${key}` : `#/${key}`; }
   function readHash(): void {
     const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
     const key = parts.at(-1) ?? 'overview';
+    if (key === 'notifications') { // legacy page (#203): land on a valid page and open the modal instead
+      requestOpen('notifications');
+      location.replace('#/overview');
+      return;
+    }
     activeRoute = routeNames.get(key) ?? 'Overview';
     if (parts[0] === 'p' && parts[1]) {
       const project = projects.find(item => item.id === parts[1]);
@@ -115,7 +121,7 @@
   function applyPreferences(): void { document.documentElement.dataset.theme = theme; document.documentElement.lang = locale; localStorage.setItem('crewbit.theme', theme); localStorage.setItem('crewbit.locale', locale); }
   function toggleTheme(): void { theme = theme === 'dark' ? 'light' : 'dark'; applyPreferences(); }
   function toggleLocale(): void { locale = locale === 'en' ? 'id' : 'en'; applyPreferences(); }
-  function label(name: string): string { if (locale === 'en') return ({ Agents:'Crew', 'Agent Health':'Crew Health' } as Record<string,string>)[name] ?? name; const labels: Record<string,string> = { Overview:'Ringkasan', Projects:'Proyek', 'PRD Studio':'Studio PRD', 'Prototype Studio':'Studio Prototipe', Kanban:'Kanban', Roadmap:'Peta Jalan', 'Wiki Codebase':'Wiki Kode', Repository:'Repositori', Issues:'Isu', Branches:'Cabang', 'Pull Requests':'Pull Request', 'CI/CD':'CI/CD', Releases:'Rilis', 'Template Library':'Pustaka Template', 'Knowledge Base':'Basis Pengetahuan', 'Project History':'Riwayat Proyek', Agents:'Crew', Skills:'Keahlian', Workflows:'Alur Kerja', 'Agent Health':'Kesehatan Crew', 'Recovery Center':'Pusat Pemulihan', 'Execution Logs':'Log Eksekusi', 'Token & Cost Usage':'Penggunaan Token & Biaya', 'Resource Monitor':'Monitor Sumber Daya', Integrations:'Integrasi', Notifications:'Notifikasi', Settings:'Pengaturan' }; return labels[name] ?? name; }
+  function label(name: string): string { if (locale === 'en') return ({ Agents:'Crew', 'Agent Health':'Crew Health' } as Record<string,string>)[name] ?? name; const labels: Record<string,string> = { Overview:'Ringkasan', Projects:'Proyek', 'PRD Studio':'Studio PRD', 'Prototype Studio':'Studio Prototipe', Kanban:'Kanban', Roadmap:'Peta Jalan', 'Wiki Codebase':'Wiki Kode', Repository:'Repositori', Issues:'Isu', Branches:'Cabang', 'Pull Requests':'Pull Request', 'CI/CD':'CI/CD', Releases:'Rilis', 'Template Library':'Pustaka Template', 'Knowledge Base':'Basis Pengetahuan', 'Project History':'Riwayat Proyek', Agents:'Crew', Skills:'Keahlian', Workflows:'Alur Kerja', 'Agent Health':'Kesehatan Crew', 'Recovery Center':'Pusat Pemulihan', 'Execution Logs':'Log Eksekusi', 'Token & Cost Usage':'Penggunaan Token & Biaya', 'Resource Monitor':'Monitor Sumber Daya', Integrations:'Integrasi', Settings:'Pengaturan' }; return labels[name] ?? name; }
   void agentRegistry; void prd; void prdVersions; void prdProblem; void roadmapTasks; void scmConnection; void prototypePages; void editorZoom;
 
 
@@ -333,7 +339,7 @@
       cancel={() => { draft = undefined; error = ''; }} />
   {/if}
   <main id="work" class="frame" tabindex="-1">
-    {#if activeRoute !== 'Overview' && activeRoute !== 'Projects' && activeRoute !== 'Kanban' && activeRoute !== 'PRD Studio' && activeRoute !== 'Roadmap' && activeRoute !== 'Prototype Studio' && activeRoute !== 'Wiki Codebase' && activeRoute !== 'Repository' && activeRoute !== 'Pull Requests' && activeRoute !== 'Issues' && activeRoute !== 'Branches' && activeRoute !== 'CI/CD' && activeRoute !== 'Releases' && activeRoute !== 'Knowledge Base' && activeRoute !== 'Project History' && activeRoute !== 'Template Library' && !['Agents','Skills','Workflows','Agent Health','Recovery Center','Token & Cost Usage','Execution Logs','Resource Monitor','Integrations','Notifications','Settings'].includes(activeRoute)}
+    {#if activeRoute !== 'Overview' && activeRoute !== 'Projects' && activeRoute !== 'Kanban' && activeRoute !== 'PRD Studio' && activeRoute !== 'Roadmap' && activeRoute !== 'Prototype Studio' && activeRoute !== 'Wiki Codebase' && activeRoute !== 'Repository' && activeRoute !== 'Pull Requests' && activeRoute !== 'Issues' && activeRoute !== 'Branches' && activeRoute !== 'CI/CD' && activeRoute !== 'Releases' && activeRoute !== 'Knowledge Base' && activeRoute !== 'Project History' && activeRoute !== 'Template Library' && !['Agents','Skills','Workflows','Agent Health','Recovery Center','Token & Cost Usage','Execution Logs','Resource Monitor','Integrations','Settings'].includes(activeRoute)}
       <div class="page-heading od-row between wrap g16">
         <h1 tabindex="-1">{label(activeRoute)}</h1>
         <div class="od-cluster g12">
@@ -421,8 +427,8 @@
       {:else}
         <button class="btn primary" on:click={()=>navigate('projects')}>{locale==='en'?'Select a project':'Pilih proyek'}</button>
       {/if}
-    {:else if activeRoute==='Integrations'||activeRoute==='Notifications'||activeRoute==='Settings'}
-      {#key activeRoute}{#await loadSystemPage() then {default:SystemPage}}<SystemPage {signOut} {passwordChanged} {navigate} route={routeFor(activeRoute)} {locale} {theme} {projects} registry={agentRegistry} {applyAppearance} reauth={()=>{clearProject();projects=[];view='login';}}/>{/await}{/key}
+    {:else if activeRoute==='Integrations'||activeRoute==='Settings'}
+      {#key activeRoute}{#await loadSystemPage() then {default:SystemPage}}<SystemPage {signOut} {passwordChanged} {navigate} route={routeFor(activeRoute)} {locale} {theme} registry={agentRegistry} {applyAppearance} reauth={()=>{clearProject();projects=[];view='login';}}/>{/await}{/key}
     {:else if activeRoute==='Execution Logs'||activeRoute==='Resource Monitor'}
       {#key [activeRoute,selectedProject?.id].join(':')}<Telemetry logs={activeRoute==='Execution Logs'} {locale} {projects} initial={selectedProject?.id}/>{/key}
     {:else if activeRoute==='Token & Cost Usage'}

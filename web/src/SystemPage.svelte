@@ -11,18 +11,17 @@
   export let signOut:()=>Promise<void>;
   export let passwordChanged:()=>void;
   import Icon from './Icon.svelte';
-  import {AuthApiError,hasSessionToken,changeNotice,getAppearance,getInbox,saveAppearance,listIntegrations,getIntegration,integrationAction,searchIntegrationModels,deleteIntegration,verifyIntegrationExecution,sendIntegrationTest,verifyIntegrationInference,callIntegrationTool,syncIntegrationVault,searchIntegrationVault,readGithubResource,writeGithubResource,listAlerts,markAlertsRead,type Alert,subscribeIntegrationEvents,
-    type AgentRegistry,type Integration,type IntegrationKind,type Appearance,type Notice,type NoticeChange,type Project} from './lib/api/auth';
+  import {AuthApiError,hasSessionToken,getAppearance,saveAppearance,listIntegrations,getIntegration,integrationAction,searchIntegrationModels,deleteIntegration,verifyIntegrationExecution,sendIntegrationTest,verifyIntegrationInference,callIntegrationTool,syncIntegrationVault,searchIntegrationVault,readGithubResource,writeGithubResource,listAlerts,markAlertsRead,type Alert,subscribeIntegrationEvents,
+    type AgentRegistry,type Integration,type IntegrationKind,type Appearance} from './lib/api/auth';
   export let navigate:(key:string)=>void;
   export let route:string;
   export let reauth:()=>void;
   export let registry:AgentRegistry|undefined;
-  export let projects:Project[];
   export let theme:Appearance['theme'];
   export let locale:Appearance['locale'];
   export let applyAppearance:(value:Appearance)=>void;
-  const inbox=route==='notifications', integrations=route==='integrations';
-  let tab=inbox?'inbox':integrations?'all':'general';
+  const integrations=route==='integrations';
+  let tab=integrations?'all':'general';
   const generalFields=[
     ["name", "Workspace name", "Nama ruang kerja"],
     ["branding", "Brand display", "Tampilan merek"],
@@ -41,8 +40,7 @@
     ["contrast", "Control and divider contrast", "Kontras kontrol dan pemisah"],
   ] as const;
   let category=integrations?takeIntegrationsFocus():'';
-  let query='', project='', severity='', selected='', error='', busy=false, ready=false;
-  let notices:Notice[]=[];
+  let query='', selected='', error='', busy=false, ready=false;
   let states:Integration[]=[], kinds:IntegrationKind[]=[];
   let saved:Appearance={theme,locale,revision:0};
   // The live theme/locale props are the single source of truth. A draft is only the user's pending pick;
@@ -55,28 +53,16 @@
   $: shownLocale=pickLocale??locale;
   let mounted=false;
   $: en=locale==='en';
-  $: title=inbox?(en?'Notifications':'Notifikasi'):integrations?(en?'Integrations':'Integrasi'):(en?'Settings':'Pengaturan');
-  $: description=inbox?(en?'Latest 200 failed or paused job events across projects.':'200 peristiwa pekerjaan gagal atau dijeda terbaru di semua proyek.'):
-    integrations?(en?'Connect Engines, Brains, Tools, Knowledge and services. Credentials are stored encrypted on this server; unsupported items say why.':'Hubungkan Engine, Brain, Tools, Knowledge, dan layanan. Kredensial disimpan terenkripsi di server ini; item yang belum didukung menjelaskan alasannya.'):
+  $: title=integrations?(en?'Integrations':'Integrasi'):(en?'Settings':'Pengaturan');
+  $: description=integrations?(en?'Connect Engines, Brains, Tools, Knowledge and services. Credentials are stored encrypted on this server; unsupported items say why.':'Hubungkan Engine, Brain, Tools, Knowledge, dan layanan. Kredensial disimpan terenkripsi di server ini; item yang belum didukung menjelaskan alasannya.'):
     (en?'Set workspace defaults and review access, storage and system information.':'Atur default ruang kerja dan tinjau akses, penyimpanan, serta informasi sistem.');
-  $: tabs=inbox?[['inbox',en?'Inbox':'Kotak masuk','inbox'],['unread',en?'Unread':'Belum dibaca','circle-dot'],['archived',en?'Archived':'Arsip','archive']]:
-    integrations?[['all',en?'Catalog':'Katalog','layout-grid'],['active',en?'Configured':'Terkonfigurasi','link'],['available',en?'Available':'Tersedia','plus']]:
+  $: tabs=integrations?[['all',en?'Catalog':'Katalog','layout-grid'],['active',en?'Configured':'Terkonfigurasi','link'],['available',en?'Available':'Tersedia','plus']]:
     [['general',en?'General':'Umum','settings'],['appearance',en?'Appearance':'Tampilan','sun'],['execution',en?'Crew & Execution':'Crew & Eksekusi','bot'],
     ['development',en?'Development':'Pengembangan','git-branch'],['knowledge',en?'Knowledge & Memory':'Pengetahuan & Memori','book-open'],
     ['security',en?'Security & Access':'Keamanan & Akses','shield-check'],['storage',en?'Data & Storage':'Data & Penyimpanan','database'],['about',en?'About & System':'Tentang & Sistem','info']];
   $: policies=policyFields[tab];
   $: current=tabs.find(t=>t[0]===tab);
-  $: unread=notices.filter(n=>!n.is_read&&!n.archived).length;
   $: q=query.trim().toLowerCase();
-  $: filtered=!!(q||category||project||severity);
-  $: emptyTitle=filtered?(en?'No notifications match':'Tidak ada notifikasi yang cocok'):
-    tab==='archived'?(en?'Nothing archived yet':'Belum ada yang diarsipkan'):(en?'No new notifications':'Tidak ada notifikasi baru');
-  $: emptyHint=filtered?(en?'Change the filters or search by project or job ID.':'Ubah filter atau cari berdasarkan proyek atau ID pekerjaan.'):
-    tab==='archived'?(en?'Archive an item to hide it from the inbox while keeping its history.':'Arsipkan item untuk menyembunyikannya dari kotak masuk sambil menyimpan riwayatnya.'):
-    (en?'New updates will appear here.':'Pembaruan baru akan muncul di sini.');
-  $: visible=notices.filter(n=>n.archived===(tab==='archived')&&(tab!=='unread'||!n.is_read)&&
-    (!project||project===n.project_id)&&(!severity||severity===n.status)&&
-    [n.job_id,n.project_id,n.status,projectName(n.project_id,projects)].join(' ').toLowerCase().includes(q));
   $: items=integrations?integrationCatalog(registry,en,states,kinds):[];
   $: summary=[
     [en?'Healthy adapters':'Adapter sehat',registry?items.filter(m=>m.healthy).length:'—','circle-check','success'],
@@ -93,7 +79,6 @@
   $: searchLabel=integrations?(en?'Search integrations':'Cari integrasi'):(en?'Search notifications':'Cari notifikasi');
   $: changed=tab==='appearance'?shownTheme!==theme:shownLocale!==locale;
   $: dirty=changed||saved.revision===0;
-  function projectName(id:string,list:Project[]){return list.find(p=>p.id===id)?.name??id;}
   function unavailable(e:Event){e.preventDefault();}
   function unavailableKey(e:KeyboardEvent){if(e.key!=='Tab')e.preventDefault();}
   $: supported=registry?.supported.map(a=>a.kind==='open_code'?'OpenCode':a.kind).join(', ');
@@ -139,8 +124,7 @@
       refresh=setTimeout(()=>{if(mounted)void applyChanged();},150);
     });
     void run(async()=>{
-      if(inbox)notices=await getInbox();
-      else if(integrations){await reload();await loadAlerts();}
+      if(integrations){await reload();await loadAlerts();}
       else if(!integrations){saved=await getAppearance()??saved;}
       ready=true;
     });
@@ -347,27 +331,6 @@
       confirm:en?'Remove':'Hapus'}))return;
     void run(async()=>{await deleteIntegration(i.id);states=states.filter(x=>x.id!==i.id);testResults={...testResults};if(inspectInst?.id===i.id&&inspectDlg?.open)inspectDlg.close();});
   }
-  function change(n:Notice,action:NoticeChange['action']){
-    if(!hasSessionToken()){reauth();return;}
-    void run(async()=>{
-      await changeNotice({sequence:n.sequence,action});
-      notices=await getInbox();
-    });
-  }
-  function markAllRead(){
-    if(!hasSessionToken()){reauth();return;}
-    const pending=notices.filter(n=>!n.archived&&!n.is_read);
-    void run(async()=>{
-      try{
-        for(const n of pending){
-          if(!mounted)return;
-          await changeNotice({sequence:n.sequence,action:'read'});
-        }
-      }finally{
-        if(mounted)notices=await getInbox();
-      }
-    });
-  }
   function save(){
     if(!hasSessionToken()){reauth();return;}
     void run(async()=>{
@@ -382,9 +345,6 @@
     <p class="sys-eyebrow"><Icon name="settings" size={15}/> {en?'Workspace administration':'Administrasi ruang kerja'} <span aria-hidden="true">/</span> {title}</p>
     <div class="page-heading od-row between wrap g16"><h1 tabindex="-1">{title}</h1><div class="od-cluster g12">
       {#if integrations}<button class="btn primary" data-action="igCatalog" disabled={!ready||!setupKinds.length} title={ready&&!setupKinds.length?(en?'Every supported integration is already set up.':'Semua integrasi yang didukung sudah disiapkan.'):undefined} on:click={()=>dlg.choose()}><Icon name="plus"/><span>{en?'Set up integration':'Siapkan integrasi'}</span></button>
-      {:else if inbox}
-        <button class="btn secondary" data-action="nfPrefs" disabled><Icon name="sliders-horizontal"/><span>{en?'Notification preferences':'Preferensi notifikasi'}</span></button>
-        <button class="btn primary" data-action="nfAllRead" disabled={busy||!unread||filtered||tab==='archived'} on:click={markAllRead}><Icon name="check"/><span>{en?'Mark all as read':'Tandai semua dibaca'}</span></button>
       {/if}
     </div></div>
     <p class="sys-deck">{description}</p>
@@ -418,45 +378,22 @@
   {/if}
   <nav class="context-tabs" aria-label={title}>
     {#each tabs as [id,label,glyph] (id)}
-      <button type="button" data-action={inbox?'nfView':integrations?'igView':'stTab'} data-value={id} aria-current={tab===id?'page':undefined} on:click={()=>{tab=id??'';selected='';}}>
-        <Icon name={glyph??'settings'} size={17}/><span>{label}</span>{#if id==='unread'&&unread}<span class="count">{unread}</span>{/if}
+      <button type="button" data-action={integrations?'igView':'stTab'} data-value={id} aria-current={tab===id?'page':undefined} on:click={()=>{tab=id??'';selected='';}}>
+        <Icon name={glyph??'settings'} size={17}/><span>{label}</span>
       </button>
     {/each}
   </nav>
   {#if error}<p role="alert">{error}</p>{/if}
   {#if !ready&&busy}<p role="status">{en?'Loading…':'Memuat…'}</p>{/if}
-  {#if integrations||inbox}
+  {#if integrations}
     <div class="sys-toolbar">
-      <label class="search"><Icon name="search" size={17}/><span class="sr">{searchLabel}</span><input id={inbox?'nf-search':'ig-search'} type="search" placeholder={searchLabel} bind:value={query} on:input={()=>{if(integrations)selected='';}}/></label>
+      <label class="search"><Icon name="search" size={17}/><span class="sr">{searchLabel}</span><input id="ig-search" type="search" placeholder={searchLabel} bind:value={query} on:input={()=>{if(integrations)selected='';}}/></label>
       {#if integrations}
         <div class="od-field field">
           <label for="field-ig-category">{en?'Type':'Jenis'}</label>
           <select id="field-ig-category" bind:value={category} on:change={()=>selected=''}>
             <option value="">{en?'All categories':'Semua kategori'}</option>
             {#each groups as [id,label,local] (id)}<option value={id}>{en?label:local}</option>{/each}
-          </select>
-        </div>
-      {:else}
-        <div class="od-field field">
-          <label for="field-nf-category">{en?'Category':'Kategori'}</label>
-          <select id="field-nf-category" bind:value={category}>
-            <option value="">{en?'All':'Semua'}</option>
-            <option value="execution">{en?'Execution':'Eksekusi'}</option>
-          </select>
-        </div>
-        <div class="od-field field">
-          <label for="field-nf-severity">{en?'Severity':'Tingkat keparahan'}</label>
-          <select id="field-nf-severity" bind:value={severity}>
-            <option value="">{en?'All':'Semua'}</option>
-            <option value="failed">{en?'Failed':'Gagal'}</option>
-            <option value="paused">{en?'Paused':'Dijeda'}</option>
-          </select>
-        </div>
-        <div class="od-field field">
-          <label for="field-nf-project">{en?'Project':'Proyek'}</label>
-          <select id="field-nf-project" bind:value={project}>
-            <option value="">{en?'All projects':'Semua proyek'}</option>
-            {#each projects as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
           </select>
         </div>
       {/if}
@@ -484,42 +421,6 @@
         </div></section>
       {/each}
     </section>
-  {:else if inbox}
-    <div class="od-stack g12" id="nf-results">
-      {#if visible.length}
-        <div class="panel sys-inbox"><section aria-labelledby="nf-group-jobs">
-          <h3 aria-level="2" id="nf-group-jobs">{en?'Execution':'Eksekusi'} <span class="count">{visible.length}</span></h3>
-          <ul class="sys-inbox">
-            {#each visible as n (n.sequence)}
-              {@const failed=n.status==='failed'}
-              {@const readLabel=n.is_read?(en?'Mark unread':'Tandai belum dibaca'):(en?'Mark read':'Tandai dibaca')}
-              {@const fileLabel=n.archived?(en?'Restore':'Pulihkan'):(en?'Archive':'Arsipkan')}
-              <li class="sys-item" data-severity={failed?'warning':'info'} data-read={String(n.is_read)}>
-                <span class="tile-icon neutral"><Icon name={failed?'circle-alert':'info'}/></span>
-                <div class="od-stack g4">
-                  <div class="od-cluster g8"><span class="pill neutral">{failed?(en?'Failed':'Gagal'):(en?'Paused':'Dijeda')}</span><small>{en?'Job':'Pekerjaan'}</small>{#if !n.is_read}<span class="pill neutral">{en?'Unread':'Belum dibaca'}</span>{/if}</div>
-                  <button type="button" class="event-title" data-action="nfOpen" aria-expanded={selected===n.sequence} on:click={()=>selected=selected===n.sequence?'':n.sequence}>{n.job_id}</button>
-                  <small>{projectName(n.project_id,projects)} · {new Date(n.occurred_at).toLocaleString(locale)}</small>
-                  {#if selected===n.sequence}<small>{en?'Execution log':'Log eksekusi'} #{n.sequence} · {en?'Historical event, not current status':'Peristiwa historis, bukan status terkini'}</small>{/if}
-                </div>
-                <aside>
-                  <button class="ib" title={readLabel} aria-label={readLabel} data-action="nfRead" disabled={busy} on:click={()=>change(n,n.is_read?'unread':'read')}><Icon name={n.is_read?'mail':'check'}/></button>
-                  <button class="ib" title={fileLabel} aria-label={fileLabel} data-action="nfFile" disabled={busy} on:click={()=>change(n,n.archived?'restore':'archive')}><Icon name={n.archived?'archive-restore':'archive'}/></button>
-                </aside>
-              </li>
-            {/each}
-          </ul>
-        </section></div>
-      {:else if ready}
-        <div class="panel"><div class="empty">
-          <span class="tile-icon neutral"><Icon name="bell" size={22}/></span>
-          <h3 aria-level="2">{emptyTitle}</h3><p>{emptyHint}</p>
-          {#if filtered}
-            <button class="btn secondary" data-action="nfClear" on:click={()=>{query=category=severity=project=selected='';document.getElementById('nf-search')?.focus();}}><span>{en?'Clear filters':'Hapus filter'}</span></button>
-          {/if}
-        </div></div>
-      {/if}
-    </div>
   {:else}
     <section class="sys-setting-card od-stack g16" aria-label={current?.[1]}>
       <section class="panel box sys-section od-stack g16">
