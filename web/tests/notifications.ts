@@ -134,7 +134,10 @@ export function registerNotificationTests() {
         await expect(page).toHaveURL(/#\/skills/);
         await expect(modal(page)).toBeVisible();
         await modal(page).locator('[data-nt-tab=read]').click();
-        await expect(modal(page).locator('[data-nt-id=n2] [data-nt-gone]')).toHaveCount(0); // gone flag is per session view; the read row stays listed
+        // the read row stays listed. Wait for it first: asserting an absent flag before the Read list has rendered passes
+        // vacuously on a fast machine and fails on a slow one (CI); the modal remembers, for this session, that the target is gone.
+        await expect(modal(page).locator('[data-nt-id=n2]')).toHaveCount(1);
+        await expect(modal(page).locator('[data-nt-id=n2] [data-nt-gone]')).toHaveCount(1);
         await expect(modal(page).locator('.nt-row')).toHaveCount(3);
         // persistence: reload keeps the count (backend state), and the badge reflects the one remaining
         await page.reload();
