@@ -3827,6 +3827,403 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/crew-health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Owner-only: Crew-Member-centric operational health derived from persisted state (no provider probe) */
+        get: {
+            parameters: {
+                query?: {
+                    q?: string;
+                    config?: string;
+                    availability?: string;
+                    activity?: string;
+                    attention?: boolean;
+                    days?: number;
+                    offset?: number;
+                    limit?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CrewHealthList"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/crew-health/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Owner-only: health detail for one Crew Member */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CrewHealthDetail"];
+                    };
+                };
+                /** @description Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/crew-recovery/incidents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Owner-only: bounded, filterable Crew recovery incidents (failed or interrupted executions) */
+        get: {
+            parameters: {
+                query?: {
+                    q?: string;
+                    crew_id?: string;
+                    project_id?: string;
+                    category?: string;
+                    eligibility?: string;
+                    review?: string;
+                    range?: string;
+                    offset?: number;
+                    limit?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RecoveryIncidentPage"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/crew-recovery/incidents/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Owner-only: incident detail with events, budget consumption and recovery capability */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RecoveryIncidentDetail"];
+                    };
+                };
+                /** @description Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/crew-recovery/incidents/{id}/acknowledge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Owner-only: mark an incident reviewed (never changes the execution) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RecoveryIncidentDetail"];
+                    };
+                };
+                /** @description Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Refused (stable reason code in field_errors) */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/crew-recovery/incidents/{id}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Owner-only: mark an incident resolved with an optional reason */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["RecoveryReviewRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RecoveryIncidentDetail"];
+                    };
+                };
+                /** @description Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Refused (stable reason code in field_errors) */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/crew-recovery/incidents/{id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Owner-only: start a NEW linked execution after validation and cost confirmation */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["RecoveryRetryRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CrewExecution"];
+                    };
+                };
+                /** @description Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Refused (stable reason code in field_errors) */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/crew-recovery/incidents/{id}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Owner-only: always refused (RESUME_UNSUPPORTED); no production runner can resume */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RecoveryIncidentDetail"];
+                    };
+                };
+                /** @description Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Refused (stable reason code in field_errors) */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/crew-policy": {
         parameters: {
             query?: never;
@@ -4865,6 +5262,175 @@ export interface components {
                 code: string;
             }[];
         };
+        CrewHealthItem: {
+            id: string;
+            name: string;
+            role: string;
+            avatar?: string;
+            description?: string;
+            responsibilities?: string;
+            enabled: boolean;
+            manager_id?: string | null;
+            model?: string | null;
+            attention: boolean;
+            engine?: {
+                [key: string]: unknown;
+            };
+            brain?: {
+                [key: string]: unknown;
+            };
+            fallback?: {
+                [key: string]: unknown;
+            };
+            compatibility?: {
+                [key: string]: unknown;
+            };
+            configuration: {
+                [key: string]: unknown;
+            };
+            availability: {
+                [key: string]: unknown;
+            };
+            activity: {
+                [key: string]: unknown;
+            };
+            latest_execution?: {
+                [key: string]: unknown;
+            };
+            incidents: {
+                [key: string]: unknown;
+            };
+            history: {
+                [key: string]: unknown;
+            };
+            usage: {
+                [key: string]: unknown;
+            };
+        };
+        CrewHealthOverview: {
+            total: number;
+            ready: number;
+            working: number;
+            idle: number;
+            attention: number;
+            unresolved_incidents: number;
+        };
+        CrewHealthList: {
+            overview: components["schemas"]["CrewHealthOverview"];
+            items: components["schemas"]["CrewHealthItem"][];
+            total: number;
+            period_days: number;
+            observed_at: number;
+        };
+        CrewHealthDetail: {
+            item: components["schemas"]["CrewHealthItem"];
+            skills?: {
+                [key: string]: unknown;
+            }[];
+            tools?: string[];
+            grants?: {
+                [key: string]: unknown;
+            };
+            runner?: {
+                [key: string]: unknown;
+            };
+            recent_incidents?: components["schemas"]["RecoveryIncident"][];
+            observed_at: number;
+        };
+        RecoveryIncident: {
+            id: string;
+            crew_id: string;
+            crew_name: string;
+            project_id: string;
+            task_ref?: string | null;
+            engine_kind?: string;
+            model?: string;
+            brain_integration_id?: string;
+            active_brain_integration_id?: string | null;
+            active_model?: string | null;
+            fallback_enabled?: boolean;
+            fallback_used?: boolean;
+            /** @enum {string} */
+            execution_state: "failed" | "interrupted";
+            outcome_code?: string | null;
+            category: string;
+            /** @enum {string} */
+            eligibility: "recoverable" | "conditional" | "not_recoverable" | "owner_action" | "unavailable";
+            retry_blocked?: string | null;
+            side_effects?: string;
+            occurred_at: number;
+            retry_of?: string | null;
+            retries: number;
+            /** @enum {string} */
+            review_state: "unacknowledged" | "acknowledged" | "resolved";
+            acknowledged_at?: number | null;
+            acknowledged_by?: string | null;
+            resolved_at?: number | null;
+            resolved_by?: string | null;
+            resolution_reason?: string | null;
+        };
+        RecoveryIncidentDetail: {
+            id: string;
+            crew_id: string;
+            crew_name: string;
+            project_id: string;
+            task_ref?: string | null;
+            engine_kind?: string;
+            model?: string;
+            brain_integration_id?: string;
+            active_brain_integration_id?: string | null;
+            active_model?: string | null;
+            fallback_enabled?: boolean;
+            fallback_used?: boolean;
+            /** @enum {string} */
+            execution_state: "failed" | "interrupted";
+            outcome_code?: string | null;
+            category: string;
+            /** @enum {string} */
+            eligibility: "recoverable" | "conditional" | "not_recoverable" | "owner_action" | "unavailable";
+            retry_blocked?: string | null;
+            side_effects?: string;
+            occurred_at: number;
+            retry_of?: string | null;
+            retries: number;
+            /** @enum {string} */
+            review_state: "unacknowledged" | "acknowledged" | "resolved";
+            acknowledged_at?: number | null;
+            acknowledged_by?: string | null;
+            resolved_at?: number | null;
+            resolved_by?: string | null;
+            resolution_reason?: string | null;
+            events: components["schemas"]["CrewExecutionEvent"][];
+            provider_failures?: number;
+            limits?: {
+                [key: string]: unknown;
+            };
+            consumed?: {
+                [key: string]: unknown;
+            };
+            retry_ids?: string[];
+            checkpoint_present: boolean;
+            resume: {
+                available: boolean;
+                reason: string;
+            };
+        };
+        RecoveryIncidentPage: {
+            items: components["schemas"]["RecoveryIncident"][];
+            total: number;
+            truncated: boolean;
+        };
+        RecoveryReviewRequest: {
+            reason?: string | null;
+        };
+        RecoveryRetryRequest: {
+            task: string;
+            confirm_cost: boolean;
+            max_duration_s?: number;
+            max_requests?: number;
+            max_tokens?: number;
+            max_fallbacks?: number;
+        };
         /** @description One owner-authorised Crew execution: attribution, lifecycle and cumulative accounting. No prompt text, credentials or provider payloads. */
         CrewExecution: {
             id?: string;
@@ -4902,6 +5468,7 @@ export interface components {
             created_at?: number;
             started_at?: number | null;
             finished_at?: number | null;
+            retry_of?: string | null;
         };
         CrewExecutionList: {
             items?: components["schemas"]["CrewExecution"][];

@@ -11,6 +11,8 @@ use super::execution::{ExecutionRepository, JobLease};
 use crate::error::{Result, StoreError};
 
 pub const KIND: &str = "crew_execution";
+/// Most retries one failed execution may ever have (bounded, owner-initiated only).
+pub const MAX_RETRIES: i64 = 3;
 
 fn now() -> i64 {
     std::time::SystemTime::now()
@@ -43,6 +45,8 @@ pub struct NewExecution {
     pub limits: Limits,
     pub requested_by: String,
     pub idempotency_key: String,
+    /// Original execution this one retries (Recovery). Validated inside the creating transaction.
+    pub retry_of: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
@@ -80,6 +84,7 @@ pub struct CrewExecution {
     pub created_at: i64,
     pub started_at: Option<i64>,
     pub finished_at: Option<i64>,
+    pub retry_of: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
@@ -97,7 +102,7 @@ macro_rules! cols {
         "id,job_id,crew_id,crew_name,project_id,task_ref,engine_integration_id,engine_kind,brain_integration_id,model,
          fallback_enabled,fallback_brain_integration_id,fallback_model,compat_state,state,outcome_code,max_duration_s,
          max_requests,max_tokens,max_fallbacks,provider_requests,input_tokens,output_tokens,usage_basis,fallback_used,
-         active_brain_integration_id,active_model,side_effects,requested_by,created_at,started_at,finished_at"
+         active_brain_integration_id,active_model,side_effects,requested_by,created_at,started_at,finished_at,retry_of"
     };
 }
 
@@ -150,6 +155,9 @@ impl CrewExecRepository {
         if active >= max_active {
             return Err(StoreError::Conflict("EXECUTION_LIMIT".into()));
         }
+        if let Some(orig) = &n.retry_of {
+            Self::check_retry(&mut tx, orig, n).await?;
+        }
         let t = now();
         let job = ExecutionRepository
             .enqueue(
@@ -176,13 +184,31 @@ impl CrewExecRepository {
             .await?;
         sqlx::query("INSERT INTO crew_executions(id,job_id,crew_id,crew_name,project_id,task_ref,engine_integration_id,engine_kind,
              brain_integration_id,model,fallback_enabled,fallback_brain_integration_id,fallback_model,compat_state,state,max_duration_s,
-             max_requests,max_tokens,max_fallbacks,requested_by,created_at) VALUES (?1,?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,'queued',?14,?15,?16,?17,?18,?19)")
+             max_requests,max_tokens,max_fallbacks,requested_by,created_at,retry_of) VALUES (?1,?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,'queued',?14,?15,?16,?17,?18,?19,?20)")
             .bind(&job.id).bind(&n.crew_id).bind(&n.crew_name).bind(&n.project_id).bind(&n.task_ref)
             .bind(&n.engine_integration_id).bind(&n.engine_kind).bind(&n.brain_integration_id).bind(&n.model)
             .bind(i64::from(n.fallback_enabled)).bind(&n.fallback_brain_integration_id).bind(&n.fallback_model)
             .bind(&n.compat_state).bind(n.limits.max_duration_s).bind(n.limits.max_requests).bind(n.limits.max_tokens)
-            .bind(n.limits.max_fallbacks).bind(&n.requested_by).bind(t)
+            .bind(n.limits.max_fallbacks).bind(&n.requested_by).bind(t).bind(&n.retry_of)
             .execute(&mut *tx).await?;
+        if let Some(orig) = &n.retry_of {
+            Self::event_tx(
+                &mut tx,
+                orig,
+                "retry_started",
+                &serde_json::json!({"retry_execution_id": job.id}),
+                t,
+            )
+            .await?;
+            Self::event_tx(
+                &mut tx,
+                &job.id,
+                "retry_of",
+                &serde_json::json!({"original_execution_id": orig}),
+                t,
+            )
+            .await?;
+        }
         Self::event_tx(
             &mut tx,
             &job.id,
@@ -203,7 +229,49 @@ impl CrewExecRepository {
         Ok(row)
     }
 
-    async fn event_tx(
+    /// Retry gate, evaluated inside the creating `BEGIN IMMEDIATE` transaction so two concurrent retries of the same
+    /// incident cannot both pass. The original must be a failed or interrupted execution of the same Crew Member and
+    /// project, must have no possible external side effects, and may have at most one non-failed retry and
+    /// `MAX_RETRIES` retries in total. Nothing about the original is modified.
+    async fn check_retry(
+        tx: &mut sqlx::SqliteConnection,
+        orig: &str,
+        n: &NewExecution,
+    ) -> Result<()> {
+        let row: Option<(String, String, String, String)> = sqlx::query_as(
+            "SELECT state,crew_id,project_id,side_effects FROM crew_executions WHERE id=?",
+        )
+        .bind(orig)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some((state, crew, project, side)) = row else {
+            return Err(StoreError::NotFound("execution".into()));
+        };
+        if !matches!(state.as_str(), "failed" | "interrupted")
+            || crew != n.crew_id
+            || project != n.project_id
+        {
+            return Err(StoreError::Conflict("RETRY_NOT_ELIGIBLE".into()));
+        }
+        if side != "none" {
+            return Err(StoreError::Conflict("RETRY_SIDE_EFFECTS".into()));
+        }
+        let (total, open): (i64, i64) = sqlx::query_as(
+            "SELECT COUNT(*), COALESCE(SUM(state IN ('queued','running','completed')),0) FROM crew_executions WHERE retry_of=?",
+        )
+        .bind(orig)
+        .fetch_one(&mut *tx)
+        .await?;
+        if open > 0 {
+            return Err(StoreError::Conflict("RETRY_EXISTS".into()));
+        }
+        if total >= MAX_RETRIES {
+            return Err(StoreError::Conflict("RETRY_LIMIT".into()));
+        }
+        Ok(())
+    }
+
+    pub(super) async fn event_tx(
         c: &mut sqlx::SqliteConnection,
         id: &str,
         kind: &str,

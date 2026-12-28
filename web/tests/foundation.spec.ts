@@ -8,6 +8,7 @@ import {registerWorkspaceSelectorTests} from './workspace-selector';
 import {registerSkillTests} from './skills';
 import {registerCrewTests} from './crew';
 import {registerNotificationTests} from './notifications';
+import {registerCrewHealthTests} from './crew-health';
 import {registerBreadcrumbTests} from './breadcrumb';
 import {registerBottomNavTests} from './bottom-nav';
 import {registerIntegrationTests} from './integrations';
@@ -88,7 +89,7 @@ test('owner setup, session persistence and sign-in on mobile', async ({ page }) 
   await expect(page.locator('#work .empty h3')).toHaveText('Create your first project');
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   await page.locator('#shell .cmd-btn').click(); // compact navigation now lives in the search palette (#140)
-  await expect(page.locator('dialog .menu-item')).toHaveCount(26);
+  await expect(page.locator('dialog .menu-item')).toHaveCount(24);
   await page.getByRole('button', { name: 'Resource Monitor', exact: true }).click();
   await expect(page.locator('.context-tabs [aria-current]')).toHaveText('Resource Monitor');
   await page.keyboard.press('Control+k');
@@ -1026,45 +1027,18 @@ test('automation: manual drafts, isolated revisions and no activation',async({pa
   expect(await (await page.request.get('/api/v1/agent-adapters')).json()).toMatchObject({manual_mode:true,configured:[]});
 });
 
-test('monitoring: manual registry and privacy-bounded recovery signals',async({page,request,baseURL})=>{
+test('monitoring: the generic job-signal API stays privacy-bounded; its pages moved into Crew (#205)',async({page,request,baseURL})=>{
   const url='/api/v1/recovery/incidents';
   expect((await request.get(url)).status()).toBe(401);
   await libraryFixture(page,baseURL!,'monitor');
+  // the former Monitoring pages resolve to their Crew tabs
   await page.goto('/#/health');
-  await expect(page.locator('#mh-agents .empty')).toBeVisible();
-  await expect(page.locator('.mon-page .page-heading h1')).toHaveText('Crew Health');
-  await expect(page.locator('#mh-agents .empty p')).toContainText(/Configure an optional Engine|Konfigurasikan Engine opsional/);
-  await expect(page.locator('.mon-chips .mon-chip')).toHaveCount(8);
-  await expect(page.locator('.mon-chips .mon-chip:disabled')).toHaveCount(8);
-  await expect(page.locator('.mon-chips .mon-chip')).toContainText([/Active/,/Idle/,/Running/,/Waiting/,/Stalled/,/Recovering/,/Offline/,/Failed/]);
-  await expect(page.locator('#mh-provider-title')).toHaveText(/Provider & model availability|Ketersediaan provider & model/);
-  await expect(page.locator('.mon-provider-grid .mon-provider')).toHaveCount(0);
+  await expect(page).toHaveURL(/#\/agents\/health$/);
+  await expect(page.locator('[data-crew-tab-page=health]')).toBeVisible();
+  await page.goto('/#/recovery');
+  await expect(page).toHaveURL(/#\/agents\/recovery$/);
+  await expect(page.locator('[data-crew-tab-page=recovery]')).toBeVisible();
   expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
-  if (matrix || process.env.CREWBIT_COMPARE_MONITOR === '1'){
-    test.setTimeout(300000);
-    await (await import('./compare-shell')).compareShell(page,false,'health');
-  }
-  await page.locator('[data-action=mhIncidents]').click();
-  await expect(page.locator('#rc-body .empty')).toBeVisible();
-  const metrics=page.locator('#rc-body .mon-kpi .num');
-  await expect(metrics).toHaveText(['0','—','—','—']);
-  await expect(page.locator('#rc-body .mon-kpi small')).toHaveText([/^(Active|Aktif)$/,/^Recovering$|^Dalam pemulihan$/,/^Resolved$|^Terselesaikan$/,/^Recovery success rate$|^Tingkat keberhasilan pemulihan$/]);
-  await expect(page.locator('#rc-body .mon-kpi span:not(.tile-icon)')).toHaveText([
-    /^Failed, paused or lease-expired signals$|^Gagal, dijeda, atau masa sewa habis$/,
-    /^Recovery status unavailable$|^Status pemulihan tidak tersedia dari server$/,
-    /^No verified resolution history available$|^Riwayat penyelesaian tidak tersedia$/,
-    /^30-day outcomes unavailable$|^Hasil 30 hari tidak ada$/
-  ]);
-  await expect(page.locator('#rc-q')).toHaveAttribute('placeholder',/^Search incidents, Crew or tasks$|^Cari insiden, Crew, atau tugas$/);
-  await expect(page.locator('#rc-status option:disabled')).toHaveText(/^Incident state: n\/a$|^Status insiden – n\/a$/);
-  await expect(page.locator('.mon-flow-card .meta')).toHaveText(/^Reference only: recovery policy, watchdog timing and retry limits are unavailable$|^Hanya referensi: kebijakan pemulihan, jeda watchdog, dan batas percobaan tidak tersedia$/);
-  await expect(page.locator('.mon-section .od-row small')).toHaveText(/^Provider health, circuit status and rate windows are unavailable\. Quota and billing data are not exposed; job signals do not indicate provider availability\.$|^Kesehatan provider, status circuit, dan jendela rate limit tidak tersedia\. Kuota dan tagihan hanya ditampilkan bila ada; selain itu ditandai belum tersedia\.$/);
-  await expect(page.locator('#rc-body .mon-flow li.todo')).toHaveCount(9);
-  await expect(page.locator('.rc-provider-table thead th')).toHaveCount(7);
-  await expect(page.locator('.rc-provider-table tbody tr')).toHaveCount(0);
-  if (matrix || process.env.CREWBIT_COMPARE_MONITOR === '1'){
-    await (await import('./compare-shell')).compareShell(page,false,'recovery');
-  }
   execFileSync('python3',['-c',`
 import os,sqlite3
 from pathlib import Path
@@ -1079,22 +1053,10 @@ with db:
   const jobs=await (await page.request.get(url)).json();
   expect(jobs.map((j:{status:string})=>j.status)).toEqual(['failed','paused','lease_expired']);
   expect(JSON.stringify(jobs)).not.toContain('private');
-  await page.setViewportSize({width:390,height:844});
-  await page.locator('[data-value=live][data-action=monStream]').click();
-  await expect(page.locator('.rc-inc-link')).toHaveCount(3);
-  await page.locator('[data-value=paused][data-action=monStream]').click();
-  await page.locator('#rc-status').selectOption('lease_expired');
-  await expect(page.locator('.rc-inc-link')).toHaveText('signal-0');
-  await expect(metrics).toHaveText(['3','—','—','—']);
-  await expect(page.locator('#rc-incident-title .count')).toHaveText('1');
-  await page.locator('.rc-inc-link').click();
-  await expect(page.locator('dialog[open]')).toContainText('0/3');
-  await page.keyboard.press('Escape');
-  await page.locator('#rc-q').fill('signal-2');
-  await page.locator('[data-action=rcReset]').click();
-  await expect(page.locator('.rc-inc-link')).toHaveCount(3);
-  expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
   expect(await (await page.request.get(url)).json()).toEqual(jobs);
+  // generic job rows are not Crew incidents: the Crew recovery list only shows failed Crew executions
+  const inc=await (await page.request.get('/api/v1/crew-recovery/incidents')).json();
+  expect(inc).toMatchObject({items:[],total:0,truncated:false});
 });
 
 test('usage: precise project receipts, privacy, scope and replay',async({page,request,baseURL})=>{
@@ -1285,6 +1247,7 @@ registerWorkspaceSelectorTests();
 registerSkillTests();
 registerCrewTests();
 registerNotificationTests();
+registerCrewHealthTests();
 registerBreadcrumbTests();
 registerBottomNavTests();
 registerIntegrationTests();
@@ -1432,7 +1395,7 @@ with db:
     const tab=target==='knowledge'?'knowledge':'execution';
     await page.locator('[data-action=stTab][data-value='+tab+']').click();
     await page.locator('.sys-setting-card [data-value='+target+']').click();
-    await expect(page).toHaveURL(new RegExp('#/'+target+'$'));
+    await expect(page).toHaveURL(new RegExp('#/'+(target==='recovery'?'agents/recovery':target)+'$'));
     await page.goto('/#/settings');
   }
   await page.locator('[data-action=stTab][data-value=appearance]').click();

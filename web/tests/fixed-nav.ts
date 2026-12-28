@@ -8,7 +8,7 @@ const primary = [
   ['overview', 'workspace'], ['agents', 'workspace'], ['skills', 'workspace'], ['workflows', 'workspace'], ['integrations', 'workspace'],
   ['templates', 'knowledge'], ['knowledge', 'knowledge'], ['history', 'knowledge'],
   ['kanban', 'development'], ['prd', 'development'], ['wiki', 'development'],
-  ['health', 'monitoring'], ['recovery', 'monitoring'], ['logs', 'monitoring'], ['usage', 'monitoring'], ['resources', 'monitoring'],
+  ['logs', 'monitoring'], ['usage', 'monitoring'], ['resources', 'monitoring'],
 ] as const;
 const overflow = [
   ['repository', 'Source Control', ['Repository', 'Issues', 'Branches', 'Pull Requests', 'CI/CD', 'Releases']],
@@ -89,7 +89,7 @@ export function registerFixedNavTests() {
         await page.evaluate(t => { document.documentElement.dataset.theme = t; }, theme);
         for (const [width, height] of [[1440, 900], [1280, 900], [1261, 900], [1024, 768], [840, 900], [768, 1024], [390, 844], [360, 800], [351, 800], [320, 640]] as const) {
           await page.setViewportSize({ width, height });
-          for (const route of width > 840 ? ['overview', 'integrations', 'settings'] : ['overview', 'integrations', 'templates', 'kanban', 'health', 'settings']) {
+          for (const route of width > 840 ? ['overview', 'integrations', 'settings'] : ['overview', 'integrations', 'templates', 'kanban', 'logs', 'settings']) {
             await openRoute(page, id, route);
             expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${locale} ${theme} ${width} ${route} overflow`).toBe(true);
             if (width > 840) {

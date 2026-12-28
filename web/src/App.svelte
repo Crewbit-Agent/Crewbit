@@ -61,7 +61,7 @@
   }
   import Telemetry from './Telemetry.svelte';
   import Usage from './Usage.svelte';
-  import Monitoring from './Monitoring.svelte';
+  import {isCrewTab,crewHash,type CrewTab} from './lib/crewTabs';
   import Automation from './Automation.svelte';
   import Catalog from './Catalog.svelte';
   import Knowledge from './Knowledge.svelte';
@@ -75,7 +75,18 @@
   import Icon from './Icon.svelte';
   import { groups } from './navigation';
 
+  let crewTab: CrewTab = 'members';
+  /** Crew internal tabs live at `#/agents[/<tab>]`; they are not navigation levels. */
+  function openCrewTab(tab: CrewTab): void {
+    crewTab = tab;
+    activeRoute = 'Agents';
+    const hash = crewHash(tab);
+    if (location.hash !== hash) location.hash = hash;
+  }
   function navigate(key: string, project = selectedProject) {
+    if (key.startsWith('agents/')) key = key.slice(7);
+    if (key === 'organization' || key === 'health' || key === 'recovery') { openCrewTab(key); return; }
+    if (key === 'agents') crewTab = 'members';
     const local = groups.some(group => (group.key === 'development' || group.key === 'source') &&
       group.items.some(item => item.route === key));
     if (local) project ??= projects[0];
@@ -98,7 +109,7 @@
     navigate(reset ? 'overview' : key, project);
   }
   const routeNames = new Map<string, string>([
-    ['overview','Overview'],['projects','Projects'],['prd','PRD Studio'],['prototype','Prototype Studio'],['kanban','Kanban'],['roadmap','Roadmap'],['wiki','Wiki Codebase'],['repository','Repository'],['issues','Issues'],['branches','Branches'],['pull-requests','Pull Requests'],['ci','CI/CD'],['releases','Releases'],['templates','Template Library'],['knowledge','Knowledge Base'],['history','Project History'],['agents','Agents'],['skills','Skills'],['workflows','Workflows'],['health','Agent Health'],['recovery','Recovery Center'],['logs','Execution Logs'],['usage','Token & Cost Usage'],['resources','Resource Monitor'],['integrations','Integrations'],['settings','Settings']
+    ['overview','Overview'],['projects','Projects'],['prd','PRD Studio'],['prototype','Prototype Studio'],['kanban','Kanban'],['roadmap','Roadmap'],['wiki','Wiki Codebase'],['repository','Repository'],['issues','Issues'],['branches','Branches'],['pull-requests','Pull Requests'],['ci','CI/CD'],['releases','Releases'],['templates','Template Library'],['knowledge','Knowledge Base'],['history','Project History'],['agents','Agents'],['skills','Skills'],['workflows','Workflows'],['logs','Execution Logs'],['usage','Token & Cost Usage'],['resources','Resource Monitor'],['integrations','Integrations'],['settings','Settings']
   ]);
   function routeFor(name: string): string { const key = [...routeNames.entries()].find(([, label]) => label === name)?.[0] ?? name.toLowerCase().replaceAll(' ', '-'); return key; }
   function selectRoute(name: string): void { activeRoute = name; const key = routeFor(name); location.hash = selectedProject && groups.some(group => (group.key === 'development' || group.key === 'source') && group.items.some(item => item.route === key)) ? `#/p/${selectedProject.id}/${key}` : `#/${key}`; }
@@ -110,6 +121,10 @@
       location.replace('#/overview');
       return;
     }
+    // Crew tabs (#205): `#/agents/<tab>`; the former Monitoring pages `#/health` and `#/recovery` resolve to their Crew tab
+    if ((key === 'health' || key === 'recovery') && parts.at(-2) !== 'agents') { location.replace(crewHash(key)); return; }
+    if (parts.at(-2) === 'agents' && isCrewTab(key)) { crewTab = key; activeRoute = 'Agents'; return; }
+    if (key === 'agents') crewTab = 'members';
     activeRoute = routeNames.get(key) ?? 'Overview';
     if (parts[0] === 'p' && parts[1]) {
       const project = projects.find(item => item.id === parts[1]);
@@ -121,7 +136,7 @@
   function applyPreferences(): void { document.documentElement.dataset.theme = theme; document.documentElement.lang = locale; localStorage.setItem('crewbit.theme', theme); localStorage.setItem('crewbit.locale', locale); }
   function toggleTheme(): void { theme = theme === 'dark' ? 'light' : 'dark'; applyPreferences(); }
   function toggleLocale(): void { locale = locale === 'en' ? 'id' : 'en'; applyPreferences(); }
-  function label(name: string): string { if (locale === 'en') return ({ Agents:'Crew', 'Agent Health':'Crew Health' } as Record<string,string>)[name] ?? name; const labels: Record<string,string> = { Overview:'Ringkasan', Projects:'Proyek', 'PRD Studio':'Studio PRD', 'Prototype Studio':'Studio Prototipe', Kanban:'Kanban', Roadmap:'Peta Jalan', 'Wiki Codebase':'Wiki Kode', Repository:'Repositori', Issues:'Isu', Branches:'Cabang', 'Pull Requests':'Pull Request', 'CI/CD':'CI/CD', Releases:'Rilis', 'Template Library':'Pustaka Template', 'Knowledge Base':'Basis Pengetahuan', 'Project History':'Riwayat Proyek', Agents:'Crew', Skills:'Keahlian', Workflows:'Alur Kerja', 'Agent Health':'Kesehatan Crew', 'Recovery Center':'Pusat Pemulihan', 'Execution Logs':'Log Eksekusi', 'Token & Cost Usage':'Penggunaan Token & Biaya', 'Resource Monitor':'Monitor Sumber Daya', Integrations:'Integrasi', Settings:'Pengaturan' }; return labels[name] ?? name; }
+  function label(name: string): string { if (locale === 'en') return ({ Agents:'Crew' } as Record<string,string>)[name] ?? name; const labels: Record<string,string> = { Overview:'Ringkasan', Projects:'Proyek', 'PRD Studio':'Studio PRD', 'Prototype Studio':'Studio Prototipe', Kanban:'Kanban', Roadmap:'Peta Jalan', 'Wiki Codebase':'Wiki Kode', Repository:'Repositori', Issues:'Isu', Branches:'Cabang', 'Pull Requests':'Pull Request', 'CI/CD':'CI/CD', Releases:'Rilis', 'Template Library':'Pustaka Template', 'Knowledge Base':'Basis Pengetahuan', 'Project History':'Riwayat Proyek', Agents:'Crew', Skills:'Keahlian', Workflows:'Alur Kerja', 'Execution Logs':'Log Eksekusi', 'Token & Cost Usage':'Penggunaan Token & Biaya', 'Resource Monitor':'Monitor Sumber Daya', Integrations:'Integrasi', Settings:'Pengaturan' }; return labels[name] ?? name; }
   void agentRegistry; void prd; void prdVersions; void prdProblem; void roadmapTasks; void scmConnection; void prototypePages; void editorZoom;
 
 
@@ -339,7 +354,7 @@
       cancel={() => { draft = undefined; error = ''; }} />
   {/if}
   <main id="work" class="frame" tabindex="-1">
-    {#if activeRoute !== 'Overview' && activeRoute !== 'Projects' && activeRoute !== 'Kanban' && activeRoute !== 'PRD Studio' && activeRoute !== 'Roadmap' && activeRoute !== 'Prototype Studio' && activeRoute !== 'Wiki Codebase' && activeRoute !== 'Repository' && activeRoute !== 'Pull Requests' && activeRoute !== 'Issues' && activeRoute !== 'Branches' && activeRoute !== 'CI/CD' && activeRoute !== 'Releases' && activeRoute !== 'Knowledge Base' && activeRoute !== 'Project History' && activeRoute !== 'Template Library' && !['Agents','Skills','Workflows','Agent Health','Recovery Center','Token & Cost Usage','Execution Logs','Resource Monitor','Integrations','Settings'].includes(activeRoute)}
+    {#if activeRoute !== 'Overview' && activeRoute !== 'Projects' && activeRoute !== 'Kanban' && activeRoute !== 'PRD Studio' && activeRoute !== 'Roadmap' && activeRoute !== 'Prototype Studio' && activeRoute !== 'Wiki Codebase' && activeRoute !== 'Repository' && activeRoute !== 'Pull Requests' && activeRoute !== 'Issues' && activeRoute !== 'Branches' && activeRoute !== 'CI/CD' && activeRoute !== 'Releases' && activeRoute !== 'Knowledge Base' && activeRoute !== 'Project History' && activeRoute !== 'Template Library' && !['Agents','Skills','Workflows','Token & Cost Usage','Execution Logs','Resource Monitor','Integrations','Settings'].includes(activeRoute)}
       <div class="page-heading od-row between wrap g16">
         <h1 tabindex="-1">{label(activeRoute)}</h1>
         <div class="od-cluster g12">
@@ -433,10 +448,8 @@
       {#key [activeRoute,selectedProject?.id].join(':')}<Telemetry logs={activeRoute==='Execution Logs'} {locale} {projects} initial={selectedProject?.id}/>{/key}
     {:else if activeRoute==='Token & Cost Usage'}
       {#key selectedProject?.id}<Usage {locale} {projects} initial={selectedProject?.id}/>{/key}
-    {:else if activeRoute==='Agent Health'||activeRoute==='Recovery Center'}
-      {#key activeRoute}<Monitoring health={activeRoute==='Agent Health'} {locale} {navigate}/>{/key}
     {:else if activeRoute==='Agents'}
-      {#await import('./Crew.svelte') then {default:Crew}}<Crew {locale} reauth={()=>{clearProject();projects=[];view='login';}}/>{/await}
+      {#await import('./CrewPage.svelte') then {default:CrewPage}}<CrewPage {locale} tab={crewTab} {navigate} selectTab={openCrewTab} reauth={()=>{clearProject();projects=[];view='login';}}/>{/await}
     {:else if activeRoute==='Skills'}
       {#await import('./Skills.svelte') then {default:Skills}}<Skills {locale} reauth={()=>{clearProject();projects=[];view='login';}}/>{/await}
     {:else if activeRoute==='Agents'||activeRoute==='Workflows'}

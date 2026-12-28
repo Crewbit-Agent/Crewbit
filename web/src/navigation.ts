@@ -20,9 +20,7 @@ export const groups = [
     {"route": "roadmap", "label": ["Roadmap", "Peta Jalan"], "icon": "route"},
     {"route": "wiki", "label": ["Wiki Codebase", "Wiki Codebase"], "icon": "book-open"},
   ] },
-  { "key": "monitoring", "home": "health", "icon": "activity", "label": ["Monitoring", "Pemantauan"], items: [
-    {"route": "health", "label": ["Crew Health", "Kesehatan Crew"], "icon": "heart-pulse"},
-    {"route": "recovery", "label": ["Recovery Center", "Pusat Pemulihan"], "icon": "shield-alert"},
+  { "key": "monitoring", "home": "logs", "icon": "activity", "label": ["Monitoring", "Pemantauan"], items: [
     {"route": "logs", "label": ["Execution Logs", "Log Eksekusi"], "icon": "logs"},
     {"route": "usage", "label": ["Token & Cost", "Token & Biaya"], "icon": "wallet"},
     {"route": "resources", "label": ["Resource Monitor", "Monitor Resource"], "icon": "cpu"},

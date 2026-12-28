@@ -5237,6 +5237,392 @@
         }
       }
     },
+      "/api/v1/crew-health": {
+        "get": {
+          "summary": "Owner-only: Crew-Member-centric operational health derived from persisted state (no provider probe)",
+          "parameters": [
+            {
+              "name": "q",
+              "required": false,
+              "schema": {
+                "type": "string"
+              },
+              "in": "query"
+            },
+            {
+              "name": "config",
+              "required": false,
+              "schema": {
+                "type": "string"
+              },
+              "in": "query"
+            },
+            {
+              "name": "availability",
+              "required": false,
+              "schema": {
+                "type": "string"
+              },
+              "in": "query"
+            },
+            {
+              "name": "activity",
+              "required": false,
+              "schema": {
+                "type": "string"
+              },
+              "in": "query"
+            },
+            {
+              "name": "attention",
+              "required": false,
+              "schema": {
+                "type": "boolean"
+              },
+              "in": "query"
+            },
+            {
+              "name": "days",
+              "required": false,
+              "schema": {
+                "type": "integer"
+              },
+              "in": "query"
+            },
+            {
+              "name": "offset",
+              "required": false,
+              "schema": {
+                "type": "integer"
+              },
+              "in": "query"
+            },
+            {
+              "name": "limit",
+              "required": false,
+              "schema": {
+                "type": "integer"
+              },
+              "in": "query"
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "OK",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/CrewHealthList"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/v1/crew-health/{id}": {
+        "get": {
+          "summary": "Owner-only: health detail for one Crew Member",
+          "parameters": [
+            {
+              "name": "id",
+              "required": true,
+              "schema": {
+                "type": "string"
+              },
+              "in": "path"
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "OK",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/CrewHealthDetail"
+                  }
+                }
+              }
+            },
+            "404": {
+              "description": "Not found"
+            }
+          }
+        }
+      },
+      "/api/v1/crew-recovery/incidents": {
+        "get": {
+          "summary": "Owner-only: bounded, filterable Crew recovery incidents (failed or interrupted executions)",
+          "parameters": [
+            {
+              "name": "q",
+              "required": false,
+              "schema": {
+                "type": "string"
+              },
+              "in": "query"
+            },
+            {
+              "name": "crew_id",
+              "required": false,
+              "schema": {
+                "type": "string"
+              },
+              "in": "query"
+            },
+            {
+              "name": "project_id",
+              "required": false,
+              "schema": {
+                "type": "string"
+              },
+              "in": "query"
+            },
+            {
+              "name": "category",
+              "required": false,
+              "schema": {
+                "type": "string"
+              },
+              "in": "query"
+            },
+            {
+              "name": "eligibility",
+              "required": false,
+              "schema": {
+                "type": "string"
+              },
+              "in": "query"
+            },
+            {
+              "name": "review",
+              "required": false,
+              "schema": {
+                "type": "string"
+              },
+              "in": "query"
+            },
+            {
+              "name": "range",
+              "required": false,
+              "schema": {
+                "type": "string"
+              },
+              "in": "query"
+            },
+            {
+              "name": "offset",
+              "required": false,
+              "schema": {
+                "type": "integer"
+              },
+              "in": "query"
+            },
+            {
+              "name": "limit",
+              "required": false,
+              "schema": {
+                "type": "integer"
+              },
+              "in": "query"
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "OK",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/RecoveryIncidentPage"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/v1/crew-recovery/incidents/{id}": {
+        "get": {
+          "summary": "Owner-only: incident detail with events, budget consumption and recovery capability",
+          "parameters": [
+            {
+              "name": "id",
+              "required": true,
+              "schema": {
+                "type": "string"
+              },
+              "in": "path"
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "OK",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/RecoveryIncidentDetail"
+                  }
+                }
+              }
+            },
+            "404": {
+              "description": "Not found"
+            }
+          }
+        }
+      },
+      "/api/v1/crew-recovery/incidents/{id}/acknowledge": {
+        "post": {
+          "summary": "Owner-only: mark an incident reviewed (never changes the execution)",
+          "parameters": [
+            {
+              "name": "id",
+              "required": true,
+              "schema": {
+                "type": "string"
+              },
+              "in": "path"
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "OK",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/RecoveryIncidentDetail"
+                  }
+                }
+              }
+            },
+            "409": {
+              "description": "Refused (stable reason code in field_errors)"
+            },
+            "404": {
+              "description": "Not found"
+            }
+          }
+        }
+      },
+      "/api/v1/crew-recovery/incidents/{id}/resolve": {
+        "post": {
+          "summary": "Owner-only: mark an incident resolved with an optional reason",
+          "parameters": [
+            {
+              "name": "id",
+              "required": true,
+              "schema": {
+                "type": "string"
+              },
+              "in": "path"
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "OK",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/RecoveryIncidentDetail"
+                  }
+                }
+              }
+            },
+            "409": {
+              "description": "Refused (stable reason code in field_errors)"
+            },
+            "404": {
+              "description": "Not found"
+            }
+          },
+          "requestBody": {
+            "required": false,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryReviewRequest"
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/v1/crew-recovery/incidents/{id}/retry": {
+        "post": {
+          "summary": "Owner-only: start a NEW linked execution after validation and cost confirmation",
+          "parameters": [
+            {
+              "name": "id",
+              "required": true,
+              "schema": {
+                "type": "string"
+              },
+              "in": "path"
+            }
+          ],
+          "responses": {
+            "202": {
+              "description": "OK",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/CrewExecution"
+                  }
+                }
+              }
+            },
+            "409": {
+              "description": "Refused (stable reason code in field_errors)"
+            },
+            "404": {
+              "description": "Not found"
+            }
+          },
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryRetryRequest"
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/v1/crew-recovery/incidents/{id}/resume": {
+        "post": {
+          "summary": "Owner-only: always refused (RESUME_UNSUPPORTED); no production runner can resume",
+          "parameters": [
+            {
+              "name": "id",
+              "required": true,
+              "schema": {
+                "type": "string"
+              },
+              "in": "path"
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "OK",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/RecoveryIncidentDetail"
+                  }
+                }
+              }
+            },
+            "409": {
+              "description": "Refused (stable reason code in field_errors)"
+            },
+            "404": {
+              "description": "Not found"
+            }
+          }
+        }
+      },
     "/api/v1/crew-policy": {
       "get": {
         "summary": "Owner-only: workspace autonomy policy (deny by default)",
@@ -9281,7 +9667,609 @@
           }
         }
       },
-      "CrewExecution": {
+        "CrewHealthItem": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "role",
+          "enabled",
+          "configuration",
+          "availability",
+          "activity",
+          "incidents",
+          "attention",
+          "history",
+          "usage"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "avatar": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "responsibilities": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "manager_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "attention": {
+            "type": "boolean"
+          },
+          "engine": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "brain": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "fallback": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "compatibility": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "configuration": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "availability": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "activity": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "latest_execution": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "incidents": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "history": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "usage": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        }
+      },
+      "CrewHealthOverview": {
+        "type": "object",
+        "required": [
+          "total",
+          "ready",
+          "working",
+          "idle",
+          "attention",
+          "unresolved_incidents"
+        ],
+        "properties": {
+          "total": {
+            "type": "integer"
+          },
+          "ready": {
+            "type": "integer"
+          },
+          "working": {
+            "type": "integer"
+          },
+          "idle": {
+            "type": "integer"
+          },
+          "attention": {
+            "type": "integer"
+          },
+          "unresolved_incidents": {
+            "type": "integer"
+          }
+        }
+      },
+      "CrewHealthList": {
+        "type": "object",
+        "required": [
+          "overview",
+          "items",
+          "total",
+          "period_days",
+          "observed_at"
+        ],
+        "properties": {
+          "overview": {
+            "$ref": "#/components/schemas/CrewHealthOverview"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CrewHealthItem"
+            }
+          },
+          "total": {
+            "type": "integer"
+          },
+          "period_days": {
+            "type": "integer"
+          },
+          "observed_at": {
+            "type": "integer"
+          }
+        }
+      },
+      "CrewHealthDetail": {
+        "type": "object",
+        "required": [
+          "item",
+          "observed_at"
+        ],
+        "properties": {
+          "item": {
+            "$ref": "#/components/schemas/CrewHealthItem"
+          },
+          "skills": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "tools": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "grants": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "runner": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "recent_incidents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecoveryIncident"
+            }
+          },
+          "observed_at": {
+            "type": "integer"
+          }
+        }
+      },
+      "RecoveryIncident": {
+        "type": "object",
+        "required": [
+          "id",
+          "crew_id",
+          "crew_name",
+          "project_id",
+          "execution_state",
+          "category",
+          "eligibility",
+          "review_state",
+          "occurred_at",
+          "retries"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "crew_id": {
+            "type": "string"
+          },
+          "crew_name": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "task_ref": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "engine_kind": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "brain_integration_id": {
+            "type": "string"
+          },
+          "active_brain_integration_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "active_model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fallback_enabled": {
+            "type": "boolean"
+          },
+          "fallback_used": {
+            "type": "boolean"
+          },
+          "execution_state": {
+            "type": "string",
+            "enum": [
+              "failed",
+              "interrupted"
+            ]
+          },
+          "outcome_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "category": {
+            "type": "string"
+          },
+          "eligibility": {
+            "type": "string",
+            "enum": [
+              "recoverable",
+              "conditional",
+              "not_recoverable",
+              "owner_action",
+              "unavailable"
+            ]
+          },
+          "retry_blocked": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "side_effects": {
+            "type": "string"
+          },
+          "occurred_at": {
+            "type": "integer"
+          },
+          "retry_of": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "retries": {
+            "type": "integer"
+          },
+          "review_state": {
+            "type": "string",
+            "enum": [
+              "unacknowledged",
+              "acknowledged",
+              "resolved"
+            ]
+          },
+          "acknowledged_at": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "acknowledged_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resolved_at": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "resolved_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resolution_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "RecoveryIncidentDetail": {
+        "type": "object",
+        "required": [
+          "id",
+          "crew_id",
+          "crew_name",
+          "project_id",
+          "execution_state",
+          "category",
+          "eligibility",
+          "review_state",
+          "occurred_at",
+          "retries",
+          "events",
+          "resume",
+          "checkpoint_present"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "crew_id": {
+            "type": "string"
+          },
+          "crew_name": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "task_ref": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "engine_kind": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "brain_integration_id": {
+            "type": "string"
+          },
+          "active_brain_integration_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "active_model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fallback_enabled": {
+            "type": "boolean"
+          },
+          "fallback_used": {
+            "type": "boolean"
+          },
+          "execution_state": {
+            "type": "string",
+            "enum": [
+              "failed",
+              "interrupted"
+            ]
+          },
+          "outcome_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "category": {
+            "type": "string"
+          },
+          "eligibility": {
+            "type": "string",
+            "enum": [
+              "recoverable",
+              "conditional",
+              "not_recoverable",
+              "owner_action",
+              "unavailable"
+            ]
+          },
+          "retry_blocked": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "side_effects": {
+            "type": "string"
+          },
+          "occurred_at": {
+            "type": "integer"
+          },
+          "retry_of": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "retries": {
+            "type": "integer"
+          },
+          "review_state": {
+            "type": "string",
+            "enum": [
+              "unacknowledged",
+              "acknowledged",
+              "resolved"
+            ]
+          },
+          "acknowledged_at": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "acknowledged_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resolved_at": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "resolved_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resolution_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CrewExecutionEvent"
+            }
+          },
+          "provider_failures": {
+            "type": "integer"
+          },
+          "limits": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "consumed": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "retry_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "checkpoint_present": {
+            "type": "boolean"
+          },
+          "resume": {
+            "type": "object",
+            "required": [
+              "available",
+              "reason"
+            ],
+            "properties": {
+              "available": {
+                "type": "boolean"
+              },
+              "reason": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "RecoveryIncidentPage": {
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "truncated"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecoveryIncident"
+            }
+          },
+          "total": {
+            "type": "integer"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        }
+      },
+      "RecoveryReviewRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 500
+          }
+        }
+      },
+      "RecoveryRetryRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task",
+          "confirm_cost"
+        ],
+        "properties": {
+          "task": {
+            "type": "string"
+          },
+          "confirm_cost": {
+            "type": "boolean"
+          },
+          "max_duration_s": {
+            "type": "integer"
+          },
+          "max_requests": {
+            "type": "integer"
+          },
+          "max_tokens": {
+            "type": "integer"
+          },
+          "max_fallbacks": {
+            "type": "integer"
+          }
+        }
+      },
+    "CrewExecution": {
         "type": "object",
         "description": "One owner-authorised Crew execution: attribution, lifecycle and cumulative accounting. No prompt text, credentials or provider payloads.",
         "properties": {
@@ -9419,6 +10407,12 @@
           "finished_at": {
             "type": [
               "integer",
+              "null"
+            ]
+          },
+          "retry_of": {
+            "type": [
+              "string",
               "null"
             ]
           }
