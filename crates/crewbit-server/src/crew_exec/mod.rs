@@ -176,6 +176,8 @@ pub struct Hub {
     grants: Mutex<HashMap<String, Arc<Grant>>>,
     runners: Mutex<HashMap<String, Arc<dyn Runner>>>,
     pub max_active: i64,
+    /// Raised once for every execution that reached a terminal state; the scheduler settles claims and budgets on it.
+    pub finished: Notify,
 }
 
 fn digest(token: &str) -> String {
@@ -211,6 +213,7 @@ impl Hub {
             grants: Mutex::default(),
             runners: Mutex::default(),
             max_active: MAX_ACTIVE,
+            finished: Notify::new(),
         })
     }
     pub fn register_runner(&self, engine_kind: &str, r: Arc<dyn Runner>) {
@@ -560,6 +563,7 @@ impl Hub {
         hub.drop_grant(&token);
         let _ = CrewExecRepository::finish(&hub.pool, &lease, state, code).await;
         hub.announce_finish(&id, state, code).await;
+        hub.finished.notify_one();
     }
 
     /// One in-app notification per terminal state (never per token or provider request) and one when the

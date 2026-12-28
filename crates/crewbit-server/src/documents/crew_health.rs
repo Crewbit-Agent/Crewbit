@@ -171,6 +171,7 @@ struct Data {
     stats: HashMap<String, Stats>,
     unresolved: HashMap<String, (i64, Option<i64>)>,
     schedules: HashMap<String, crewbit_store::repo::crew_schedule::ScheduleRow>,
+    runtime: super::crew_schedule::Runtime,
 }
 
 async fn gather(s: &DocumentRouteState, days: i64) -> Result<Data, crewbit_store::StoreError> {
@@ -233,6 +234,7 @@ async fn gather(s: &DocumentRouteState, days: i64) -> Result<Data, crewbit_store
             .collect(),
         stats,
         schedules: crewbit_store::repo::crew_schedule::CrewScheduleRepository::all(pool).await?,
+        runtime: super::crew_schedule::Runtime::load(s).await,
         unresolved: CrewRecoveryRepository::unresolved_by_crew(pool)
             .await?
             .into_iter()
@@ -271,7 +273,8 @@ fn item(s: &DocumentRouteState, d: &Data, c: &CrewDetail) -> Value {
         d.schedules.get(&m.id).cloned().unwrap_or_else(|| {
             crewbit_store::repo::crew_schedule::ScheduleRow::manual_default(&m.id)
         });
-    let scheduling = super::crew_schedule::scheduling(&sched, m.enabled, d.now);
+    let scheduling =
+        super::crew_schedule::scheduling(&sched, m.enabled, d.now, &d.runtime.ext(&m.id));
     json!({
         // a fourth, independent dimension: Off duty / Paused are schedule facts, never failures or attention
         "scheduling": scheduling,

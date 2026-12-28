@@ -5,6 +5,7 @@ mod crew;
 mod crew_health;
 mod crew_run;
 mod crew_schedule;
+mod crew_scheduler;
 mod library;
 mod monitoring;
 mod skill_import;
@@ -30,14 +31,20 @@ pub struct DocumentRouteState {
     pub auth: Arc<AuthState>,
     pub skills: Arc<skill_import::SkillEnv>,
     pub hub: Arc<crate::crew_exec::Hub>,
+    pub scheduler: Arc<crate::scheduler::Scheduler>,
 }
 impl DocumentRouteState {
     #[must_use]
-    pub fn new(auth: Arc<AuthState>, hub: Arc<crate::crew_exec::Hub>) -> Self {
+    pub fn new(
+        auth: Arc<AuthState>,
+        hub: Arc<crate::crew_exec::Hub>,
+        scheduler: Arc<crate::scheduler::Scheduler>,
+    ) -> Self {
         Self {
             auth,
             skills: Arc::new(skill_import::SkillEnv::from_env()),
             hub,
+            scheduler,
         }
     }
 }
@@ -166,6 +173,7 @@ pub fn routes(state: DocumentRouteState) -> Router {
         .nest("/api/v1/crew-health", crew_health::health_routes())
         .nest("/api/v1/crew-recovery", crew_health::recovery_routes())
         .nest("/api/v1/crew-schedule", crew_schedule::routes())
+        .nest("/api/v1/crew-scheduler", crew_scheduler::routes())
         .nest("/api/v1/crew", crew::routes())
         .nest("/api/v1/workflows", automation::routes("workflows"))
         .route(

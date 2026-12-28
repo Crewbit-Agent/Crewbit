@@ -21,7 +21,9 @@ async function audit(page: Page) {
       if (!shown(b) || b.closest('.bottom-nav, dialog:not([open])')) continue;
       const br = b.getBoundingClientRect(), name = (b.getAttribute('data-action') || b.className) + ' "' + (b.textContent || '').trim().slice(0, 24) + '"';
       const icons = [...b.querySelectorAll(':scope > .od-icon')].filter(shown);
-      const label = !(b.textContent || '').trim() ? null : (b.querySelector(':scope > span:not(.od-icon)') ?? b);
+      // the bell's unread counter is an aria-hidden decoration badge positioned over the icon, never a label
+      const own = [...b.childNodes].filter(n => !(n instanceof Element && n.getAttribute('aria-hidden') === 'true')).map(n => n.textContent || '').join('').trim();
+      const label = !own ? null : (b.querySelector(':scope > span:not(.od-icon):not([aria-hidden=true])') ?? b);
       const range = document.createRange(); range.selectNodeContents(label && label !== b ? label : b);
       const lines = [...range.getClientRects()].filter(r => r.width > 0);
       const lr = label && lines.length ? range.getBoundingClientRect() : null;

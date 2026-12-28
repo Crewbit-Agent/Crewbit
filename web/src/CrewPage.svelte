@@ -20,7 +20,7 @@
       <div class="od-field g4"><div class="od-row g12"><h1 tabindex="-1">Crew</h1></div>
         <p class="muted">{tab==='organization'?(en?'Who reports to whom, from the reporting lines you configured.':'Siapa melapor kepada siapa, berdasarkan garis pelaporan yang Anda atur.')
           :tab==='health'?(en?'Per Crew Member: configuration, availability and activity from recorded state. No provider is contacted to compute it.':'Per Crew Member: konfigurasi, ketersediaan, dan aktivitas dari status tercatat. Tidak ada provider yang dihubungi untuk menghitungnya.')
-          :tab==='schedule'?(en?'Operating mode and working schedule per Crew Member. Saved configuration only; nothing starts automatically yet.':'Mode operasi dan jadwal kerja per Crew Member. Hanya konfigurasi tersimpan; belum ada yang dimulai otomatis.')
+          :tab==='schedule'?(en?'Operating mode, working schedule and automatic-execution authorization per Crew Member. Nothing starts without your authorization.':'Mode operasi, jadwal kerja, dan otorisasi eksekusi otomatis per Crew Member. Tidak ada yang dimulai tanpa otorisasi Anda.')
           :(en?'Failed or interrupted executions that may need your decision. Nothing is recovered automatically.':'Eksekusi gagal atau terputus yang mungkin perlu keputusan Anda. Tidak ada yang dipulihkan otomatis.')}</p></div>
     </div>
     <CrewTabs {tab} {en} on:select={e=>selectTab(e.detail)}/>

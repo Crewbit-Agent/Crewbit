@@ -5,7 +5,8 @@ import { signIn, snap } from './ui-regressions';
 // Crew working schedule foundation (#207, Slice 1). Registered from foundation.spec.ts (shared disposable server).
 // Everything goes through the real UI and API against the real database: Crew Members are created and removed through
 // the product API. Nothing here starts an execution; there is no Engine, provider or billable request involved, and
-// no scheduler exists yet (the API says so: dispatch.active=false). Fixture-style verification, not live acceptance.
+// the scheduler runs in the server but no Engine/provider is configured here, so no work can start. Fixture-style
+// verification, not live acceptance.
 const secret = process.env.CREWBIT_E2E_OWNER!;
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -60,7 +61,7 @@ export function registerCrewScheduleTests() {
         await relogin(page); // API setup rotated the session token; the UI signs in itself to be able to write
         await page.goto('/#/agents/schedule');
         await expect(page.locator('[data-crew-tab=schedule]')).toHaveAttribute('aria-selected', 'true');
-        await expect(page.locator('[data-schedule-dispatch]')).toContainText('Automatic dispatch is not active');
+        await expect(page.locator('[data-schedule-dispatch]')).toContainText('Automatic dispatch is active');
         // every existing and new Crew Member is Manual, not scheduled, and has no stored row
         await expect(card(page, a)).toHaveAttribute('data-mode', 'manual');
         await expect(card(page, a).locator('[data-s-duty]')).toHaveAttribute('data-s-duty', 'not_scheduled');
@@ -69,7 +70,7 @@ export function registerCrewScheduleTests() {
         const initial = await (await page.request.get(`/api/v1/crew-schedule/${a}`)).json();
         expect(initial.item.schedule).toMatchObject({ mode: 'manual', persisted: false, row_version: 0, paused: false });
         expect(initial.item.schedule.heartbeat).toMatchObject({ enabled: false, last_at: null, next_at: null, last_outcome: null });
-        expect(initial.item.dispatch).toEqual({ active: false, reason: 'SCHEDULER_NOT_AVAILABLE' });
+        expect(initial.item.dispatch).toMatchObject({ active: false, reason: 'MANUAL_MODE', global_paused: false });
         expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 
         // ---- editor: Manual shows no schedule fields; Scheduled reveals them; Autonomous requires explicit confirmation
@@ -143,7 +144,7 @@ export function registerCrewScheduleTests() {
         await expect(hist.locator('[data-schedule-history-list] li')).toHaveCount(3);
         await expect(hist.locator('[data-schedule-history-list] li').first()).toContainText('Automatic operation resumed');
         await expect(hist.locator('[data-schedule-history-list] li').last()).toContainText('Manual → Scheduled');
-        await expect(hist).toContainText('none have been recorded');
+        await expect(hist.locator('[data-heartbeat-empty]')).toBeVisible(); // a Manual→Scheduled member without Heartbeat is never evaluated for one
         await page.keyboard.press('Escape');
 
         // ---- filters
@@ -254,6 +255,142 @@ export function registerCrewScheduleTests() {
       }
     });
 
+    test('scheduler (slice 2): authorization, assignment, Heartbeat evidence, global pause, revocation and Members indicator', async ({ page, baseURL }) => {
+      const origin = new URL(baseURL!).origin;
+      await signIn(page, origin);
+      const h = await headersFor(page, origin);
+      const made: string[] = [];
+      let task = '';
+      let project = '';
+      try {
+        const mk = async (name: string) => {
+          const r = await page.request.post('/api/v1/crew', { headers: h, data: { name, responsibilities: 'Does the work.' } });
+          expect(r.status()).toBe(201);
+          const id = (await r.json()).id as string;
+          made.push(id);
+          return id;
+        };
+        const a = await mk('Auth Ada');
+        const pr = await page.request.post('/api/v1/projects', { headers: h, data: { name: 'Sched Project', slug: 'sched-project' } });
+        expect(pr.status()).toBe(201);
+        project = (await pr.json()).id as string;
+        const tr = await page.request.post(`/api/v1/projects/${project}/tasks`, { headers: h, data: { title: 'Write the weekly report', lane: 'backlog', priority: 'high', acceptance: [], dependencies: [] } });
+        expect(tr.status()).toBe(201);
+        task = (await tr.json()).id as string;
+        // 24/7 Scheduled with a Heartbeat; saving asks the scheduler for one evaluation
+        const sv = await page.request.put(`/api/v1/crew-schedule/${a}`, { headers: h, data: { row_version: 0, mode: 'scheduled', all_day: true, time_zone: 'UTC', heartbeat: { enabled: true, interval_s: 300 } } });
+        expect(sv.status()).toBe(200);
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await relogin(page);
+
+        // the shared scheduler loop evaluated the member on its own: Stage A found nothing, so nothing started
+        await expect.poll(async () => (await (await page.request.get(`/api/v1/crew-schedule/${a}`)).json()).item.schedule.heartbeat.last_outcome, { timeout: 20_000 }).toBe('authorization_required');
+        let item = (await (await page.request.get(`/api/v1/crew-schedule/${a}`)).json()).item;
+        expect(item.dispatch).toMatchObject({ active: false, reason: 'AUTHORIZATION_REQUIRED' });
+        expect(item.authorization).toMatchObject({ authorized: false, configured: false });
+        expect(((await (await page.request.get(`/api/v1/crew-executions?crew_id=${a}`)).json()).items ?? [])).toHaveLength(0);
+
+        await page.goto('/#/agents/schedule');
+        await expect(page.locator('[data-schedule-dispatch]')).toHaveAttribute('data-dispatch-active', 'true');
+        await expect(card(page, a).locator('[data-s-outcome]')).toHaveAttribute('data-s-outcome', 'authorization_required');
+        await expect(card(page, a).locator('[data-s-auth]')).toHaveAttribute('data-s-auth', 'none');
+        await expect(card(page, a).locator('[data-s-dispatch]')).toContainText('Needs your authorization');
+
+        // ---- authorization dialog: validation first, then save
+        await card(page, a).locator('[data-action=csAuth]').click();
+        const dlg = page.locator('dialog[open][aria-labelledby=cs-auth-title]');
+        await expect(dlg).toBeVisible();
+        await expect(dlg.locator(`[data-policy-project="${project}"]`)).toBeAttached(); // projects load asynchronously
+        await dlg.locator('[data-action=csAuthSave]').click();
+        await expect(dlg.locator('#cs-p-proj-err')).toBeVisible();
+        expect((await page.request.get(`/api/v1/crew-scheduler/policy/${a}`)).status()).toBe(200);
+        expect((await (await page.request.get(`/api/v1/crew-scheduler/policy/${a}`)).json()).policy).toBeNull();
+        await dlg.locator(`[data-policy-project="${project}"]`).check({ force: true });
+        await dlg.locator('input[type=number]').nth(1).fill('9999'); // per-execution requests above the period budget
+        await dlg.locator('[data-action=csAuthSave]').click();
+        await expect(dlg.locator('[data-auth-form-error], .field-error').first()).toBeVisible();
+        await dlg.locator('input[type=number]').nth(1).fill('30');
+        // assign: assigning is the owner's approval for the task to start
+        await dlg.locator('[data-assign-select]').selectOption(task);
+        await dlg.locator('[data-action=csAssign]').click();
+        await expect(dlg.locator('[data-assigned-work] li')).toContainText('Write the weekly report');
+        await dlg.evaluate(el => Promise.all(el.getAnimations({ subtree: true }).map(x => x.finished)));
+        expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+        await shot(page, 'schedule-authorization-en-dark-1440');
+        await dlg.locator('[data-action=csAuthSave]').click();
+        await expect(page.locator('[data-schedule-notice]')).toContainText('saved for Auth Ada');
+        const pol = (await (await page.request.get(`/api/v1/crew-scheduler/policy/${a}`)).json()).policy;
+        expect(pol).toMatchObject({ authorized: true, revision: 1, projects: [project] });
+        const tasks = await (await page.request.get(`/api/v1/crew-scheduler/tasks?crew_id=${a}`)).json();
+        expect(tasks.assigned.map((t: Json) => [t.id, t.status, t.lane])).toEqual([[task, 'ready', 'planned']]);
+
+        // the policy change woke the scheduler: with authorization and a ready task it tried to start it, and failed
+        // closed because this member has no Engine/Brain (nothing ran, nothing billable)
+        await expect.poll(async () => (await (await page.request.get(`/api/v1/crew-schedule/${a}`)).json()).item.schedule.heartbeat.last_outcome, { timeout: 20_000 }).toBe('dispatch_failed');
+        item = (await (await page.request.get(`/api/v1/crew-schedule/${a}`)).json()).item;
+        expect(item.schedule.heartbeat.blocked_code).toBe('CREW_NOT_CONFIGURED');
+        expect(item.dispatch.reason).toBe('BLOCKED:CREW_NOT_CONFIGURED');
+        expect(((await (await page.request.get(`/api/v1/crew-executions?crew_id=${a}`)).json()).items ?? [])).toHaveLength(0);
+        const t2 = (await (await page.request.get(`/api/v1/crew-scheduler/tasks?crew_id=${a}`)).json()).assigned[0];
+        expect([t2.status, t2.lane]).toEqual(['ready', 'planned']); // the claim was released, the task is untouched
+
+        // ---- Heartbeat history is real, newest first, and paginates
+        await page.reload();
+        await card(page, a).locator('[data-action=csHistory]').click();
+        const hist = page.locator('dialog[open][aria-labelledby=cs-hist-title]');
+        await expect(hist.locator('[data-heartbeat-list] li').first()).toContainText('Could not start');
+        await page.keyboard.press('Escape');
+        await relogin(page); // a reload drops the in-memory CSRF token; write below needs a fresh UI session
+        await page.goto('/#/agents/schedule');
+        const hb = await (await page.request.get(`/api/v1/crew-scheduler/heartbeat/${a}?limit=2`)).json();
+        expect(hb.items.length).toBeGreaterThan(0);
+        expect(hb.items[0].outcome).toBe('dispatch_failed');
+
+        // ---- global pause / resume (never alters a schedule; manual starts stay possible)
+        const [paused] = await Promise.all([page.waitForResponse(r => r.url().includes('/api/v1/crew-scheduler/pause')), page.locator('[data-action=csGlobalPause]').click()]);
+        expect(paused.status(), await paused.text()).toBe(200);
+        await expect(page.locator('[data-schedule-dispatch]')).toHaveAttribute('data-dispatch-active', 'false');
+        await expect(page.locator('[data-schedule-dispatch]')).toContainText('paused for the workspace');
+        expect((await (await page.request.get('/api/v1/crew-scheduler')).json()).dispatch).toMatchObject({ active: false, global_paused: true, reason: 'GLOBAL_PAUSED' });
+        expect((await (await page.request.get(`/api/v1/crew-schedule/${a}`)).json()).item.schedule).toMatchObject({ mode: 'scheduled', paused: false, enabled: true });
+        await page.locator('[data-action=csGlobalResume]').click();
+        await expect(page.locator('[data-schedule-dispatch]')).toHaveAttribute('data-dispatch-active', 'true');
+
+        // ---- Members card: concise indicator linking to Schedule
+        await page.goto('/#/agents');
+        const badge = page.locator(`[data-crew-sched="${a}"]`);
+        await expect(badge).toContainText('Scheduled');
+        await expect(badge).toContainText('On duty');
+        await badge.click();
+        await expect(page.locator('[data-crew-tab=schedule]')).toHaveAttribute('aria-selected', 'true');
+
+        // ---- revoke: authority is gone at once
+        await card(page, a).locator('[data-action=csAuth]').click();
+        await dlg.locator('[data-action=csRevokeAsk]').click();
+        await expect(dlg.locator('[data-action=csRevoke]')).toBeVisible();
+        await dlg.locator('[data-action=csRevoke]').click();
+        await expect(page.locator('[data-schedule-notice]')).toContainText('Authorization revoked');
+        expect((await (await page.request.get(`/api/v1/crew-scheduler/policy/${a}`)).json()).policy).toMatchObject({ authorized: false });
+        await expect(card(page, a).locator('[data-s-auth]')).toHaveAttribute('data-s-auth', 'none');
+
+        // ---- a Crew Member cannot reach any of this (no execution token, no session): unauthenticated is refused
+        const anon = await page.context().browser()!.newContext({ baseURL });
+        const r = await anon.request.put(`/api/v1/crew-scheduler/policy/${a}`, {
+          headers: { origin },
+          data: { authorized: true, projects: [], priorities: ['low'], allow_unassigned: true, allow_events: true, row_version: 0,
+            per_execution: { max_duration_s: 60, max_requests: 5, max_tokens: 100, max_fallbacks: 0 }, per_period: { executions: 1, requests: 5, tokens: 100, fallbacks: 0 } },
+        });
+        expect([401, 403]).toContain(r.status());
+        await anon.close();
+      } finally {
+        await cleanup(page, origin, made);
+        if (task && project) {
+          const hh = await headersFor(page, origin);
+          await page.request.post(`/api/v1/projects/${project}/archive`, { headers: hh, data: { row_version: 1 } });
+        }
+      }
+    });
+
     test('Health shows scheduling as a separate dimension, Organization stays concise, and every viewport/locale works', async ({ page, baseURL }) => {
       const origin = new URL(baseURL!).origin;
       await signIn(page, origin);
@@ -316,7 +453,9 @@ export function registerCrewScheduleTests() {
         await expect(detail).toContainText('Autonomous');
         await expect(detail).toContainText('Paused');
         await expect(detail).toContainText('Asia/Jakarta');
-        await expect(detail).toContainText('None recorded');
+        // the scheduler may have evaluated this member once before it was paused; either way the text is a real record
+        await expect(detail.locator('[data-h-heartbeat-outcome]')).toHaveText(/None recorded|Authorization required/);
+        await expect(detail.locator('[data-h-dispatch]')).toHaveAttribute('data-h-dispatch', 'SCHEDULE_PAUSED');
         await shot(page, 'health-scheduling-en-dark-1440');
         await detail.locator('[data-action=chOpenSchedule]').click();
         await expect(page).toHaveURL(/#\/agents\/schedule$/);

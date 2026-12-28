@@ -1,4 +1,5 @@
-// Crew working schedule client (#207, Slice 1). Configuration and derived duty state only: no scheduler dispatches work yet.
+// Crew working schedule and scheduler client (#207). Slice 1: configuration and derived duty state. Slice 2: the shared
+// scheduler's state, per-Crew authorization policy, Heartbeat history and task assignment. Nothing here starts work itself.
 import { apiRequest } from './auth';
 import type { components } from './generated';
 
@@ -9,19 +10,25 @@ export type Day = (typeof DAYS)[number];
 export interface ScheduleConfig {
   mode: Mode; persisted: boolean; enabled: boolean; paused: boolean; paused_at: number | null; time_zone: string; all_day: boolean;
   days: Day[]; start: string; end: string; overnight: boolean; outside_behavior: string;
-  heartbeat: { enabled: boolean; interval_s: number; last_at: number | null; next_at: number | null; last_outcome: string | null };
+  heartbeat: {
+    enabled: boolean; interval_s: number; last_at: number | null; next_at: number | null; last_outcome: string | null;
+    last_signal: string | null; evaluations: number; consecutive_failures: number; backoff_until: number | null;
+    blocked_code: string | null; last_execution_id: string | null;
+  };
   row_version: number; updated_at: number | null;
 }
+export interface Dispatch { active: boolean; reason: string | null; global_paused: boolean; global_paused_at?: number | null }
 export interface Scheduling {
   schedule: ScheduleConfig;
   availability: { state: Duty; reason: string | null; crew_disabled: boolean; window_start: number | null; window_end: number | null; next_change: number | null };
-  dispatch: { active: boolean; reason: string };
+  authorization: { authorized: boolean; configured: boolean; revision: number | null; revoked_at: number | null };
+  dispatch: Dispatch & { reason: string | null };
 }
 export type ScheduleItem = Scheduling & { crew: { id: string; name: string; role: string; avatar: string | null; enabled: boolean } };
 export interface ScheduleOverview {
   total: number; scheduled: number; autonomous: number; on_duty: number; off_duty: number; paused: number;
   next_event: null | { at: number; crew_id: string; crew_name: string; kind: 'shift_start' | 'shift_end' };
-  dispatch: { active: boolean; reason: string };
+  dispatch: Dispatch;
 }
 export type ScheduleList = Omit<components['schemas']['CrewScheduleList'], 'items' | 'overview'> & { items: ScheduleItem[]; overview: ScheduleOverview };
 export interface ScheduleEvent { id: number; kind: 'configured' | 'paused' | 'resumed'; detail: Record<string, unknown>; occurred_at: number }
@@ -80,6 +87,12 @@ const ERR: Record<string, [string, string]> = {
   SCHEDULE_STALE: ['This schedule was changed elsewhere. Reload it and try again.', 'Jadwal ini diubah di tempat lain. Muat ulang lalu coba lagi.'],
   SCHEDULE_NOT_AUTOMATIC: ['Only Scheduled or Autonomous Crew Members can be paused.', 'Hanya Crew Member Terjadwal atau Otonom yang dapat dijeda.'],
   AUTONOMOUS_CONFIRMATION_REQUIRED: ['Confirm that you authorize Autonomous operation.', 'Konfirmasikan bahwa Anda mengizinkan operasi Otonom.'],
+  POLICY_PROJECTS_INVALID: ['Choose valid projects.', 'Pilih proyek yang valid.'], POLICY_PROJECT_UNKNOWN: ['A selected project no longer exists.', 'Proyek yang dipilih sudah tidak ada.'],
+  POLICY_PRIORITIES_INVALID: ['Select at least one task priority.', 'Pilih minimal satu prioritas tugas.'],
+  POLICY_LIMIT_INVALID: ['A limit is outside its allowed range.', 'Ada batas di luar rentang yang diizinkan.'],
+  POLICY_PERIOD_TOO_SMALL: ['A period limit must be at least as large as the per-execution limit, or nothing could ever start.', 'Batas per periode harus minimal sebesar batas per eksekusi, jika tidak tidak ada yang bisa dimulai.'],
+  VERSION_CONFLICT: ['This was changed elsewhere. Reload it and try again.', 'Ini diubah di tempat lain. Muat ulang lalu coba lagi.'],
+  TASK_NOT_ASSIGNABLE: ['This task can no longer be assigned (it is running or already claimed).', 'Tugas ini tidak dapat ditugaskan lagi (sedang berjalan atau sudah diklaim).'],
 };
 export const scheduleError = (code: string | undefined, en: boolean) => (code && ERR[code]?.[en ? 0 : 1]) || (en ? 'The schedule could not be saved.' : 'Jadwal tidak dapat disimpan.');
 
@@ -102,4 +115,56 @@ export const daysSummary = (days: Day[], en: boolean) => {
   if (days.length === 7) return en ? 'Every day' : 'Setiap hari';
   if (days.length === 5 && !days.includes('sat') && !days.includes('sun')) return en ? 'Mon–Fri' : 'Sen–Jum';
   return days.map(d => DAY_NAMES[d][en ? 0 : 1]).join(', ');
+};
+
+// ---- scheduler (Slice 2) ----
+export interface SchedulerState { dispatch: Dispatch; automatic_crew: number; authorized_crew: number; open_dispatches: number; automatic_concurrency_limit: number; observed_at: number }
+export interface PolicyBody {
+  authorized: boolean; projects: string[]; priorities: string[]; allow_unassigned: boolean; allow_events: boolean;
+  per_execution: { max_duration_s: number; max_requests: number; max_tokens: number; max_fallbacks: number };
+  per_period: { executions: number; requests: number; tokens: number; fallbacks: number };
+  row_version: number;
+}
+export interface Policy extends Omit<PolicyBody, 'row_version'> { revision: number; row_version: number; revoked_at: number | null; updated_at: number }
+export interface PolicyDetail {
+  policy: Policy | null; defaults: { max_duration_s: number; max_requests: number; max_tokens: number; max_fallbacks: number; period: { executions: number; requests: number; tokens: number; fallbacks: number } };
+  period: { start: number; end: number } | null; usage: { executions: number; requests: number; tokens: number; fallbacks: number } | null; limits_note: string;
+}
+export interface HeartbeatEntry { id: number; eval_id: string; trigger: string; outcome: string; task_id: string | null; execution_id: string | null; detail: Record<string, unknown>; occurred_at: number }
+export interface HeartbeatPage { state: Scheduling['schedule']['heartbeat'] | Record<string, unknown> | null; items: HeartbeatEntry[]; next_before: number | null }
+export interface TaskRow { id: string; project_id: string; title: string; lane: string; status: string; priority: string; assignee_crew_id: string | null; row_version: number }
+export const getSchedulerState = () => apiRequest<SchedulerState>('/api/v1/crew-scheduler');
+export const pauseScheduler = () => apiRequest<{ dispatch: Dispatch; changed: boolean }>('/api/v1/crew-scheduler/pause', { method: 'POST', body: '{}' });
+export const resumeScheduler = () => apiRequest<{ dispatch: Dispatch; changed: boolean }>('/api/v1/crew-scheduler/resume', { method: 'POST', body: '{}' });
+export const getPolicy = (m: string) => apiRequest<PolicyDetail>(`/api/v1/crew-scheduler/policy/${id(m)}`);
+export const savePolicy = (m: string, body: PolicyBody) =>
+  apiRequest<{ policy: Policy }>(`/api/v1/crew-scheduler/policy/${id(m)}`, { method: 'PUT', body: JSON.stringify(body) });
+export const revokePolicy = (m: string) =>
+  apiRequest<{ revoked: boolean; policy: Policy | null }>(`/api/v1/crew-scheduler/policy/${id(m)}/revoke`, { method: 'POST', body: '{}' });
+export const getHeartbeat = (m: string, q: { before?: number; limit?: number } = {}) => apiRequest<HeartbeatPage>(`/api/v1/crew-scheduler/heartbeat/${id(m)}` + qs(q));
+export const getSchedulerTasks = (crew_id?: string) => apiRequest<{ assigned: TaskRow[]; assignable: TaskRow[] }>('/api/v1/crew-scheduler/tasks' + qs({ crew_id }));
+export const assignTask = (taskId: string, crew_id: string | null, ready: boolean, row_version: number) =>
+  apiRequest<{ ok: boolean }>(`/api/v1/crew-scheduler/tasks/${id(taskId)}/assignee`, { method: 'PUT', body: JSON.stringify({ crew_id, ready, row_version }) });
+
+export const PRIORITIES = ['low', 'medium', 'high', 'critical'] as const;
+export const PRIORITY_NAMES: Record<string, [string, string]> = { low: ['Low', 'Rendah'], medium: ['Medium', 'Sedang'], high: ['High', 'Tinggi'], critical: ['Critical', 'Kritis'] };
+const OUTCOMES: Record<string, [string, string, string]> = {
+  no_work: ['No work to do', 'Tidak ada pekerjaan', 'neutral'], outside_hours: ['Outside working hours', 'Di luar jam kerja', 'neutral'],
+  schedule_paused: ['Schedule paused', 'Jadwal dijeda', 'warning'], global_paused: ['Dispatch paused for the workspace', 'Pengiriman dijeda untuk workspace', 'warning'],
+  crew_unavailable: ['Crew Member unavailable', 'Crew Member tidak tersedia', 'warning'], authorization_required: ['Authorization required', 'Perlu otorisasi', 'warning'],
+  budget_exhausted: ['Budget used for this period', 'Anggaran periode ini habis', 'warning'], concurrency_limit: ['Concurrency limit', 'Batas konkurensi', 'neutral'],
+  dispatched: ['Started work', 'Memulai pekerjaan', 'success'], dispatch_failed: ['Could not start', 'Gagal memulai', 'error'], backoff_active: ['Waiting after a failure', 'Menunggu setelah kegagalan', 'warning'],
+};
+export const outcomeLabel = (o: string | null, en: boolean) => (o ? (OUTCOMES[o]?.[en ? 0 : 1] ?? o) : '');
+export const outcomeTone = (o: string | null) => (o ? (OUTCOMES[o]?.[2] ?? 'neutral') : 'neutral');
+const DISPATCH: Record<string, [string, string]> = {
+  MANUAL_MODE: ['Manual: starts only when you start it', 'Manual: hanya dimulai saat Anda memulainya'],
+  SCHEDULER_NOT_RUNNING: ['The scheduler is not running', 'Scheduler tidak berjalan'], GLOBAL_PAUSED: ['Automatic dispatch is paused for the workspace', 'Pengiriman otomatis dijeda untuk workspace'],
+  CREW_DISABLED: ['Crew Member disabled', 'Crew Member dinonaktifkan'], AUTHORIZATION_REQUIRED: ['Needs your authorization for automatic execution', 'Perlu otorisasi Anda untuk eksekusi otomatis'],
+  BACKOFF_ACTIVE: ['Waiting before the next attempt', 'Menunggu sebelum percobaan berikutnya'],
+};
+export const dispatchReason = (c: string | null, en: boolean) => {
+  if (!c) return '';
+  if (c.startsWith('BLOCKED:')) return (en ? 'Blocked until you change the configuration (' : 'Terblokir sampai Anda mengubah konfigurasi (') + c.slice(8) + ')';
+  return DISPATCH[c]?.[en ? 0 : 1] ?? reasonLabel(c, en);
 };

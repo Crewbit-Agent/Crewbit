@@ -61,6 +61,9 @@
     if(a.kind==='crew.execution_interrupted'&&e==='crew-exec:interrupted')return {route:'agents/recovery',check:async()=>true};
     if((a.kind==='crew.execution_failed'||a.kind==='crew.execution_interrupted'||a.kind==='crew.budget_exceeded'||a.kind==='crew.recovery_required')&&e.startsWith('crew-exec:')){const id=e.split(':')[1]??'';if(id)return {route:'agents/recovery',open:{kind:'incident',id},check:()=>getIncident(id)};}
     if(a.kind.startsWith('crew.execution_')&&e.startsWith('crew-exec:')){const id=e.split(':')[1]??'';if(id)return {route:'agents',open:{kind:'execution',id},check:()=>getExecution(id)};}
+    // Scheduler (#207): an automatically started execution opens its record; scheduling notices open the Schedule tab
+    if(a.kind==='crew.schedule_started'&&e.startsWith('crew-exec:')){const id=e.split(':')[1]??'';if(id)return {route:'agents',open:{kind:'execution',id},check:()=>getExecution(id)};}
+    if((a.kind.startsWith('crew.schedule_')||a.kind.startsWith('crew.scheduler_'))&&(e.startsWith('crew-sched:')||e.startsWith('scheduler:')))return {route:'agents/schedule',check:async()=>true};
     if(a.kind==='crew.recruited'&&e)return {route:'agents',open:{kind:'crew',id:e},check:()=>getCrew(e)};
     if((a.kind==='skill.created'||a.kind==='skill.updated')&&e)return {route:'skills',check:()=>getSkill(e)};
     if(a.kind.startsWith('knowledge.')&&e)return {route:'knowledge',check:async()=>true};
@@ -76,12 +79,14 @@
     dlg.close();
     dispatch('go',{route:d.route,open:d.open});
   }
-  const ICON:Record<string,string>={'crew.execution_completed':'circle-check','crew.execution_failed':'circle-x','crew.execution_cancelled':'circle-x','crew.execution_started':'play','crew.execution_interrupted':'triangle-alert','crew.recruited':'users','crew.unauthorized':'shield-alert','crew.recovery_required':'shield-alert'};
+  const ICON:Record<string,string>={'crew.execution_completed':'circle-check','crew.execution_failed':'circle-x','crew.execution_cancelled':'circle-x','crew.execution_started':'play','crew.execution_interrupted':'triangle-alert','crew.recruited':'users','crew.unauthorized':'shield-alert','crew.recovery_required':'shield-alert','crew.schedule_started':'play','crew.schedule_failing':'triangle-alert','crew.schedule_authorization':'shield-alert','crew.schedule_budget':'triangle-alert','crew.scheduler_paused':'pause','crew.scheduler_resumed':'play'};
   const icon=(a:Alert)=>ICON[a.kind]??(a.kind.startsWith('skill.')?'sparkles':a.kind.startsWith('knowledge.')?'book-open':a.kind.startsWith('integration.')?'plug':a.severity==='error'?'circle-alert':a.severity==='warning'?'triangle-alert':'info');
   const TITLES:Record<string,[string,string]>={
     'crew.execution_started':['Execution started','Eksekusi dimulai'],'crew.execution_completed':['Execution completed','Eksekusi selesai'],'crew.execution_failed':['Execution failed','Eksekusi gagal'],
     'crew.execution_cancelled':['Execution cancelled','Eksekusi dibatalkan'],'crew.execution_interrupted':['Execution interrupted','Eksekusi terputus'],'crew.fallback_activated':['Fallback used','Fallback dipakai'],
     'crew.budget_exceeded':['Execution limit reached','Batas eksekusi tercapai'],'crew.recovery_required':['Recovery needs your decision','Pemulihan perlu keputusan Anda'],'crew.recruited':['Crew Member recruited','Crew Member direkrut'],'crew.recruit_limit':['Recruitment limit','Batas rekrutmen'],
+    'crew.schedule_started':['Scheduled work started','Pekerjaan terjadwal dimulai'],'crew.schedule_failing':['Scheduled work cannot start','Pekerjaan terjadwal tidak dapat dimulai'],'crew.schedule_authorization':['Authorization needed','Perlu otorisasi'],
+    'crew.schedule_budget':['Period budget used','Anggaran periode habis'],'crew.scheduler_paused':['Automatic dispatch paused','Pengiriman otomatis dijeda'],'crew.scheduler_resumed':['Automatic dispatch resumed','Pengiriman otomatis dilanjutkan'],
     'crew.recruit_rejected':['Recruitment rejected','Rekrutmen ditolak'],'crew.unauthorized':['Request refused','Permintaan ditolak'],'crew.operation_failed':['Operation failed','Operasi gagal'],
     'crew.redundant_skills':['Possible redundant Skills','Kemungkinan Skill redundan'],'crew.redundant_knowledge':['Possible redundant Knowledge','Kemungkinan Knowledge redundan'],'crew.report':['Crew report','Laporan Crew'],
     'knowledge.created':['Knowledge created','Knowledge dibuat'],'knowledge.imported':['Knowledge imported','Knowledge diimpor'],'knowledge.updated':['Knowledge updated','Knowledge diperbarui'],
