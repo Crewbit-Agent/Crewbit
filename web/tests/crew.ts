@@ -436,6 +436,7 @@ export function registerCrewTests() {
       await page.route('**/api/v1/skills', async route => {
         const res = await route.fetch();
         const body = await res.json();
+        if (!Array.isArray(body.items)) return route.fulfill({ response: res, json: body }); // a request racing the re-login is answered 401: pass it through untouched
         const first = body.items.find((s: Json) => s.origin === 'builtin');
         body.items.push({ ...first, id: 'twin-id', slug: 'twin-slug', origin: 'custom' });
         await route.fulfill({ response: res, json: body });
