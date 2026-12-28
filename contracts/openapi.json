@@ -5188,6 +5188,110 @@
           }
         }
       }
+    },
+    "/api/v1/crew-policy": {
+      "get": {
+        "summary": "Owner-only: workspace autonomy policy (deny by default)",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrewPolicy"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Owner-only: replace the workspace autonomy policy (optimistic version)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CrewPolicyUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrewPolicy"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/crew/{id}/grants": {
+      "get": {
+        "summary": "Owner-only: autonomous-operation grants of a Crew Member",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrewGrants"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Owner-only: set grants (never inherited; a name or title grants nothing)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CrewGrants"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrewGrants"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -9349,6 +9453,139 @@
           },
           "max_fallbacks": {
             "type": "integer"
+          }
+        }
+      },
+      "CrewPolicy": {
+        "type": "object",
+        "required": [
+          "autonomy_enabled",
+          "max_crew_members",
+          "max_recruits_per_day",
+          "max_depth",
+          "allowed_engines",
+          "allowed_brains",
+          "allowed_models",
+          "allowed_skills",
+          "row_version",
+          "updated_at"
+        ],
+        "properties": {
+          "autonomy_enabled": {
+            "type": "boolean"
+          },
+          "max_crew_members": {
+            "type": "integer"
+          },
+          "max_recruits_per_day": {
+            "type": "integer"
+          },
+          "max_depth": {
+            "type": "integer"
+          },
+          "allowed_engines": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "allowed_brains": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "allowed_models": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "allowed_skills": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "row_version": {
+            "type": "integer"
+          },
+          "updated_at": {
+            "type": "integer"
+          }
+        }
+      },
+      "CrewPolicyUpdate": {
+        "type": "object",
+        "required": [
+          "expected_version",
+          "autonomy_enabled",
+          "max_crew_members",
+          "max_recruits_per_day",
+          "max_depth"
+        ],
+        "properties": {
+          "expected_version": {
+            "type": "integer"
+          },
+          "autonomy_enabled": {
+            "type": "boolean"
+          },
+          "max_crew_members": {
+            "type": "integer"
+          },
+          "max_recruits_per_day": {
+            "type": "integer"
+          },
+          "max_depth": {
+            "type": "integer"
+          },
+          "allowed_engines": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "allowed_brains": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "allowed_models": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "allowed_skills": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "CrewGrants": {
+        "type": "object",
+        "required": [
+          "recruit",
+          "knowledge_write",
+          "skill_write",
+          "report"
+        ],
+        "properties": {
+          "recruit": {
+            "type": "boolean"
+          },
+          "knowledge_write": {
+            "type": "boolean"
+          },
+          "skill_write": {
+            "type": "boolean"
+          },
+          "report": {
+            "type": "boolean"
           }
         }
       }

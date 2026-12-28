@@ -161,6 +161,10 @@ pub struct EngineCaps {
     pub session_continuation: Support,
     pub checkpoint: Support,
     pub resume: Support,
+    /// The Engine process cannot reach Crewbit's registries, database or knowledge storage except through the
+    /// authorised internal tools (filesystem/shell restrictions enforced by the Engine). Without it autonomous
+    /// *write* operations stay unavailable for this Engine.
+    pub autonomous_ops: Support,
     /// A Crewbit runner for this Engine exists in this build. Without it execution fails closed.
     pub runner: bool,
 }
@@ -183,6 +187,7 @@ pub const fn engine_caps(kind: &str, runner: bool) -> EngineCaps {
         session_continuation: Unknown,
         checkpoint: Unsupported,
         resume: Unknown,
+        autonomous_ops: Unknown,
         runner: false,
     };
     match kind.as_bytes() {
@@ -195,6 +200,7 @@ pub const fn engine_caps(kind: &str, runner: bool) -> EngineCaps {
             streaming: AutomatedVerified,
             tool_execution: Implemented, // transport only: the Gateway forwards tool payloads unchanged; Crewbit Tools are Slice 3
             session_continuation: Observed,
+            autonomous_ops: AutomatedVerified,
             runner,
             ..base
         },

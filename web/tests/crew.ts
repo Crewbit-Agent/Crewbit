@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, request as playwrightRequest, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { createServer } from 'node:http';
 import { signIn, snap } from './ui-regressions';
@@ -63,6 +63,32 @@ export function registerCrewTests() {
       expect(await refusal('missing', startBody)).toEqual([404, 'PROJECT_NOT_FOUND']);
       expect((await (await page.request.get('/api/v1/crew-executions')).json()).items).toEqual([]);
       expect((await page.request.post('/api/v1/crew-executions/missing/cancel', { headers: h, data: {} })).status()).toBe(404);
+      // autonomy governance (#186 slice 3): owner-only, deny by default, never reachable with an execution token
+      expect((await page.request.get('/api/v1/crew-policy', { headers: { origin } })).status()).toBe(200);
+      const pol = await (await page.request.get('/api/v1/crew-policy')).json();
+      expect([pol.autonomy_enabled, pol.allowed_engines, pol.allowed_brains, pol.allowed_models, pol.allowed_skills]).toEqual([false, [], [], [], []]);
+      const polBody = { expected_version: pol.row_version, autonomy_enabled: false, max_crew_members: 10, max_recruits_per_day: 1, max_depth: 1 };
+      expect((await page.request.put('/api/v1/crew-policy', { headers: { origin }, data: polBody })).status()).toBe(403);
+      expect((await page.request.put('/api/v1/crew-policy', { headers: h, data: { ...polBody, role: 'ceo' } })).status()).toBe(422);
+      expect((await page.request.put('/api/v1/crew-policy', { headers: h, data: { ...polBody, max_depth: 99 } })).status()).toBe(400);
+      const saved = await (await page.request.put('/api/v1/crew-policy', { headers: h, data: polBody })).json();
+      expect([saved.max_crew_members, saved.row_version]).toEqual([10, pol.row_version + 1]);
+      expect((await page.request.put('/api/v1/crew-policy', { headers: h, data: polBody })).status()).toBe(409);
+      expect(await (await page.request.get(`/api/v1/crew/${norole.id}/grants`)).json()).toEqual({ recruit: false, knowledge_write: false, skill_write: false, report: false });
+      const grantBody = { recruit: true, knowledge_write: false, skill_write: false, report: false };
+      expect((await page.request.put(`/api/v1/crew/${norole.id}/grants`, { headers: { origin }, data: grantBody })).status()).toBe(403);
+      expect((await page.request.put(`/api/v1/crew/${norole.id}/grants`, { headers: h, data: grantBody })).status()).toBe(200);
+      expect((await page.request.put('/api/v1/crew/missing/grants', { headers: h, data: grantBody })).status()).toBe(404);
+      // an execution token is not an owner credential: it opens nothing under /api/v1 (including every deletion) and nothing without a live execution
+      // (a cookie-less context: the owner session cookie must not be what is being tested)
+      const bare = await playwrightRequest.newContext({ baseURL: 'http://127.0.0.1:18080' });
+      const tokenHeaders = { Authorization: 'Bearer cbx_0123456789abcdef0123456789abcdef0123456789abcdef', origin };
+      expect((await bare.get('/api/v1/crew', { headers: tokenHeaders })).status()).toBe(401);
+      expect((await bare.delete('/api/v1/skills/builtin-security-review', { headers: tokenHeaders })).status()).toBe(401);
+      expect((await bare.put('/api/v1/crew-policy', { headers: tokenHeaders, data: polBody })).status()).toBe(401);
+      expect((await bare.post('/gateway/v1/mcp', { headers: tokenHeaders, data: { jsonrpc: '2.0', id: 1, method: 'tools/list' } })).status()).toBe(401);
+      await bare.dispose();
+      await page.request.put(`/api/v1/crew/${norole.id}/grants`, { headers: h, data: { recruit: false, knowledge_write: false, skill_write: false, report: false } });
       r0 = await patch0(norole.id, { row_version: norole.row_version, brain_integration_id: 'nope', brain_model: 'x' });
       expect([r0.status(), (await r0.json()).field_errors?.[0]?.code]).toEqual([400, 'CREW_BRAIN_INVALID']);
       r0 = await patch0(norole.id, { row_version: norole.row_version, brain_mode: 'engine_managed' });

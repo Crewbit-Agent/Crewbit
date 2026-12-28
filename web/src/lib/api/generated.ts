@@ -3823,6 +3823,130 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/crew-policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Owner-only: workspace autonomy policy (deny by default) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CrewPolicy"];
+                    };
+                };
+            };
+        };
+        /** Owner-only: replace the workspace autonomy policy (optimistic version) */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CrewPolicyUpdate"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CrewPolicy"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/crew/{id}/grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Owner-only: autonomous-operation grants of a Crew Member */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CrewGrants"];
+                    };
+                };
+            };
+        };
+        /** Owner-only: set grants (never inherited; a name or title grants nothing) */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CrewGrants"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CrewGrants"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -4797,6 +4921,35 @@ export interface components {
             max_requests?: number;
             max_tokens?: number;
             max_fallbacks?: number;
+        };
+        CrewPolicy: {
+            autonomy_enabled: boolean;
+            max_crew_members: number;
+            max_recruits_per_day: number;
+            max_depth: number;
+            allowed_engines: string[];
+            allowed_brains: string[];
+            allowed_models: string[];
+            allowed_skills: string[];
+            row_version: number;
+            updated_at: number;
+        };
+        CrewPolicyUpdate: {
+            expected_version: number;
+            autonomy_enabled: boolean;
+            max_crew_members: number;
+            max_recruits_per_day: number;
+            max_depth: number;
+            allowed_engines?: string[];
+            allowed_brains?: string[];
+            allowed_models?: string[];
+            allowed_skills?: string[];
+        };
+        CrewGrants: {
+            recruit: boolean;
+            knowledge_write: boolean;
+            skill_write: boolean;
+            report: boolean;
         };
     };
     responses: {

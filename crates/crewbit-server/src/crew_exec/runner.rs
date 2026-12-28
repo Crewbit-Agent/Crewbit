@@ -122,7 +122,14 @@ pub fn opencode_config(gateway_base: &str, protocol: &str) -> Value {
         "enabled_providers": [PROVIDER],
         "autoupdate": false,
         "share": "disabled",
-        "permission": {"bash": "deny", "edit": "deny", "webfetch": "deny", "external_directory": "deny"},
+        // Every native tool is removed (observed: the Model is offered only the Crewbit MCP tools); `crewbit_*` stays.
+        "permission": {"*": "deny", "crewbit_*": "allow"},
+        "mcp": {PROVIDER: {
+            "type": "remote",
+            "url": format!("{gateway_base}/mcp"),
+            "enabled": true,
+            "headers": {"Authorization": format!("Bearer {{env:{TOKEN_ENV}}}")}
+        }},
         "provider": {PROVIDER: {
             "npm": npm,
             "name": "Crewbit Gateway",
@@ -180,7 +187,19 @@ pub fn args(kind: Kind, workdir: &Path, gateway_base: &str, task: &str) -> Vec<O
                 "-c",
                 &provider,
                 "-c",
+                &format!(
+                    "mcp_servers.{PROVIDER}={{url=\"{gateway_base}/mcp\",bearer_token_env_var=\"{TOKEN_ENV}\"}}"
+                ),
+                "-c",
                 "shell_environment_policy.inherit=\"none\"",
+                // No shell, no web search, no sub-agents: the Model is offered only the Crewbit MCP tools plus Codex's inert local
+                // helpers (observed: view_image, goal and user-input tools; none can write or run commands).
+                "-c",
+                "features.shell_tool=false",
+                "-c",
+                "web_search=\"disabled\"",
+                "-c",
+                "features.multi_agent=false",
                 "--",
                 &task,
             ] {
@@ -593,9 +612,23 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::literal_string_with_formatting_args)]
     fn opencode_config_has_gateway_only_and_no_secret() {
         let c = opencode_config("http://127.0.0.1:8080/gateway/v1", "openai");
         assert_eq!(c["enabled_providers"], json!(["crewbit"]));
+        assert_eq!(
+            c["permission"],
+            json!({"*": "deny", "crewbit_*": "allow"}),
+            "every native tool is denied"
+        );
+        assert_eq!(
+            c["mcp"]["crewbit"]["url"],
+            "http://127.0.0.1:8080/gateway/v1/mcp"
+        );
+        assert_eq!(
+            c["mcp"]["crewbit"]["headers"]["Authorization"],
+            "Bearer {env:CREWBIT_EXEC_TOKEN}"
+        );
         assert_eq!(
             c["provider"]["crewbit"]["options"]["baseURL"],
             "http://127.0.0.1:8080/gateway/v1"
@@ -627,6 +660,15 @@ mod tests {
             .map(|s| s.to_string_lossy().into_owned())
             .collect();
         assert!(codex.iter().any(|s| s.contains("wire_api=\"responses\"")));
+        for flag in [
+            "features.shell_tool=false",
+            "web_search=\"disabled\"",
+            "features.multi_agent=false",
+        ] {
+            assert!(codex.iter().any(|s| s == flag), "{flag}");
+        }
+        assert!(codex.iter().any(|s| s.contains("mcp_servers.crewbit=")
+            && s.contains("bearer_token_env_var=\"CREWBIT_EXEC_TOKEN\"")));
         assert!(codex.windows(2).any(|w| w == ["-s", "read-only"]));
         let o: Vec<String> = args(Kind::OpenCode, Path::new("/w"), "b", "-rm")
             .iter()
