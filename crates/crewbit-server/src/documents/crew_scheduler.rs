@@ -18,6 +18,7 @@ use crewbit_store::repo::crew_schedule::CrewScheduleRepository;
 use crewbit_store::repo::crew_scheduler::{
     AUTO_MAX_ACTIVE, CrewSchedulerRepository as Repo, PolicyInput,
 };
+use crewbit_store::repo::task_progress::{Progress, TaskProgressRepository};
 use crewbit_store::{CrewRepository, StoreError};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -35,6 +36,32 @@ pub(super) fn routes() -> Router<DocumentRouteState> {
         .route("/heartbeat/{crew}", axum::routing::get(heartbeat))
         .route("/tasks", axum::routing::get(tasks))
         .route("/tasks/{id}/assignee", axum::routing::put(assign))
+        .route("/tasks/{id}/progress", axum::routing::get(progress_get))
+        .route(
+            "/tasks/{id}/progress/revisions",
+            axum::routing::get(progress_revisions),
+        )
+        .route(
+            "/tasks/{id}/progress/checkpoint",
+            axum::routing::get(progress_checkpoint),
+        )
+        .route(
+            "/tasks/{id}/progress/verify",
+            axum::routing::post(progress_verify),
+        )
+        .route(
+            "/tasks/{id}/progress/review",
+            axum::routing::post(progress_review),
+        )
+        .route(
+            "/tasks/{id}/continuation",
+            axum::routing::get(continuation_get),
+        )
+        .route("/tasks/{id}/continue", axum::routing::post(continue_task))
+        .route(
+            "/tasks/{id}/budget",
+            axum::routing::get(budget_get).put(budget_put),
+        )
 }
 
 fn field(code: ErrorCode, f: &str, c: &str, rid: &str) -> Response {
@@ -433,5 +460,397 @@ async fn assign(
             Json(json!({"ok": true})).into_response()
         }
         Err(e) => store_problem(&e, &rid.0, "assignee"),
+    }
+}
+
+// ------------------------------------------------------------------------------------------ Task continuity (Slice 3b)
+// Owner-only. The execution tool surface has no route to any of these: a Crew Member reports progress through its own
+// execution-bound tools and can neither verify its own claims here, nor change ownership, nor start a continuation.
+
+fn progress_view(p: &Progress, evidence: &Value) -> Value {
+    json!({"progress": {
+        "task_id": p.task_id, "project_id": p.project_id, "crew_id": p.crew_id, "revision": p.revision,
+        "checkpoint_revision": p.checkpoint_revision, "continuation": p.continuation, "end_reason": p.end_reason,
+        "steps": p.steps, "counts": p.counts(), "percent": p.percent(),
+        "percent_basis": "verified steps / defined steps; absent when no steps are defined",
+        "current_step": p.current_step, "last_completed_step": p.last_completed_step, "next_action": p.next_action,
+        "blockers": p.blockers, "decisions": p.decisions, "artifacts": p.artifacts, "repo": p.repo,
+        "executions": p.executions, "last_execution_id": p.last_execution_id, "created_at": p.created_at, "updated_at": p.updated_at,
+        "native_engine_checkpoint": false,
+    }, "evidence": evidence})
+}
+
+async fn progress_get(
+    State(s): State<DocumentRouteState>,
+    Extension(rid): Extension<RequestId>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Response {
+    if let Err(r) = owner(&s, &headers, &rid.0, false).await {
+        return r;
+    }
+    let pool = s.auth.pool();
+    match TaskProgressRepository::ensure(pool, &id, now_ms()).await {
+        Ok(p) => {
+            let evidence = crate::continuity::inspect(pool, s.hub.data_dir(), &p).await;
+            Json(progress_view(&p, &evidence)).into_response()
+        }
+        Err(e) => store_problem(&e, &rid.0, "task"),
+    }
+}
+
+#[derive(Deserialize)]
+struct RevQuery {
+    before: Option<i64>,
+    limit: Option<i64>,
+}
+async fn progress_revisions(
+    State(s): State<DocumentRouteState>,
+    Extension(rid): Extension<RequestId>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Query(q): Query<RevQuery>,
+) -> Response {
+    if let Err(r) = owner(&s, &headers, &rid.0, false).await {
+        return r;
+    }
+    let limit = q.limit.unwrap_or(20).clamp(1, 100);
+    match TaskProgressRepository::revisions(s.auth.pool(), &id, q.before, limit).await {
+        Ok(items) => {
+            let next = (i64::try_from(items.len()).unwrap_or(0) >= limit)
+                .then(|| items.last().and_then(|x| x["revision"].as_i64()))
+                .flatten();
+            Json(json!({"items": items, "next_before": next})).into_response()
+        }
+        Err(e) => store_problem(&e, &rid.0, "task"),
+    }
+}
+
+async fn progress_checkpoint(
+    State(s): State<DocumentRouteState>,
+    Extension(rid): Extension<RequestId>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Response {
+    if let Err(r) = owner(&s, &headers, &rid.0, false).await {
+        return r;
+    }
+    match TaskProgressRepository::checkpoint(s.auth.pool(), &id).await {
+        Ok(Some(c)) => Json(json!({"checkpoint": c})).into_response(),
+        Ok(None) => problem_response(AuthProblem::new(ErrorCode::NotFound, &rid.0)),
+        Err(e) => store_problem(&e, &rid.0, "task"),
+    }
+}
+
+async fn continuation_get(
+    State(s): State<DocumentRouteState>,
+    Extension(rid): Extension<RequestId>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Response {
+    if let Err(r) = owner(&s, &headers, &rid.0, false).await {
+        return r;
+    }
+    let pool = s.auth.pool();
+    let now = now_ms();
+    let (manual, auto) = match (
+        TaskProgressRepository::eligibility(pool, &id, false, true, now).await,
+        TaskProgressRepository::eligibility(pool, &id, true, false, now).await,
+    ) {
+        (Ok(m), Ok(a)) => (m, a),
+        (Err(e), _) | (_, Err(e)) => return store_problem(&e, &rid.0, "task"),
+    };
+    let evidence = match TaskProgressRepository::get(pool, &id).await {
+        Ok(Some(p)) => crate::continuity::inspect(pool, s.hub.data_dir(), &p).await,
+        _ => Value::Null,
+    };
+    Json(json!({"manual": manual, "automatic": auto, "evidence": evidence,
+        "note": "Continue Task starts a new Execution from the latest checkpoint. It is not Resume (native Engine sessions: RESUME_UNSUPPORTED) and not Retry (#205 Recovery)."}))
+    .into_response()
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct VerifyBody {
+    step_ids: Vec<String>,
+    expected_revision: i64,
+}
+async fn progress_verify(
+    State(s): State<DocumentRouteState>,
+    Extension(rid): Extension<RequestId>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(b): Json<VerifyBody>,
+) -> Response {
+    if let Err(r) = owner(&s, &headers, &rid.0, true).await {
+        return r;
+    }
+    if b.step_ids.is_empty() || b.step_ids.len() > 40 {
+        return field(
+            ErrorCode::InvalidRequest,
+            "step_ids",
+            "STEP_UNKNOWN",
+            &rid.0,
+        );
+    }
+    let pool = s.auth.pool();
+    match TaskProgressRepository::verify(
+        pool,
+        &id,
+        &b.step_ids,
+        &[],
+        true,
+        Some(b.expected_revision),
+        "owner",
+        None,
+        now_ms(),
+    )
+    .await
+    {
+        Ok(p) => {
+            super::crew_run::audit(
+                &s,
+                "crew.task.progress.verify",
+                &id,
+                &json!({"steps": b.step_ids, "revision": p.revision}),
+            )
+            .await;
+            // an owner who verified the last open step completes the Task: it goes to review, never straight to done
+            if p.continuation == "complete" {
+                let _ = sqlx::query("UPDATE roadmap_tasks SET status='completed',lane='review',row_version=row_version+1,updated_at=?2 WHERE id=?1 AND claim_intent_id IS NULL AND status<>'completed'")
+                    .bind(&id).bind(now_ms()).execute(pool).await;
+                crate::crew_exec::notify_pool(
+                    pool,
+                    "crew.task_completed",
+                    "info",
+                    &format!("task:{id}:complete:{}", p.revision),
+                    "A Task is complete: every step is verified.".to_owned(),
+                )
+                .await;
+            }
+            Json(progress_view(&p, &Value::Null)).into_response()
+        }
+        Err(e) => store_problem(&e, &rid.0, "step_ids"),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReviewBody {
+    /// `continuable` (the owner reviewed it) or `blocked`.
+    continuation: String,
+    expected_revision: i64,
+    /// Accept the repository as it is now as the new recorded baseline.
+    accept_repository: Option<bool>,
+}
+async fn progress_review(
+    State(s): State<DocumentRouteState>,
+    Extension(rid): Extension<RequestId>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(b): Json<ReviewBody>,
+) -> Response {
+    if let Err(r) = owner(&s, &headers, &rid.0, true).await {
+        return r;
+    }
+    let pool = s.auth.pool();
+    let now = now_ms();
+    let mut rev = b.expected_revision;
+    if b.accept_repository == Some(true) {
+        let Ok(Some(p)) = TaskProgressRepository::get(pool, &id).await else {
+            return problem_response(AuthProblem::new(ErrorCode::NotFound, &rid.0));
+        };
+        let dir = match s.hub.data_dir() {
+            Some(d) => crate::continuity::project_dir(pool, d, &p.project_id).await,
+            None => None,
+        };
+        let Some(state) = dir.as_deref().and_then(crate::continuity::repo_state) else {
+            return field(
+                ErrorCode::Conflict,
+                "accept_repository",
+                "REPO_UNAVAILABLE",
+                &rid.0,
+            );
+        };
+        let mut repo = p.repo.clone();
+        // the owner accepts the working tree as it is now: the recorded evidence is replaced by a fresh capture
+        if let Ok(Some(w)) =
+            crate::continuity::worktree(dir.as_deref().unwrap_or_else(|| std::path::Path::new(".")))
+                .await
+        {
+            repo["worktree"] = w.to_json(now);
+        }
+        if let Some(br) = state.branch {
+            repo["branch"] = json!(br);
+        }
+        if let Some(c) = state.commit {
+            repo["last_commit"] = json!(c);
+        }
+        match TaskProgressRepository::set_repo(pool, &id, repo, rev, now).await {
+            Ok(np) => rev = np.revision,
+            Err(e) => return store_problem(&e, &rid.0, "expected_revision"),
+        }
+    }
+    match TaskProgressRepository::owner_set(pool, &id, &b.continuation, rev, now).await {
+        Ok(p) => {
+            super::crew_run::audit(
+                &s,
+                "crew.task.progress.review",
+                &id,
+                &json!({"continuation": b.continuation, "revision": p.revision}),
+            )
+            .await;
+            if let Some(c) = &p.crew_id {
+                s.scheduler.request(Some(c), "task_reviewed");
+            }
+            Json(progress_view(&p, &Value::Null)).into_response()
+        }
+        Err(e) => store_problem(&e, &rid.0, "continuation"),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ContinueBody {
+    crew_id: String,
+    expected_revision: i64,
+    /// The owner accepts that the previous failed execution may have had side effects (it was reviewed in Recovery).
+    acknowledge_side_effects: Option<bool>,
+    max_duration_s: Option<i64>,
+    max_requests: Option<i64>,
+    max_tokens: Option<i64>,
+}
+async fn continue_task(
+    State(s): State<DocumentRouteState>,
+    Extension(rid): Extension<RequestId>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(b): Json<ContinueBody>,
+) -> Response {
+    if let Err(r) = owner(&s, &headers, &rid.0, true).await {
+        return r;
+    }
+    let req = crate::continuity::ContinueRequest {
+        task_id: id.clone(),
+        crew_id: b.crew_id.clone(),
+        expected_revision: b.expected_revision,
+        acknowledge_side_effects: b.acknowledge_side_effects == Some(true),
+        max_duration_s: b.max_duration_s.unwrap_or(600),
+        max_requests: b.max_requests.unwrap_or(30),
+        max_tokens: b.max_tokens.unwrap_or(100_000),
+    };
+    match crate::continuity::continue_task(&s.hub, req, now_ms()).await {
+        Ok(started) => {
+            super::crew_run::audit(&s, "crew.task.continue", &id, &json!({"execution_id": started.execution_id, "crew_id": b.crew_id, "revision": started.revision})).await;
+            s.scheduler.request(Some(&b.crew_id), "execution_started");
+            (axum::http::StatusCode::ACCEPTED, Json(json!({"execution_id": started.execution_id, "task_id": id, "progress_revision": started.revision, "mode": "continue_task"}))).into_response()
+        }
+        Err("TASK_NOT_FOUND") => problem_response(AuthProblem::new(ErrorCode::NotFound, &rid.0)),
+        Err("INTERNAL") => internal(&rid.0),
+        Err(code) => field(ErrorCode::Conflict, "task", code, &rid.0),
+    }
+}
+
+// ------------------------------------------------------------------------------- cumulative Task budget
+
+async fn budget_view(pool: &sqlx::SqlitePool, id: &str) -> Option<Value> {
+    use crewbit_store::repo::task_budget::TaskBudgetRepository as B;
+    let ask = crate::continuity::ask_for(pool, id).await;
+    let (b, u) = B::get(pool, id, &ask).await.ok()?;
+    let mut c = pool.acquire().await.ok()?;
+    let blocked = B::check_in(&mut c, id, &ask).await.ok()?;
+    Some(json!({"budget": {
+        "limits": b.limits, "explicit": b.explicit, "row_version": b.row_version, "set_by": b.set_by, "updated_at": b.updated_at,
+        "default_rule": "Without an owner decision a Task may use 3 executions and 3x the per-execution limits in total; never unlimited.",
+    }, "usage": u, "next_execution_would_exceed": blocked,
+        "cost": {"tracked": false, "reason": "No reliable provider pricing exists; Crewbit never invents a cost."},
+        "unknown_usage_rule": "Executions with unmeasured or partial usage are charged at their full limits."}))
+}
+async fn budget_get(
+    State(s): State<DocumentRouteState>,
+    Extension(rid): Extension<RequestId>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Response {
+    if let Err(r) = owner(&s, &headers, &rid.0, false).await {
+        return r;
+    }
+    let known: Option<i64> = sqlx::query_scalar("SELECT 1 FROM roadmap_tasks WHERE id=?")
+        .bind(&id)
+        .fetch_optional(s.auth.pool())
+        .await
+        .ok()
+        .flatten();
+    match (known, budget_view(s.auth.pool(), &id).await) {
+        (Some(_), Some(v)) => Json(v).into_response(),
+        _ => problem_response(AuthProblem::new(ErrorCode::NotFound, &rid.0)),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BudgetBody {
+    max_executions: i64,
+    max_requests: i64,
+    max_tokens: i64,
+    max_duration_s: i64,
+    max_fallbacks: i64,
+    row_version: i64,
+}
+async fn budget_put(
+    State(s): State<DocumentRouteState>,
+    Extension(rid): Extension<RequestId>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(b): Json<BudgetBody>,
+) -> Response {
+    use crewbit_store::repo::task_budget::BudgetInput;
+    if let Err(r) = owner(&s, &headers, &rid.0, true).await {
+        return r;
+    }
+    let ok = (1..=1000).contains(&b.max_executions)
+        && (1..=1_000_000).contains(&b.max_requests)
+        && (1..=1_000_000_000).contains(&b.max_tokens)
+        && (1..=8_640_000).contains(&b.max_duration_s)
+        && (0..=1000).contains(&b.max_fallbacks)
+        && b.row_version >= 0;
+    if !ok {
+        return field(
+            ErrorCode::InvalidRequest,
+            "budget",
+            "TASK_BUDGET_INVALID",
+            &rid.0,
+        );
+    }
+    let pool = s.auth.pool();
+    let now = now_ms();
+    let input = BudgetInput {
+        max_executions: b.max_executions,
+        max_requests: b.max_requests,
+        max_tokens: b.max_tokens,
+        max_duration_s: b.max_duration_s,
+        max_fallbacks: b.max_fallbacks,
+    };
+    let released =
+        match crate::continuity::apply_budget(pool, &id, &input, b.row_version, now).await {
+            Ok(r) => r,
+            Err(e) => return store_problem(&e, &rid.0, "row_version"),
+        };
+    super::crew_run::audit(
+        &s,
+        "crew.task.budget.set",
+        &id,
+        &json!({"row_version": b.row_version + 1}),
+    )
+    .await;
+    if released
+        && let Ok(Some(p)) = TaskProgressRepository::get(pool, &id).await
+        && let Some(c) = &p.crew_id
+    {
+        s.scheduler.request(Some(c), "task_budget_changed");
+    }
+    match budget_view(pool, &id).await {
+        Some(v) => Json(v).into_response(),
+        None => problem_response(AuthProblem::new(ErrorCode::NotFound, &rid.0)),
     }
 }

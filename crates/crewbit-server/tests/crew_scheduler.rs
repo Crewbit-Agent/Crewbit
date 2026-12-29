@@ -368,12 +368,13 @@ async fn scheduled_dispatches_only_assigned_eligible_work_and_records_origin() {
             .await
             .is_err()
     );
-    // settle: the task follows the existing lifecycle (review, not done) and the claim is cleared
+    // settle: a successful Engine exit does not complete a Task that defines no verified steps (#207 Slice 3b): it waits for
+    // the owner in review, and the claim is cleared
     let later = T0 + 60_000;
     e.sch.tick(later).await;
     assert_eq!(
         e.task_state("mine").await,
-        ("completed".into(), "review".into(), None)
+        ("paused".into(), "review".into(), None)
     );
     assert_eq!(
         e.n("SELECT COUNT(*) FROM crew_dispatch_intents WHERE settled_at IS NULL")
@@ -1005,7 +1006,8 @@ async fn a_crash_between_claim_and_dispatch_is_reconciled_without_double_dispatc
     assert_eq!(o.intent_id, b.id);
     assert_eq!(
         e.task_state("t2").await,
-        ("completed".into(), "review".into(), None)
+        ("paused".into(), "review".into(), None),
+        "a successful exit without verified steps never completes the Task"
     );
     // the same key can never create a second execution
     let dup = e

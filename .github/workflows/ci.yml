@@ -122,6 +122,23 @@ jobs:
         working-directory: web
       - run: npm run test:e2e
         working-directory: web
+      # Failure diagnostics only (#207, owner-authorized): scrubbed first, fail closed (nothing is uploaded when a secret
+      # cannot be removed), short retention. Passing runs upload nothing.
+      - name: Sanitize Playwright failure diagnostics
+        if: failure()
+        run: |
+          CREWBIT_E2E_OWNER="$(cat "$RUNNER_TEMP/crewbit-e2e-owner" 2>/dev/null || true)" \
+            python3 scripts/sanitize_playwright.py web/playwright-report web/test-results
+      - name: Upload Playwright failure diagnostics
+        if: failure() && hashFiles('web/playwright-report/**', 'web/test-results/**') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: playwright-failure-diagnostics
+          path: |
+            web/playwright-report/
+            web/test-results/
+          retention-days: 7
+          if-no-files-found: ignore
 
   security:
     name: security

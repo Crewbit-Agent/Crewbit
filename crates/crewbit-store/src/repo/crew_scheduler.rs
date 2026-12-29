@@ -11,6 +11,7 @@ use serde::Serialize;
 use sqlx::{Connection, SqlitePool};
 
 use crate::error::{Result, StoreError};
+use crate::repo::task_progress::TaskProgressRepository;
 
 /// Newest Heartbeat history rows kept per Crew Member.
 pub const HEARTBEAT_RETENTION: i64 = 200;
@@ -326,15 +327,17 @@ impl CrewSchedulerRepository {
         limit: i64,
     ) -> Result<Vec<Candidate>> {
         Ok(sqlx::query_as(
-            "SELECT t.id AS task_id,t.project_id,t.title,t.description,t.acceptance_json,t.priority,t.assignee_crew_id
+            "SELECT t.id AS task_id,t.project_id,t.title,t.description,t.acceptance_json,t.priority,t.assignee_crew_id,(tp.task_id IS NOT NULL) AS resumed
              FROM roadmap_tasks t
+             LEFT JOIN task_progress tp ON tp.task_id=t.id
              WHERE t.status='ready' AND t.lane='planned' AND t.claim_intent_id IS NULL
+               AND (tp.task_id IS NULL OR tp.continuation='continuable')
                AND (t.assignee_crew_id=?1 OR (?2=1 AND t.assignee_crew_id IS NULL))
                AND t.project_id IN (SELECT value FROM json_each(?3))
                AND t.priority IN (SELECT value FROM json_each(?4))
                AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN roadmap_tasks dep ON dep.id=d.depends_on_id
                                WHERE d.task_id=t.id AND dep.lane<>'done')
-             ORDER BY CASE t.priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END, t.created_at, t.id
+             ORDER BY (tp.task_id IS NOT NULL) DESC, CASE t.priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END, t.created_at, t.id
              LIMIT ?5",
         )
         .bind(crew_id)
@@ -391,6 +394,20 @@ impl CrewSchedulerRepository {
             || u.3 + p.max_fallbacks > p.period_fallbacks
         {
             return Ok(Claim::Refused("BUDGET_EXHAUSTED"));
+        }
+        // Cumulative per-Task budget (same transaction, so concurrent claims serialise): every limit of the Task must
+        // still hold with this execution's limits added. Repeated, individually valid executions cannot add up past it.
+        let ask = crate::repo::crew_exec::Limits {
+            max_duration_s: p.max_duration_s,
+            max_requests: p.max_requests,
+            max_tokens: p.max_tokens,
+            max_fallbacks: p.max_fallbacks,
+        };
+        if crate::repo::task_budget::TaskBudgetRepository::check_in(&mut tx, r.task_id, &ask)
+            .await?
+            .is_some()
+        {
+            return Ok(Claim::Refused("TASK_BUDGET_EXHAUSTED"));
         }
         let intent = format!("int_{}", uuid::Uuid::new_v4().simple());
         let claimed = sqlx::query(
@@ -537,11 +554,18 @@ impl CrewSchedulerRepository {
             .execute(&mut *tx)
             .await?;
         }
-        let (status, lane, retry) = match f.state.as_str() {
-            "completed" => ("completed", "review", 0),
-            "cancelled" => ("paused", "in_progress", 0),
-            _ => ("failed", "in_progress", 1),
-        };
+        // The Task follows its real progress, not the Engine's exit code (#207 Slice 3b): a successful Execution that left
+        // steps unverified puts the Task back in the queue as `continuable`; only verified completion reaches review.
+        let (status, lane, retry) = TaskProgressRepository::settle_in(
+            &mut tx,
+            &f.task_id,
+            &f.execution_id,
+            &f.state,
+            f.outcome_code.as_deref(),
+            &f.side_effects,
+            now,
+        )
+        .await?;
         sqlx::query("UPDATE roadmap_tasks SET claim_intent_id=NULL,claimed_at=NULL,status=?2,lane=?3,retry_count=retry_count+?4,
                 row_version=row_version+1,updated_at=?5 WHERE claim_intent_id=?1")
             .bind(&f.intent_id).bind(status).bind(lane).bind(retry).bind(now).execute(&mut *tx).await?;
@@ -688,6 +712,8 @@ pub struct Candidate {
     pub acceptance_json: String,
     pub priority: String,
     pub assignee_crew_id: Option<String>,
+    /// The Task already has persisted progress: it is unfinished work being continued, not a fresh start.
+    pub resumed: bool,
 }
 
 pub struct ClaimRequest<'a> {

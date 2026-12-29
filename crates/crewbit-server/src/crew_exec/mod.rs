@@ -178,6 +178,9 @@ pub struct Hub {
     pub max_active: i64,
     /// Raised once for every execution that reached a terminal state; the scheduler settles claims and budgets on it.
     pub finished: Notify,
+    /// Data root, set once by the application; Task continuity uses it to check artifacts. Unset (tests) = artifact
+    /// evidence is reported as unverifiable and automatic continuation of such Tasks fails closed.
+    data_dir: std::sync::OnceLock<PathBuf>,
 }
 
 fn digest(token: &str) -> String {
@@ -198,6 +201,38 @@ pub struct StartRequest {
 }
 
 impl Hub {
+    /// Persisted Task progress for an Execution that works on a Task: created from the Task's acceptance criteria when
+    /// the Task has none yet, and brought in line with its current requirements. Local reads only.
+    async fn continuation_for(&self, task_ref: Option<&str>) -> Option<context::Continuation> {
+        let task = task_ref?;
+        let now = crate::auth::service::now_ms();
+        let progress = crewbit_store::repo::task_progress::TaskProgressRepository::ensure(
+            &self.pool, task, now,
+        )
+        .await
+        .ok()?;
+        let evidence = crate::continuity::inspect(&self.pool, self.data_dir(), &progress).await;
+        let previous: Vec<(String, Option<String>)> = sqlx::query_as(
+            "SELECT state,outcome_code FROM crew_executions WHERE task_ref=? AND state IN ('completed','failed','cancelled','interrupted') ORDER BY created_at DESC,id DESC LIMIT 3",
+        )
+        .bind(task)
+        .fetch_all(&self.pool)
+        .await
+        .unwrap_or_default();
+        Some(context::Continuation {
+            progress,
+            evidence,
+            previous,
+        })
+    }
+    /// Tell the Execution Manager where project storage lives (once, at start-up).
+    pub fn set_data_dir(&self, d: PathBuf) {
+        let _ = self.data_dir.set(d);
+    }
+    #[must_use]
+    pub fn data_dir(&self) -> Option<&std::path::Path> {
+        self.data_dir.get().map(PathBuf::as_path)
+    }
     #[must_use]
     pub fn new(
         pool: SqlitePool,
@@ -214,6 +249,7 @@ impl Hub {
             runners: Mutex::default(),
             max_active: MAX_ACTIVE,
             finished: Notify::new(),
+            data_dir: std::sync::OnceLock::new(),
         })
     }
     pub fn register_runner(&self, engine_kind: &str, r: Arc<dyn Runner>) {
@@ -482,8 +518,17 @@ impl Hub {
         }
         // Crew Context Assembly: identity, hierarchy, relevant assigned Skills/Knowledge, authorised tools; bounded.
         let tool_names = tools::planned(&self.pool, &m.id, &engine.0).await;
-        let task = if let Ok(a) =
-            context::assemble(&self.pool, &crew, &r.project_id, &r.task, &tool_names, None).await
+        let continuation = self.continuation_for(r.task_ref.as_deref()).await;
+        let task = if let Ok(a) = context::assemble(
+            &self.pool,
+            &crew,
+            &r.project_id,
+            &r.task,
+            &tool_names,
+            None,
+            continuation.as_ref(),
+        )
+        .await
         {
             let _ = CrewExecRepository::event(&self.pool, &exec.id, "context_assembled", &a.record)
                 .await;

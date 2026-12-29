@@ -12,6 +12,7 @@
 use super::{Grant, Hub};
 use crewbit_core::agent::engine_caps;
 use crewbit_store::repo::crew_auto::{AutoError, Cap, CrewAuto, Ctx};
+use crewbit_store::repo::task_progress::{Progress, ReportIn, TaskProgressRepository};
 use crewbit_store::{CrewFields, KnowledgeRepository};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -157,6 +158,40 @@ pub fn catalogue() -> Vec<ToolDef> {
             },
         },
         ToolDef {
+            name: "crewbit_task_progress_read",
+            description: "Read the persisted progress of the Task this execution works on (steps, verified work, blockers, next action).",
+            cap: None,
+            schema: || obj(json!({}), &[]),
+        },
+        ToolDef {
+            name: "crewbit_task_progress_report",
+            description: "Report progress on this execution's Task: steps you finished (with evidence references such as a project file path), remaining steps, blockers, decisions, artifacts and the next action. Reports are claims until Crewbit verifies the evidence.",
+            cap: None,
+            schema: || {
+                obj(
+                    json!({
+                        "base_revision": {"type": "integer", "description": "revision you last read; a stale one is refused"},
+                        "steps": {"type": "array", "items": {"type": "object", "properties": {
+                            "id": s("existing step id (omit to add a step)"), "title": s("new step title"), "done": {"type": "boolean"},
+                            "evidence": {"type": "array", "items": {"type": "object", "properties": {"kind": {"type": "string", "enum": ["artifact", "commit", "test", "note"]}, "reference": s("file path, commit id or short label")}, "required": ["kind", "reference"]}}
+                        }, "required": ["done"]}},
+                        "blockers": {"type": "array", "items": s("blocker")},
+                        "decisions": {"type": "array", "items": s("decision")},
+                        "artifacts": {"type": "array", "items": {"type": "object", "properties": {"path": s("file path inside the project storage"), "step_id": s("step it supports")}, "required": ["path"]}},
+                        "next_action": s("recommended next action"), "current_step": s("step id"),
+                        "branch": s("task branch"), "commit": s("last commit id"), "base_commit": s("base commit id")
+                    }),
+                    &[],
+                )
+            },
+        },
+        ToolDef {
+            name: "crewbit_task_request_completion",
+            description: "Ask Crewbit to verify the evidence of the steps you claimed. Only steps whose evidence Crewbit can check itself become verified; the Task is complete only when every step is verified.",
+            cap: None,
+            schema: || obj(json!({}), &[]),
+        },
+        ToolDef {
             name: "crewbit_report_redundant_knowledge",
             description: "Compare this project's Knowledge for duplicates/overlap and notify the owner. Changes nothing.",
             cap: Some(Cap::Report),
@@ -180,6 +215,31 @@ pub fn catalogue() -> Vec<ToolDef> {
             },
         },
     ]
+}
+
+/// The Task an execution works on, read from the execution record (never from tool arguments).
+async fn task_of(hub: &Hub, exec_id: &str) -> Result<String, AutoError> {
+    let t: Option<Option<String>> =
+        sqlx::query_scalar("SELECT task_ref FROM crew_executions WHERE id=? AND state='running'")
+            .bind(exec_id)
+            .fetch_optional(&hub.pool)
+            .await?;
+    t.flatten().ok_or(AutoError::NotFound("NO_TASK"))
+}
+fn map_store(e: crewbit_store::StoreError) -> AutoError {
+    use crewbit_store::StoreError as S;
+    match e {
+        S::Conflict(c) => AutoError::Conflict(crewbit_store::repo::task_progress::static_code(&c)),
+        S::Invalid(c) => AutoError::Invalid(crewbit_store::repo::task_progress::static_code(&c)),
+        S::NotFound(_) => AutoError::NotFound("TASK_NOT_FOUND"),
+        other => AutoError::Db(other.to_string()),
+    }
+}
+fn progress_json(p: &Progress) -> Value {
+    json!({"revision": p.revision, "continuation": p.continuation, "steps": p.steps.iter().map(|s| json!({"id": s.id, "title": s.title, "state": s.state})).collect::<Vec<_>>(),
+        "counts": p.counts(), "percent": p.percent(), "current_step": p.current_step, "last_completed_step": p.last_completed_step,
+        "next_action": p.next_action, "blockers": p.blockers, "decisions": p.decisions,
+        "artifacts": p.artifacts.iter().map(|a| json!({"path": a.path, "step_id": a.step_id})).collect::<Vec<_>>(), "repo": p.repo})
 }
 
 fn str_arg(a: &Value, k: &str) -> String {
@@ -237,8 +297,12 @@ pub async fn visible(hub: &Hub, g: &Grant) -> Vec<&'static str> {
         return Vec::new();
     };
     let write_ok = engine_caps(&kind, true).autonomous_ops.usable();
+    let has_task = task_of(hub, &g.exec_id).await.is_ok();
     let mut out = Vec::new();
     for t in catalogue() {
+        if t.name.starts_with("crewbit_task_") && !has_task {
+            continue;
+        }
         let ok = match t.cap {
             None => true,
             Some(cap) => {
@@ -480,6 +544,71 @@ async fn run(hub: &Hub, g: &Grant, name: &str, a: &Value, ordinal: usize) -> (bo
                 let sev = match a["severity"].as_str() { Some("error") => "error", Some("warning") => "warning", _ => "info" };
                 notify(hub, "crew.report", sev, &format!("report:{}:{}", crew_id, title.chars().take(40).collect::<String>()), format!("{who}: {} — {}", title.chars().take(60).collect::<String>(), summary)).await;
                 Ok((json!({"delivered": "in_app"}), Value::Null))
+            }
+            "crewbit_task_progress_read" => {
+                let task = task_of(hub, &ctx.execution_id).await?;
+                let now = crate::auth::service::now_ms();
+                let p = TaskProgressRepository::ensure(pool, &task, now).await.map_err(map_store)?;
+                Ok((progress_json(&p), json!(task)))
+            }
+            "crewbit_task_progress_report" => {
+                let task = task_of(hub, &ctx.execution_id).await?;
+                let mut input: ReportIn = serde_json::from_value(a.clone()).map_err(|_| AutoError::Invalid("PROGRESS_REPORT_INVALID"))?;
+                // digests are computed here from the real file; whatever the Model sent is discarded
+                if !input.artifacts.is_empty() {
+                    let dir = match hub.data_dir() {
+                        Some(d) => crate::continuity::project_dir(pool, d, &ctx.project_id).await,
+                        None => None,
+                    };
+                    let Some(dir) = dir else { return Err(AutoError::Invalid("ARTIFACT_UNVERIFIABLE")) };
+                    for art in &mut input.artifacts {
+                        match crate::continuity::fingerprint(&dir, &art.path) {
+                            Ok((d, n)) => {
+                                art.digest = Some(d);
+                                art.size = Some(n);
+                            }
+                            Err(crate::continuity::ArtifactState::Missing) => return Err(AutoError::Invalid("ARTIFACT_NOT_FOUND")),
+                            Err(_) => return Err(AutoError::Invalid("ARTIFACT_UNVERIFIABLE")),
+                        }
+                    }
+                }
+                let now = crate::auth::service::now_ms();
+                let p = TaskProgressRepository::report(pool, &task, &crew_id, &ctx.execution_id, a["base_revision"].as_i64(), &input, now).await.map_err(map_store)?;
+                Ok((json!({"revision": p.revision, "continuation": p.continuation, "counts": p.counts(), "percent": p.percent(),
+                    "note": "Reported steps are claims until Crewbit verifies their evidence."}), json!(task)))
+            }
+            "crewbit_task_request_completion" => {
+                let task = task_of(hub, &ctx.execution_id).await?;
+                let now = crate::auth::service::now_ms();
+                let p = TaskProgressRepository::ensure(pool, &task, now).await.map_err(map_store)?;
+                let dir = match hub.data_dir() {
+                    Some(d) => crate::continuity::project_dir(pool, d, &ctx.project_id).await,
+                    None => None,
+                };
+                let mut ok_steps = Vec::new();
+                let mut evidence = Vec::new();
+                let mut pending = Vec::new();
+                for st in p.steps.iter().filter(|s| s.state == "claimed") {
+                    let mut verified = false;
+                    for e in &st.evidence {
+                        if e.kind == "artifact"
+                            && let (Some(dir), Some(rec)) = (dir.as_ref(), p.artifacts.iter().find(|x| x.path == e.reference))
+                            && crate::continuity::check_artifact(dir, rec) == crate::continuity::ArtifactState::Ok
+                            && let Some(d) = &rec.digest
+                        {
+                            evidence.push((st.id.clone(), e.reference.clone(), d.clone()));
+                            verified = true;
+                        }
+                    }
+                    if verified { ok_steps.push(st.id.clone()) } else { pending.push(st.id.clone()) }
+                }
+                let p = if ok_steps.is_empty() {
+                    p
+                } else {
+                    TaskProgressRepository::verify(pool, &task, &ok_steps, &evidence, false, None, &format!("execution:{}", ctx.execution_id), Some(&ctx.execution_id), now).await.map_err(map_store)?
+                };
+                Ok((json!({"verified": ok_steps, "pending_owner_or_evidence": pending, "continuation": p.continuation, "counts": p.counts(),
+                    "note": "Only evidence Crewbit can check itself (project files) verifies a step; everything else needs the owner."}), json!(task)))
             }
             _ => Err(AutoError::NotFound("TOOL_UNKNOWN")),
         }

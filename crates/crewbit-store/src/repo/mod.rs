@@ -26,6 +26,8 @@ pub mod roadmap;
 pub mod scm;
 pub mod settings;
 pub mod skills;
+pub mod task_budget;
+pub mod task_progress;
 
 pub use auth::{AuthRepository, LoginLimitBucket, OWNER_ID, OwnerAuth, ValidSession, csrf_matches};
 pub use crew::{
