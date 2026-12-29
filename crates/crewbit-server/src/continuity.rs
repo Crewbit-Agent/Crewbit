@@ -11,6 +11,7 @@ use crewbit_store::repo::task_progress::{ArtifactRef, Progress, TaskProgressRepo
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::SqlitePool;
+use std::fmt::Write as _;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
@@ -174,7 +175,8 @@ pub async fn preflight(
     };
     let has_evidence = !p.artifacts.is_empty()
         || p.repo.get("branch").is_some()
-        || p.repo.get("last_commit").is_some();
+        || p.repo.get("last_commit").is_some()
+        || p.repo.get("worktree").is_some();
     if !has_evidence {
         return Ok(());
     }
@@ -183,7 +185,14 @@ pub async fn preflight(
         None => None,
     };
     let Some(dir) = dir else {
-        return Err("CONTINUATION_EVIDENCE_UNVERIFIABLE");
+        // A recorded working tree whose directory is gone or inaccessible is a missing worktree, not "unverifiable".
+        let code = if p.repo.get("worktree").is_some() {
+            "WORKTREE_MISSING"
+        } else {
+            "CONTINUATION_EVIDENCE_UNVERIFIABLE"
+        };
+        let _ = TaskProgressRepository::require_review(pool, task_id, code, now).await;
+        return Err(code);
     };
     let mut bad: Vec<String> = Vec::new();
     let mut code = "";
@@ -216,6 +225,24 @@ pub async fn preflight(
             let _ = TaskProgressRepository::require_review(pool, task_id, code, now).await;
         }
         return Err(code);
+    }
+    // The working tree captured at the end of the previous execution is the checkpoint's truth: staged, unstaged and
+    // untracked changes, conflicts, a detached HEAD, a different repository or branch and a moved commit are all noticed
+    // (an unchanged commit SHA is not enough). Nothing is changed here: files are never reset, cleaned, stashed or
+    // checked out; the Task simply waits for the owner.
+    if let Some(rec) = p.repo.get("worktree").filter(|v| v.is_object()) {
+        let verdict = match worktree(&dir).await {
+            Ok(Some(now_wt)) => compare_worktree(rec, &now_wt),
+            Ok(None) => Some("REPO_UNAVAILABLE"),
+            Err(c) => Some(c),
+        };
+        return match verdict {
+            None => Ok(()),
+            Some(c) => {
+                let _ = TaskProgressRepository::require_review(pool, task_id, c, now).await;
+                Err(c)
+            }
+        };
     }
     if let Some(r) = repo_state(&dir) {
         let moved_branch = p.repo["branch"]
@@ -322,9 +349,21 @@ pub async fn continue_task(
     let Some((project_id, title, desc, acc, prior_status, prior_lane)) = t else {
         return Err("TASK_NOT_FOUND");
     };
-    let claim = match TaskProgressRepository::claim_manual(pool, &r.task_id, &r.crew_id, now).await
+    let limits = crewbit_store::repo::crew_exec::Limits {
+        max_duration_s: r.max_duration_s,
+        max_requests: r.max_requests,
+        max_tokens: r.max_tokens,
+        max_fallbacks: 0,
+    };
+    let claim = match TaskProgressRepository::claim_manual(
+        pool, &r.task_id, &r.crew_id, &limits, now,
+    )
+    .await
     {
         Ok(c) => c,
+        Err(StoreError::Conflict(code)) if code.starts_with("TASK_BUDGET_") => {
+            return Err(crewbit_store::repo::task_progress::static_code(&code));
+        }
         Err(StoreError::Conflict(_)) => return Err("TASK_NOT_CLAIMABLE"),
         Err(_) => return Err("INTERNAL"),
     };
@@ -378,4 +417,338 @@ pub async fn continue_task(
             Err(code)
         }
     }
+}
+
+// ------------------------------------------------------------------------------------- working-tree continuity
+
+/// Bounded read-only evidence about a repository working tree. A commit SHA alone does not show that nothing changed:
+/// staged, unstaged and untracked files, conflicts and a detached HEAD are captured too, and the content of every
+/// changed file is hashed so an edit to an already-dirty file is still noticed.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct WorkTree {
+    /// Hash of the canonical worktree path and the kind of `.git` (directory = main worktree, file = linked worktree).
+    pub identity: String,
+    /// First root commit of the history: tells a replaced/re-cloned repository from the same one.
+    pub root_commit: Option<String>,
+    pub branch: Option<String>,
+    pub commit: Option<String>,
+    pub detached: bool,
+    pub staged: u32,
+    pub unstaged: u32,
+    pub untracked: u32,
+    pub conflicts: u32,
+    /// SHA-256 over `status code, path, content hash` of every changed or untracked file (bounded, see `truncated`).
+    pub fingerprint: String,
+    /// More changed files than the bound: the fingerprint covers the first ones only (never treated as "unchanged").
+    pub truncated: bool,
+}
+impl WorkTree {
+    #[must_use]
+    pub fn to_json(&self, now: i64) -> Value {
+        let mut v = serde_json::to_value(self).unwrap_or_else(|_| json!({}));
+        v["captured_at"] = json!(now);
+        v
+    }
+}
+
+const GIT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+const GIT_OUTPUT_CAP: u64 = 512 * 1024;
+const MAX_CHANGED: usize = 200;
+const MAX_FILE_HASH: u64 = 1024 * 1024;
+const MAX_TOTAL_HASH: u64 = 16 * 1024 * 1024;
+
+fn find_git() -> Option<PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path)
+        .map(|d| d.join("git"))
+        .find(|p| p.is_file())
+}
+
+/// One read-only git command: explicit argument array, absolute binary, cleared environment (no user or system config,
+/// no hooks, no prompts, no optional locks), output and time bounded. Never a shell.
+async fn git(git_bin: &Path, dir: &Path, args: &[&str]) -> Option<Vec<u8>> {
+    use tokio::io::AsyncReadExt;
+    let mut cmd = tokio::process::Command::new(git_bin);
+    cmd.args([
+        "-c",
+        "core.fsmonitor=false",
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-C",
+    ])
+    .arg(dir)
+    .args(args)
+    .env_clear()
+    .env("GIT_CONFIG_NOSYSTEM", "1")
+    .env("GIT_CONFIG_GLOBAL", "/dev/null")
+    .env("GIT_OPTIONAL_LOCKS", "0")
+    .env("GIT_TERMINAL_PROMPT", "0")
+    .env("LC_ALL", "C")
+    .stdin(std::process::Stdio::null())
+    .stdout(std::process::Stdio::piped())
+    .stderr(std::process::Stdio::null())
+    .kill_on_drop(true);
+    let mut child = cmd.spawn().ok()?;
+    let mut out = child.stdout.take()?;
+    let read = async {
+        let mut buf = Vec::new();
+        (&mut out)
+            .take(GIT_OUTPUT_CAP)
+            .read_to_end(&mut buf)
+            .await
+            .ok()?;
+        let st = child.wait().await.ok()?;
+        st.success().then_some(buf)
+    };
+    tokio::time::timeout(GIT_TIMEOUT, read).await.ok()?
+}
+
+fn sha_hex(b: &[u8]) -> String {
+    use std::fmt::Write;
+    Sha256::digest(b).iter().fold(String::new(), |mut s, x| {
+        let _ = write!(s, "{x:02x}");
+        s
+    })
+}
+
+/// `Ok(None)`: the directory is not a repository. `Err(code)`: it is one but cannot be inspected safely (no git, git
+/// refused, timeout), which the caller must treat as "cannot verify", never as "unchanged".
+pub async fn worktree(dir: &Path) -> Result<Option<WorkTree>, &'static str> {
+    let dotgit = dir.join(".git");
+    let Ok(meta) = std::fs::symlink_metadata(&dotgit) else {
+        return Ok(None);
+    };
+    let kind = if meta.is_dir() { "dir" } else { "file" };
+    let Some(bin) = find_git() else {
+        return Err("WORKTREE_UNVERIFIABLE");
+    };
+    let st = git(
+        &bin,
+        dir,
+        &[
+            "status",
+            "--porcelain=v2",
+            "-z",
+            "--branch",
+            "--no-renames",
+            "--untracked-files=all",
+            "--ignore-submodules=all",
+        ],
+    )
+    .await
+    .ok_or("WORKTREE_UNVERIFIABLE")?;
+    let root = git(
+        &bin,
+        dir,
+        &["rev-list", "--max-parents=0", "-n", "1", "HEAD"],
+    )
+    .await
+    .and_then(|b| String::from_utf8(b).ok())
+    .map(|s| s.trim().to_owned())
+    .filter(|s| !s.is_empty());
+    let canon = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+    let mut w = WorkTree {
+        identity: sha_hex(format!("{}\0{kind}", canon.display()).as_bytes())[..16].to_owned(),
+        root_commit: root,
+        branch: None,
+        commit: None,
+        detached: false,
+        staged: 0,
+        unstaged: 0,
+        untracked: 0,
+        conflicts: 0,
+        fingerprint: String::new(),
+        truncated: false,
+    };
+    let mut lines = String::new();
+    let mut hashed = 0u64;
+    let mut changed = 0usize;
+    for rec in st.split(|b| *b == 0).filter(|r| !r.is_empty()) {
+        let Ok(rec) = std::str::from_utf8(rec) else {
+            w.truncated = true;
+            continue;
+        };
+        if let Some(h) = rec.strip_prefix("# ") {
+            if let Some(o) = h.strip_prefix("branch.oid ") {
+                w.commit = (o != "(initial)").then(|| o.to_owned());
+            } else if let Some(b) = h.strip_prefix("branch.head ") {
+                if b == "(detached)" {
+                    w.detached = true;
+                } else {
+                    w.branch = Some(b.to_owned());
+                }
+            }
+            continue;
+        }
+        let (code, path) = match rec.as_bytes().first() {
+            Some(b'1') => {
+                let mut f = rec.splitn(9, ' ');
+                (f.nth(1).unwrap_or("..").to_owned(), f.nth(6).unwrap_or(""))
+            }
+            Some(b'u') => {
+                w.conflicts += 1;
+                let mut f = rec.splitn(11, ' ');
+                (f.nth(1).unwrap_or("UU").to_owned(), f.nth(8).unwrap_or(""))
+            }
+            Some(b'?') => {
+                w.untracked += 1;
+                ("??".to_owned(), rec.get(2..).unwrap_or(""))
+            }
+            _ => continue,
+        };
+        if code.starts_with('?') || code == "??" {
+        } else {
+            let b = code.as_bytes();
+            if b.first().is_some_and(|c| *c != b'.' && *c != b'U') {
+                w.staged += 1;
+            }
+            if b.get(1).is_some_and(|c| *c != b'.' && *c != b'U') {
+                w.unstaged += 1;
+            }
+        }
+        changed += 1;
+        if changed > MAX_CHANGED || path.is_empty() {
+            w.truncated = true;
+            continue;
+        }
+        let rel = Path::new(path);
+        let content = if rel
+            .components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)))
+        {
+            std::fs::symlink_metadata(dir.join(rel)).ok().map_or_else(
+                || "gone".to_owned(),
+                |m| {
+                    if m.is_file() && m.len() <= MAX_FILE_HASH && hashed + m.len() <= MAX_TOTAL_HASH
+                    {
+                        hashed += m.len();
+                        std::fs::read(dir.join(rel))
+                            .map_or_else(|_| "unreadable".to_owned(), |b| sha_hex(&b))
+                    } else if m.is_file() {
+                        w.truncated = true;
+                        format!("size:{}", m.len())
+                    } else {
+                        "special".to_owned()
+                    }
+                },
+            )
+        } else {
+            "unsafe".to_owned()
+        };
+        let _ = writeln!(lines, "{code}\t{path}\t{content}");
+    }
+    w.fingerprint = sha_hex(lines.as_bytes());
+    Ok(Some(w))
+}
+
+/// Compare the recorded working tree with the current one. `Some(code)` = unsafe to continue automatically.
+#[must_use]
+pub fn compare_worktree(rec: &Value, now: &WorkTree) -> Option<&'static str> {
+    let s = |k: &str| rec.get(k).and_then(Value::as_str);
+    if now.conflicts > 0 {
+        return Some("REPO_CONFLICTS");
+    }
+    if s("identity").is_some_and(|i| i != now.identity)
+        || (s("root_commit").is_some() && s("root_commit") != now.root_commit.as_deref())
+    {
+        return Some("REPO_IDENTITY_CHANGED");
+    }
+    if s("branch").is_some() && now.detached {
+        return Some("REPO_DETACHED_HEAD");
+    }
+    if s("branch") != now.branch.as_deref() {
+        return Some("REPO_BRANCH_CHANGED");
+    }
+    if s("commit") != now.commit.as_deref() {
+        return Some("REPO_CHANGED");
+    }
+    if s("fingerprint").is_some_and(|f| f != now.fingerprint) || now.truncated {
+        return Some("WORKTREE_CHANGED");
+    }
+    None
+}
+
+/// Capture the working tree after an execution ended and keep it as part of the checkpoint (no-op when unchanged, not a
+/// repository, or git is unavailable: then nothing is recorded and a later continuation falls back to branch/commit).
+pub async fn capture_worktree(pool: &SqlitePool, data_dir: Option<&Path>, task_id: &str, now: i64) {
+    let Ok(Some(p)) = TaskProgressRepository::get(pool, task_id).await else {
+        return;
+    };
+    let Some(dir) = (match data_dir {
+        Some(d) => project_dir(pool, d, &p.project_id).await,
+        None => None,
+    }) else {
+        return;
+    };
+    if let Ok(Some(w)) = worktree(&dir).await {
+        let _ = TaskProgressRepository::record_worktree(pool, task_id, w.to_json(now), now).await;
+    }
+}
+
+/// The owner's explicit Task budget decision (the only way a limit changes). Saving is atomic and audited; when the Task
+/// was blocked only because the budget was used up and the new limits leave room for another execution, it becomes
+/// continuable again. Returns whether it was released.
+pub async fn apply_budget(
+    pool: &SqlitePool,
+    task_id: &str,
+    input: &crewbit_store::repo::task_budget::BudgetInput,
+    row_version: i64,
+    now: i64,
+) -> Result<bool, crewbit_store::StoreError> {
+    use crewbit_store::repo::task_budget::TaskBudgetRepository as B;
+    B::save(pool, task_id, input, row_version, "owner", now).await?;
+    let Ok(Some(p)) = TaskProgressRepository::get(pool, task_id).await else {
+        return Ok(false);
+    };
+    if p.continuation != "blocked" || p.end_reason.as_deref() != Some("TASK_BUDGET_EXHAUSTED") {
+        return Ok(false);
+    }
+    let ask = ask_for(pool, task_id).await;
+    let mut c = pool.acquire().await?;
+    if !matches!(B::check_in(&mut c, task_id, &ask).await, Ok(None)) {
+        return Ok(false);
+    }
+    drop(c);
+    Ok(
+        TaskProgressRepository::owner_set(pool, task_id, "continuable", p.revision, now)
+            .await
+            .is_ok(),
+    )
+}
+
+/// The per-execution limits a continuation of this Task would ask for (the assigned Crew's authorization), used for the
+/// finite implicit default and for the "can it continue now" answer. Nothing is reserved by reading.
+pub async fn ask_for(
+    pool: &sqlx::SqlitePool,
+    task_id: &str,
+) -> crewbit_store::repo::crew_exec::Limits {
+    let crew: Option<String> =
+        sqlx::query_scalar("SELECT assignee_crew_id FROM roadmap_tasks WHERE id=?")
+            .bind(task_id)
+            .fetch_optional(pool)
+            .await
+            .ok()
+            .flatten()
+            .flatten();
+    let policy = match crew {
+        Some(c) => crewbit_store::repo::crew_scheduler::CrewSchedulerRepository::policy(pool, &c)
+            .await
+            .ok()
+            .flatten(),
+        None => None,
+    };
+    policy.map_or(
+        crewbit_store::repo::crew_exec::Limits {
+            max_duration_s: 600,
+            max_requests: 100,
+            max_tokens: 50_000,
+            max_fallbacks: 0,
+        },
+        |p| crewbit_store::repo::crew_exec::Limits {
+            max_duration_s: p.max_duration_s,
+            max_requests: p.max_requests,
+            max_tokens: p.max_tokens,
+            max_fallbacks: p.max_fallbacks,
+        },
+    )
 }

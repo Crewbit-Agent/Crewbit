@@ -395,6 +395,20 @@ impl CrewSchedulerRepository {
         {
             return Ok(Claim::Refused("BUDGET_EXHAUSTED"));
         }
+        // Cumulative per-Task budget (same transaction, so concurrent claims serialise): every limit of the Task must
+        // still hold with this execution's limits added. Repeated, individually valid executions cannot add up past it.
+        let ask = crate::repo::crew_exec::Limits {
+            max_duration_s: p.max_duration_s,
+            max_requests: p.max_requests,
+            max_tokens: p.max_tokens,
+            max_fallbacks: p.max_fallbacks,
+        };
+        if crate::repo::task_budget::TaskBudgetRepository::check_in(&mut tx, r.task_id, &ask)
+            .await?
+            .is_some()
+        {
+            return Ok(Claim::Refused("TASK_BUDGET_EXHAUSTED"));
+        }
         let intent = format!("int_{}", uuid::Uuid::new_v4().simple());
         let claimed = sqlx::query(
             "UPDATE roadmap_tasks SET claim_intent_id=?2,claimed_at=?3,status='running',lane='in_progress',

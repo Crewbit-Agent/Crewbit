@@ -29,7 +29,7 @@ export function registerTaskContinuityTests() {
       const h = await headersFor(page, origin);
       let project = '';
       try {
-        const pr = await page.request.post('/api/v1/projects', { headers: h, data: { name: 'Continuity Project', slug: 'continuity-project' } });
+        const pr = await page.request.post('/api/v1/projects', { headers: h, data: { name: 'Continuity Project', slug: `continuity-project-${crypto.randomUUID().slice(0, 8)}` } });
         expect(pr.status()).toBe(201);
         project = (await pr.json()).id as string;
         const tr = await page.request.post(`/api/v1/projects/${project}/tasks`, { headers: h, data: { title: 'Write the report', lane: 'backlog', priority: 'high', acceptance: ['Write the outline', 'Write the draft'], dependencies: [] } });
@@ -80,6 +80,25 @@ export function registerTaskContinuityTests() {
         expect(after.steps[0].state).toBe('verified');
         expect(after.steps[1].state).toBe('pending');
         expect(after.percent).toBe(50);
+
+        // cumulative Task budget: finite implicit default, owner-only, validated, optimistic, never agent-writable
+        const bg = await (await page.request.get(`${base}/budget`)).json();
+        expect(bg.budget).toMatchObject({ explicit: false, row_version: 0 });
+        expect(bg.budget.limits.executions).toBe(3);
+        expect(bg.usage.charged.executions).toBe(0);
+        expect(bg.cost.tracked).toBe(false);
+        const body = { max_executions: 2, max_requests: 20, max_tokens: 2000, max_duration_s: 120, max_fallbacks: 0, row_version: 0 };
+        expect((await page.request.put(`${base}/budget`, { headers: { origin }, data: body })).status()).toBe(403);
+        const anonB = await playwright.request.newContext({ baseURL });
+        expect((await anonB.put(`${base}/budget`, { headers: { origin }, data: body })).status()).toBe(401);
+        await anonB.dispose();
+        expect((await page.request.put(`${base}/budget`, { headers: h, data: { ...body, max_executions: 0 } })).status()).toBe(400);
+        expect((await page.request.put(`${base}/budget`, { headers: h, data: { ...body, surprise: 1 } })).status()).toBe(422);
+        const set = await page.request.put(`${base}/budget`, { headers: h, data: body });
+        expect(set.status()).toBe(200);
+        expect((await set.json()).budget).toMatchObject({ explicit: true, row_version: 1, limits: { executions: 2, tokens: 2000 } });
+        expect((await page.request.put(`${base}/budget`, { headers: h, data: body })).status()).toBe(409); // stale row_version
+        expect((await page.request.get('/api/v1/crew-scheduler/tasks/does-not-exist/budget')).status()).toBe(404);
 
         // Continue Task without an assigned Crew Member is refused and starts nothing
         const cont = await page.request.post(`${base}/continue`, { headers: h, data: { crew_id: 'no-such-crew', expected_revision: after.revision } });

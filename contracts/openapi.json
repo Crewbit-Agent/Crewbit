@@ -6617,6 +6617,120 @@
             }
           }
         },
+        "/api/v1/crew-scheduler/tasks/{id}/budget": {
+          "get": {
+            "summary": "Owner-only: cumulative Task budget (effective limits, explicit or finite implicit default), derived usage (unknown usage charged at its limits) and whether another execution would fit",
+            "parameters": [
+              {
+                "name": "id",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                },
+                "in": "path"
+              }
+            ],
+            "responses": {
+              "200": {
+                "description": "OK",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "type": "object",
+                      "additionalProperties": true
+                    }
+                  }
+                }
+              },
+              "401": {
+                "description": "Authentication required"
+              },
+              "404": {
+                "description": "Not found"
+              }
+            }
+          },
+          "put": {
+            "summary": "Owner-only: set the cumulative Task budget (explicit owner decision, optimistic row_version, audited); lifts a block caused only by an exhausted budget",
+            "parameters": [
+              {
+                "name": "id",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                },
+                "in": "path"
+              }
+            ],
+            "requestBody": {
+              "required": true,
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "max_executions",
+                      "max_requests",
+                      "max_tokens",
+                      "max_duration_s",
+                      "max_fallbacks",
+                      "row_version"
+                    ],
+                    "properties": {
+                      "max_executions": {
+                        "type": "integer"
+                      },
+                      "max_requests": {
+                        "type": "integer"
+                      },
+                      "max_tokens": {
+                        "type": "integer"
+                      },
+                      "max_duration_s": {
+                        "type": "integer"
+                      },
+                      "max_fallbacks": {
+                        "type": "integer"
+                      },
+                      "row_version": {
+                        "type": "integer"
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "responses": {
+              "200": {
+                "description": "OK",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "type": "object",
+                      "additionalProperties": true
+                    }
+                  }
+                }
+              },
+              "401": {
+                "description": "Authentication required"
+              },
+              "403": {
+                "description": "CSRF token missing or invalid"
+              },
+              "404": {
+                "description": "Not found"
+              },
+              "409": {
+                "description": "Stale row_version (VERSION_CONFLICT)"
+              },
+              "400": {
+                "description": "Invalid request (TASK_BUDGET_INVALID)"
+              }
+            }
+          }
+        },
     "/api/v1/crew-policy": {
       "get": {
         "summary": "Owner-only: workspace autonomy policy (deny by default)",

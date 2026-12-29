@@ -58,6 +58,10 @@ pub(super) fn routes() -> Router<DocumentRouteState> {
             axum::routing::get(continuation_get),
         )
         .route("/tasks/{id}/continue", axum::routing::post(continue_task))
+        .route(
+            "/tasks/{id}/budget",
+            axum::routing::get(budget_get).put(budget_put),
+        )
 }
 
 fn field(code: ErrorCode, f: &str, c: &str, rid: &str) -> Response {
@@ -669,6 +673,13 @@ async fn progress_review(
             );
         };
         let mut repo = p.repo.clone();
+        // the owner accepts the working tree as it is now: the recorded evidence is replaced by a fresh capture
+        if let Ok(Some(w)) =
+            crate::continuity::worktree(dir.as_deref().unwrap_or_else(|| std::path::Path::new(".")))
+                .await
+        {
+            repo["worktree"] = w.to_json(now);
+        }
         if let Some(br) = state.branch {
             repo["branch"] = json!(br);
         }
@@ -737,5 +748,109 @@ async fn continue_task(
         Err("TASK_NOT_FOUND") => problem_response(AuthProblem::new(ErrorCode::NotFound, &rid.0)),
         Err("INTERNAL") => internal(&rid.0),
         Err(code) => field(ErrorCode::Conflict, "task", code, &rid.0),
+    }
+}
+
+// ------------------------------------------------------------------------------- cumulative Task budget
+
+async fn budget_view(pool: &sqlx::SqlitePool, id: &str) -> Option<Value> {
+    use crewbit_store::repo::task_budget::TaskBudgetRepository as B;
+    let ask = crate::continuity::ask_for(pool, id).await;
+    let (b, u) = B::get(pool, id, &ask).await.ok()?;
+    let mut c = pool.acquire().await.ok()?;
+    let blocked = B::check_in(&mut c, id, &ask).await.ok()?;
+    Some(json!({"budget": {
+        "limits": b.limits, "explicit": b.explicit, "row_version": b.row_version, "set_by": b.set_by, "updated_at": b.updated_at,
+        "default_rule": "Without an owner decision a Task may use 3 executions and 3x the per-execution limits in total; never unlimited.",
+    }, "usage": u, "next_execution_would_exceed": blocked,
+        "cost": {"tracked": false, "reason": "No reliable provider pricing exists; Crewbit never invents a cost."},
+        "unknown_usage_rule": "Executions with unmeasured or partial usage are charged at their full limits."}))
+}
+async fn budget_get(
+    State(s): State<DocumentRouteState>,
+    Extension(rid): Extension<RequestId>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Response {
+    if let Err(r) = owner(&s, &headers, &rid.0, false).await {
+        return r;
+    }
+    let known: Option<i64> = sqlx::query_scalar("SELECT 1 FROM roadmap_tasks WHERE id=?")
+        .bind(&id)
+        .fetch_optional(s.auth.pool())
+        .await
+        .ok()
+        .flatten();
+    match (known, budget_view(s.auth.pool(), &id).await) {
+        (Some(_), Some(v)) => Json(v).into_response(),
+        _ => problem_response(AuthProblem::new(ErrorCode::NotFound, &rid.0)),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BudgetBody {
+    max_executions: i64,
+    max_requests: i64,
+    max_tokens: i64,
+    max_duration_s: i64,
+    max_fallbacks: i64,
+    row_version: i64,
+}
+async fn budget_put(
+    State(s): State<DocumentRouteState>,
+    Extension(rid): Extension<RequestId>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(b): Json<BudgetBody>,
+) -> Response {
+    use crewbit_store::repo::task_budget::BudgetInput;
+    if let Err(r) = owner(&s, &headers, &rid.0, true).await {
+        return r;
+    }
+    let ok = (1..=1000).contains(&b.max_executions)
+        && (1..=1_000_000).contains(&b.max_requests)
+        && (1..=1_000_000_000).contains(&b.max_tokens)
+        && (1..=8_640_000).contains(&b.max_duration_s)
+        && (0..=1000).contains(&b.max_fallbacks)
+        && b.row_version >= 0;
+    if !ok {
+        return field(
+            ErrorCode::InvalidRequest,
+            "budget",
+            "TASK_BUDGET_INVALID",
+            &rid.0,
+        );
+    }
+    let pool = s.auth.pool();
+    let now = now_ms();
+    let input = BudgetInput {
+        max_executions: b.max_executions,
+        max_requests: b.max_requests,
+        max_tokens: b.max_tokens,
+        max_duration_s: b.max_duration_s,
+        max_fallbacks: b.max_fallbacks,
+    };
+    let released =
+        match crate::continuity::apply_budget(pool, &id, &input, b.row_version, now).await {
+            Ok(r) => r,
+            Err(e) => return store_problem(&e, &rid.0, "row_version"),
+        };
+    super::crew_run::audit(
+        &s,
+        "crew.task.budget.set",
+        &id,
+        &json!({"row_version": b.row_version + 1}),
+    )
+    .await;
+    if released
+        && let Ok(Some(p)) = TaskProgressRepository::get(pool, &id).await
+        && let Some(c) = &p.crew_id
+    {
+        s.scheduler.request(Some(c), "task_budget_changed");
+    }
+    match budget_view(pool, &id).await {
+        Some(v) => Json(v).into_response(),
+        None => problem_response(AuthProblem::new(ErrorCode::NotFound, &rid.0)),
     }
 }

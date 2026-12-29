@@ -32,7 +32,13 @@ pub const MAX_FAILED_ATTEMPTS: i64 = 3;
 /// Stable, public codes (the tool and API answer with these and nothing else).
 #[must_use]
 pub fn static_code(c: &str) -> &'static str {
-    const KNOWN: [&str; 20] = [
+    const KNOWN: [&str; 26] = [
+        "TASK_BUDGET_EXECUTIONS",
+        "TASK_BUDGET_REQUESTS",
+        "TASK_BUDGET_TOKENS",
+        "TASK_BUDGET_DURATION",
+        "TASK_BUDGET_FALLBACKS",
+        "VERSION_CONFLICT",
         "TASK_PROGRESS_STALE",
         "TASK_ALREADY_COMPLETE",
         "STEP_UNKNOWN",
@@ -857,6 +863,31 @@ impl TaskProgressRepository {
         Ok(())
     }
 
+    /// The cumulative Task budget is used up: progress is kept untouched, the Task stops being continuable (so a
+    /// Heartbeat costs nothing and nothing loops) and only an explicit owner budget decision lifts it. Returns `true`
+    /// when this call changed the state (the caller then notifies once).
+    pub async fn block_for_budget(
+        pool: &SqlitePool,
+        task_id: &str,
+        code: &str,
+        now: i64,
+    ) -> Result<bool> {
+        let mut conn = pool.acquire().await?;
+        let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
+        let mut p = ensure_tx(&mut tx, task_id, now).await?;
+        if p.continuation == "blocked" && p.end_reason.as_deref() == Some(code) {
+            return Ok(false);
+        }
+        p.continuation = "blocked".into();
+        p.end_reason = Some(code.chars().take(120).collect());
+        p.revision += 1;
+        p.checkpoint_revision = p.revision;
+        p.updated_at = now;
+        write(&mut tx, &p, "budget", "system", None, false).await?;
+        tx.commit().await?;
+        Ok(true)
+    }
+
     /// The owner accepts the repository as it is now: the recorded branch/commit are replaced by `repo`.
     pub async fn set_repo(
         pool: &SqlitePool,
@@ -878,6 +909,48 @@ impl TaskProgressRepository {
         write(&mut tx, &p, "owner", "owner", None, false).await?;
         tx.commit().await?;
         Ok(p)
+    }
+
+    /// Persist the bounded working-tree evidence captured at the end of an execution as a checkpoint (`handoff`
+    /// revision). A no-op when it equals what is already recorded, so an idle Task never grows.
+    pub async fn record_worktree(
+        pool: &SqlitePool,
+        task_id: &str,
+        wt: Value,
+        now: i64,
+    ) -> Result<bool> {
+        let mut conn = pool.acquire().await?;
+        let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
+        let mut p = ensure_tx(&mut tx, task_id, now).await?;
+        let same = |a: &Value, b: &Value| {
+            [
+                "identity",
+                "root_commit",
+                "branch",
+                "commit",
+                "detached",
+                "staged",
+                "unstaged",
+                "untracked",
+                "conflicts",
+                "fingerprint",
+            ]
+            .iter()
+            .all(|k| a.get(k) == b.get(k))
+        };
+        if p.repo.get("worktree").is_some_and(|w| same(w, &wt)) {
+            return Ok(false);
+        }
+        if !p.repo.is_object() {
+            p.repo = json!({});
+        }
+        p.repo["worktree"] = wt;
+        p.revision += 1;
+        p.checkpoint_revision = p.revision;
+        p.updated_at = now;
+        write(&mut tx, &p, "handoff", "system", None, false).await?;
+        tx.commit().await?;
+        Ok(true)
     }
 
     pub async fn revisions(
@@ -1092,15 +1165,25 @@ impl TaskProgressRepository {
         pool: &SqlitePool,
         task_id: &str,
         crew_id: &str,
+        ask: &crate::repo::crew_exec::Limits,
         now: i64,
     ) -> Result<String> {
         let claim = format!("manual:{}", uuid::Uuid::new_v4().simple());
+        let mut conn = pool.acquire().await?;
+        let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
+        // the cumulative Task budget is checked in the claim transaction, exactly like an automatic dispatch
+        if let Some(code) =
+            crate::repo::task_budget::TaskBudgetRepository::check_in(&mut tx, task_id, ask).await?
+        {
+            return Err(conflict(code));
+        }
         let n = sqlx::query("UPDATE roadmap_tasks SET claim_intent_id=?2,claimed_at=?3,status='running',lane='in_progress',row_version=row_version+1,updated_at=?3
                 WHERE id=?1 AND claim_intent_id IS NULL AND status IN ('ready','paused','failed') AND assignee_crew_id=?4")
-            .bind(task_id).bind(&claim).bind(now).bind(crew_id).execute(pool).await?;
+            .bind(task_id).bind(&claim).bind(now).bind(crew_id).execute(&mut *tx).await?;
         if n.rows_affected() == 0 {
             return Err(conflict("TASK_NOT_CLAIMABLE"));
         }
+        tx.commit().await?;
         Ok(claim)
     }
     /// Give a manual claim back when no Execution was created.

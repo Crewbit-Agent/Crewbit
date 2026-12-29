@@ -5,6 +5,13 @@ import tempfile
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
+# The automatic scheduler is an explicit, documented choice of each test server (never the incidental result of "no Engine
+# is installed"): OFF unless CREWBIT_E2E_SCHEDULER=on. The ordinary suite runs with it off; the scheduler-specific project
+# (web/playwright.config.ts) runs a second server, on its own port and data directory, with it on.
+scheduler = "on" if os.environ.get("CREWBIT_E2E_SCHEDULER") == "on" else "off"
+port = os.environ.get("CREWBIT_E2E_PORT", "18080")
+if not port.isdigit():
+    raise SystemExit("CREWBIT_E2E_PORT must be numeric")
 binary = root / "target/debug/crewbit-server"
 # Throwaway data directory so the test server never touches a real store and
 # needs no host-provisioned paths.
@@ -23,8 +30,9 @@ skill_dir = Path(data_dir) / "skill-imports"
 skill_dir.mkdir()
 os.execve(binary, [str(binary)], {
     "CREWBIT_BOOTSTRAP_ENABLED": "true",
-    "CREWBIT_PUBLIC_ORIGIN": "http://127.0.0.1:18080",
-    "CREWBIT_BIND": "127.0.0.1:18080",
+    "CREWBIT_PUBLIC_ORIGIN": f"http://127.0.0.1:{port}",
+    "CREWBIT_BIND": f"127.0.0.1:{port}",
+    "CREWBIT_SCHEDULER": scheduler,
     "CREWBIT_WEB_DIR": str(root / "web/dist"),
     "CREWBIT_DATA_DIR": data_dir,
     "PATH": str(bin_dir),

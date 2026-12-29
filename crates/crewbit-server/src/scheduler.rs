@@ -394,6 +394,8 @@ impl Scheduler {
             .await
             .is_ok()
             {
+                crate::continuity::capture_worktree(&self.pool, self.hub.data_dir(), &task, now)
+                    .await;
                 self.announce_task(&task).await;
             }
         }
@@ -407,6 +409,8 @@ impl Scheduler {
             if Repo::settle(&self.pool, &f, now).await.is_err() {
                 continue;
             }
+            crate::continuity::capture_worktree(&self.pool, self.hub.data_dir(), &f.task_id, now)
+                .await;
             self.announce_task(&f.task_id).await;
             let ok = matches!(f.state.as_str(), "completed" | "cancelled");
             let failures = Repo::heartbeat(&self.pool, &f.crew_id)
@@ -797,6 +801,32 @@ impl Scheduler {
                 Ok(Claim::Granted(i)) => i,
                 Ok(Claim::Refused(code)) => {
                     refused = code;
+                    if code == "TASK_BUDGET_EXHAUSTED" {
+                        // The Task's cumulative budget is used up. Its progress stays exactly as it is; it stops being
+                        // continuable until the owner decides (so nothing loops and the idle Heartbeat stays free). The owner
+                        // is told once, because only the owner can act on it.
+                        let newly = TaskProgressRepository::block_for_budget(
+                            &self.pool,
+                            &cand.task_id,
+                            "TASK_BUDGET_EXHAUSTED",
+                            now,
+                        )
+                        .await
+                        .unwrap_or(false);
+                        if newly {
+                            notify_pool(
+                                &self.pool,
+                                "crew.task_budget_exhausted",
+                                "warning",
+                                &format!("task:{}:budget", cand.task_id),
+                                "A Task used up its cumulative budget. Its progress is preserved; raise the Task budget to let it continue."
+                                    .to_owned(),
+                            )
+                            .await;
+                        }
+                        refused = "TASK_NOT_CLAIMABLE";
+                        continue;
+                    }
                     if code == "TASK_NOT_CLAIMABLE" {
                         continue;
                     }

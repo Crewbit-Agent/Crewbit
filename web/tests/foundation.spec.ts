@@ -72,6 +72,11 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
 // One disposable owner per Rust test server, including replacement workers.
 const ownerSecret=process.env.CREWBIT_E2E_OWNER!;
 test('owner setup, session persistence and sign-in on mobile', async ({ page }) => {
+  // This single test walks owner setup, the project wizard, board, studio and wiki flows (~550 lines). Measured duration: 17.2 s
+  // locally (20 runs, +/-0.1 s) and 22 s on CI, against the 30 s default; one CI run reached 32 s on a slow runner and was cut
+  // off mid-click ("element is not stable" is only what the animating dialog looked like at that instant). Only THIS test's
+  // budget is raised; every action/expect keeps its own short timeout, so a real hang still fails within seconds.
+  test.setTimeout(60_000);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
   const value = ownerSecret;
