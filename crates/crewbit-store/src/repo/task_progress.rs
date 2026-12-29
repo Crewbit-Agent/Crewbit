@@ -32,7 +32,7 @@ pub const MAX_FAILED_ATTEMPTS: i64 = 3;
 /// Stable, public codes (the tool and API answer with these and nothing else).
 #[must_use]
 pub fn static_code(c: &str) -> &'static str {
-    const KNOWN: [&str; 26] = [
+    const KNOWN: [&str; 27] = [
         "TASK_BUDGET_EXECUTIONS",
         "TASK_BUDGET_REQUESTS",
         "TASK_BUDGET_TOKENS",
@@ -59,6 +59,7 @@ pub fn static_code(c: &str) -> &'static str {
         "TASK_NOT_CLAIMABLE",
         "TASK_NOT_FOUND",
         "PROGRESS_INVALID",
+        "RECRUITMENT_PENDING",
     ];
     KNOWN
         .iter()
@@ -1193,6 +1194,9 @@ impl TaskProgressRepository {
         let claim = format!("manual:{}", uuid::Uuid::new_v4().simple());
         let mut conn = pool.acquire().await?;
         let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
+        if super::recruitment::task_waits_for_owner(&mut tx, task_id).await? {
+            return Err(conflict("RECRUITMENT_PENDING"));
+        }
         // the cumulative Task budget is checked in the claim transaction, exactly like an automatic dispatch
         if let Some(code) =
             crate::repo::task_budget::TaskBudgetRepository::check_in(&mut tx, task_id, ask).await?
@@ -1269,6 +1273,10 @@ impl TaskProgressRepository {
             x.continuation == "complete" || (!x.unfinished() && !x.steps.is_empty())
         }) {
             return refuse("TASK_COMPLETE");
+        }
+        // The Task depends on a recruitment request the owner has not decided: nothing may start it (no polling, no cost).
+        if super::recruitment::task_waits_for_owner(&mut conn, task_id).await? {
+            return refuse("RECRUITMENT_PENDING");
         }
         if automatic && status != "ready" {
             return refuse("TASK_NOT_READY");

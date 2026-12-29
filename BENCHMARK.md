@@ -63,3 +63,18 @@ Same host and method as above (Apple M3 Pro, release, fixtures; reference 2 vCPU
 Other Slice 3b operations are unchanged by 3c (3c adds no write path): Task budget check 23 µs; working-tree capture 22.7 ms for 21 changed files (2 git processes; was 24 ms); progress report p50 173 µs / p95 292 µs; progress read 25 µs; inspect 43 µs. Not separately measured in this pass: due-event processing latency, Context Assembly latency/size beyond the existing bounded-context tests, Execution cleanup overhead, Brain Gateway overhead (no live Engine/Brain), claim latency under contention (the claim is covered functionally by the concurrency test, not timed). Those are listed as not measured rather than extrapolated.
 
 **Binary and frontend.** Release binary 9,695,008 B (3b) → 9,711,680 B (+16,672 B). Initial JavaScript (`scripts/benchmark.py`, entry + static imports, gzip level 9): 132,860 B (3b) → **135,489 B (+2,629 B)**, budget 150,000 B (14,511 B headroom); CSS 39,354 B gzip. The panel, Execution context and Continue dialog are lazy chunks; the increase is the notification/Kanban/Crew/Health wiring in the entry chunk.
+
+## Recruitment approval, Slice A (#216)
+
+Baseline `8ee03d8` (Slice 3c). Apple M3 Pro, release build, in-process production router and real SQLite (`cargo test --release -p crewbit-server --test crew_recruitment -- --include-ignored recruitment_measurements --nocapture`). The 2 vCPU / 4 GB reference host was **not** measured. Each Crew Member holds one pending proposal; latencies are single-run, in µs, and informational (no gate).
+
+| Crew (= pending requests) | propose p50 / p95 | list (limit 25) p50 / p95 | detail (+readiness, history) p50 / p95 | approve (1 request) | Engine launches / provider requests / tokens | DB growth |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 938 / 938 | 106 / 214 | 205 / 314 | 698 | 0 / 0 / 0 | 0 B |
+| 10 | 764 / 1,706 | 178 / 265 | 213 / 328 | 473 | 0 / 0 / 0 | 28,672 B |
+| 50 | 526 / 587 | 301 / 437 | 334 / 436 | 618 | 0 / 0 / 0 | 163,840 B |
+| 100 | 683 / 743 | 297 / 447 | 392 / 485 | 660 | 0 / 0 / 0 | 483,328 B |
+
+Pending requests add no scheduler work, no per-Crew worker and no polling; the list is indexed and keyset-paginated (≤100/page). Concurrent approval correctness (10 simultaneous approvals → 1 Crew Member) is asserted by `concurrent_and_repeated_approvals_create_at_most_one_crew_member`. Slice A adds no frontend route. Initial JavaScript (gzip level 9): 135,489 B → **135,621 B (+132 B)**, budget 150,000 B. Release binary 9,711,680 B → 9,994,288 B (+282,608 B: recruitment service, owner API, tool contracts, migration).
+
+Corrective (#216): the proposal and each decision now add one `notifications` row and one flag update inside their existing transaction; the table above was measured before this change and was not re-measured (the added work is two single-row statements per proposal/decision, no new polling, no per-Crew work).
