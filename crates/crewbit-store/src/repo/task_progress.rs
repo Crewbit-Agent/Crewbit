@@ -958,14 +958,16 @@ impl TaskProgressRepository {
         task_id: &str,
         before: Option<i64>,
         limit: i64,
+        execution_id: Option<&str>,
     ) -> Result<Vec<Value>> {
         let rows: Vec<(i64, String, String, Option<String>, i64, String)> = sqlx::query_as(
             "SELECT revision,boundary,actor,execution_id,created_at,snapshot_json FROM task_progress_revisions
-             WHERE task_id=?1 AND (?2 IS NULL OR revision<?2) ORDER BY revision DESC LIMIT ?3",
+             WHERE task_id=?1 AND (?2 IS NULL OR revision<?2) AND (?4 IS NULL OR execution_id=?4) ORDER BY revision DESC LIMIT ?3",
         )
         .bind(task_id)
         .bind(before)
         .bind(limit.clamp(1, 100))
+        .bind(execution_id)
         .fetch_all(pool)
         .await?;
         Ok(rows
@@ -976,6 +978,26 @@ impl TaskProgressRepository {
                        "continuation": s["continuation"], "steps": s["steps"].as_array().map_or(0, Vec::len)})
             })
             .collect())
+    }
+
+    /// One immutable revision with its full snapshot (read-only; revisions are never edited).
+    pub async fn revision(
+        pool: &SqlitePool,
+        task_id: &str,
+        revision: i64,
+    ) -> Result<Option<Value>> {
+        let r: Option<(String, String, Option<String>, i64, String)> = sqlx::query_as(
+            "SELECT boundary,actor,execution_id,created_at,snapshot_json FROM task_progress_revisions WHERE task_id=? AND revision=?",
+        )
+        .bind(task_id)
+        .bind(revision)
+        .fetch_optional(pool)
+        .await?;
+        Ok(r.map(|(boundary, actor, exec, at, snap)| {
+            json!({"revision": revision, "boundary": boundary, "actor": actor, "execution_id": exec, "at": at,
+                   "snapshot": serde_json::from_str::<Value>(&snap).unwrap_or_else(|_| json!({})),
+                   "native_engine_checkpoint": false})
+        }))
     }
 
     /// The snapshot recorded at the latest safe checkpoint.

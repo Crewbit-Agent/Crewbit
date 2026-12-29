@@ -3,6 +3,7 @@
   import Icon from './Icon.svelte';
   import DialogClose from './DialogClose.svelte';
   import { taskDependencies, taskHistory, type TaskHistory } from './lib/api/auth';
+  import { requestOpen } from './lib/deeplink';
   import type { Project, RoadmapTask } from './lib/api/auth';
 
   export let theme: 'light' | 'dark';
@@ -15,6 +16,7 @@
   export let startTask: (task?:RoadmapTask,dependencies?:string[]) => void;
   export let creating: boolean;
   export let navigate: (key:string) => void;
+  export let reauth: () => void = () => {};
 
   // OpenDesign groups blocked work with planned tasks, not failed runs.
   const lanes = [
@@ -46,6 +48,8 @@
   });
   let detail: RoadmapTask | undefined;
   let expanded = false;
+  // A notification or link can ask for a Task while the board is already showing: open it once the dialog exists.
+  $: if (dialog && linkedTask && project && linkedTask.project_id === project.id && tasks.some(t => t.id === linkedTask?.id)) { const target = linkedTask; linkedTask = undefined; void open(target); }
   $: issues = [...new Set(tasks.map(t => t.external_issue_key).filter((v): v is string => !!v))];
   $: active = [applied.level,applied.issue].filter(Boolean).length;
   $: visible = selectTasks(tasks,filter,query,applied);
@@ -132,6 +136,8 @@
 {#snippet badge(task:RoadmapTask)}
   {#if task.lane === 'blocked'}
     <span class="pill warning"><Icon name="lock" size={14} />{en ? 'Blocked' : 'Terblokir'}</span>
+  {:else if task.lane === 'review'}
+    <span class="pill warning" data-lane-review><Icon name="eye" size={14} />{en ? 'Awaiting owner review' : 'Menunggu tinjauan pemilik'}</span>
   {:else if task.status === 'draft'}
     <span class="pill planned"><Icon name="pencil" size={14} />{en ? 'Draft' : 'Draf'}</span>
   {:else}
@@ -365,6 +371,12 @@
           </div>
         {:else}
         <div class="od-stack g20">
+          <section class="od-stack g8" data-kanban-continuity><h3>{en ? 'Task continuity' : 'Kontinuitas Task'}</h3>
+            {#key task.id}{#await import('./TaskContinuity.svelte')}<p role="status">{en ? 'Loading…' : 'Memuat…'}</p>{:then { default: TaskContinuity }}
+              <TaskContinuity taskId={task.id} taskTitle={task.title} projectName={project?.name ?? ''} {en} {locale} {reauth} on:openExecution={e => { dialog.close(); requestOpen('execution', e.detail); navigate('agents'); }} />
+            {:catch}<p role="alert">{en ? 'Task continuity is unavailable.' : 'Kontinuitas Task tidak tersedia.'}</p>{/await}{/key}
+          </section>
+          <hr />
           <section class="od-stack g8"><h3>{en ? 'Description' : 'Deskripsi'}</h3><p class="secondary-text multiline">{task.description || '—'}</p></section>
           <section class="od-stack g12">
             <div class="od-row between wrap"><h3>{en ? 'Acceptance criteria' : 'Kriteria penerimaan'}</h3><span class="small num">{en ? '— of '+checks.length+' verified' : '— dari '+checks.length+' terverifikasi'}</span></div>

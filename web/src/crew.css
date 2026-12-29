@@ -75,3 +75,7 @@ datalist{display:none}
 .cr-hist{display:grid;gap:4px;margin:0;padding:0;list-style:none}
 .cr-hist .menu-item{display:flex;align-items:center;gap:10px;width:100%;text-align:start}
 .cr-working{cursor:pointer;border:0}
+/* Task continuity rows inside Crew detail and the Schedule tab (#207 Slice 3c) */
+.tc-work{border:1px solid var(--line);border-radius:var(--radius-md,10px);padding:8px 12px;min-width:0}
+.tc-work>summary{cursor:pointer;min-block-size:32px;display:grid;gap:2px;min-width:0}
+.tc-work[open]>summary{margin-block-end:12px}

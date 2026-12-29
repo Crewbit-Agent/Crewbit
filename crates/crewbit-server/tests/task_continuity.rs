@@ -463,7 +463,9 @@ async fn an_unfinished_task_survives_a_restart_and_completes_only_when_every_ste
             .await,
         2
     );
-    let revs = Progress::revisions(&e.pool, "t", None, 50).await.unwrap();
+    let revs = Progress::revisions(&e.pool, "t", None, 50, None)
+        .await
+        .unwrap();
     let boundaries: Vec<&str> = revs
         .iter()
         .map(|r| r["boundary"].as_str().unwrap())
@@ -473,6 +475,27 @@ async fn an_unfinished_task_survives_a_restart_and_completes_only_when_every_ste
     }
     let cp = Progress::checkpoint(&e.pool, "t").await.unwrap().unwrap();
     assert_eq!(cp["native_engine_checkpoint"], false);
+    // 3c: one immutable revision is readable with its snapshot, and the list can be narrowed to a single execution
+    let one = Progress::revision(&e.pool, "t", revs[0]["revision"].as_i64().unwrap())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(one["native_engine_checkpoint"], false);
+    assert!(one["snapshot"]["steps"].is_array());
+    assert!(
+        Progress::revision(&e.pool, "t", 9999)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let mine = Progress::revisions(&e.pool, "t", None, 50, Some(first_exec.as_str()))
+        .await
+        .unwrap();
+    assert!(!mine.is_empty() && mine.len() < revs.len());
+    assert!(
+        mine.iter()
+            .all(|r| r["execution_id"] == first_exec.as_str())
+    );
     // a completed Task is never continued again
     assert_eq!(e.outcome(&c, next_morning + HOUR).await, "no_work");
     assert_eq!(e.runs(), 2);
@@ -898,7 +921,7 @@ async fn changed_requirements_keep_unaffected_verified_work_and_mark_the_rest() 
     assert_eq!(st(&criterion_id("Publish")).as_deref(), Some("pending"));
     assert_eq!(p.continuation, "continuable");
     assert!(
-        Progress::revisions(&e.pool, "t", None, 20)
+        Progress::revisions(&e.pool, "t", None, 20, None)
             .await
             .unwrap()
             .iter()
@@ -1305,7 +1328,7 @@ async fn a_failed_checkpoint_write_keeps_the_last_valid_checkpoint_and_can_be_re
         good.revision
     );
     assert_eq!(
-        Progress::revisions(&e.pool, "t", None, 50)
+        Progress::revisions(&e.pool, "t", None, 50, None)
             .await
             .unwrap()
             .len() as i64,

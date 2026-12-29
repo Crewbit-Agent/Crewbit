@@ -172,6 +172,7 @@
         <p data-exec-usage>{#if exec.usage_basis==='unavailable'}{en?'Token usage is unavailable for this execution.':'Pemakaian token tidak tersedia untuk eksekusi ini.'}{:else}{num(exec.input_tokens)} {en?'input':'masuk'} · {num(exec.output_tokens)} {en?'output':'keluar'} · {num(exec.provider_requests)} {en?'requests':'permintaan'}{/if}</p>
         <p class="muted small">{en?'Cost is not shown: there is no reliable pricing source, and unknown cost is never shown as zero.':'Biaya tidak ditampilkan: tidak ada sumber harga yang andal, dan biaya yang tidak diketahui tidak pernah ditampilkan sebagai nol.'}</p>
         <p class="muted small">{en?'Limits':'Batas'}: {exec.max_requests} · {num(exec.max_tokens)} tokens · {exec.max_duration_s}s · {exec.side_effects==='possible'?(en?'side effects possible':'efek samping mungkin'):(en?'no side effects recorded':'tidak ada efek samping tercatat')}</p></section>
+      {#if exec.task_ref}{#key (exec.id??'')+(exec.state??'')}{#await import('./ExecTask.svelte') then {default:ExecTask}}<ExecTask executionId={exec.id??''} taskId={exec.task_ref} {en} {locale} openExecution={id=>void openExecution(id)}/>{/await}{/key}{/if}
       <section class="od-stack g8"><h3>{en?'Output':'Keluaran'}</h3>
         {#if outText}
           <pre class="cr-output" data-exec-output role="region" aria-label={en?'Execution output':'Keluaran eksekusi'}>{outText.length>MAX_SHOWN?outText.slice(0,MAX_SHOWN):outText}</pre>

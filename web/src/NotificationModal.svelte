@@ -7,11 +7,12 @@
   import {AuthApiError,hasSessionToken,listAlertsPage,markAlertsRead,listIntegrations,type Alert} from './lib/api/auth';
   import {getExecution,getCrew} from './lib/api/crew';
   import {getIncident} from './lib/api/crewHealth';
+  import {getProgress} from './lib/api/taskContinuity';
   import {getSkill} from './lib/api/skills';
   export let en=true;
   export let locale:'en'|'id'='en';
   export let unread=0;
-  const dispatch=createEventDispatcher<{reauth:void;unread:number;go:{route:string;open?:{kind:'execution'|'crew'|'incident';id:string}}}>();
+  const dispatch=createEventDispatcher<{reauth:void;unread:number;go:{route:string;open?:{kind:'execution'|'crew'|'incident'|'task';id:string}}}>();
   const PAGE=20;
   let dlg:HTMLDialogElement,tab:'unread'|'read'=(('unread')),items:Alert[]=[],more=false,loading=false,loadingMore=false,error='',actionError='',busy:Record<string,boolean>={},markingAll=false,seq=0,needLogin=false;
   export async function open(){
@@ -54,13 +55,16 @@
     finally{markingAll=false;}
   }
   // ---- contextual destinations: only persisted ids, verified before navigating ----
-  type Dest={route:string;open?:{kind:'execution'|'crew'|'incident';id:string};check:()=>Promise<unknown>};
+  type Dest={route:string;open?:{kind:'execution'|'crew'|'incident'|'task';id:string};check:()=>Promise<unknown>};
   function dest(a:Alert):Dest|undefined{
     const e=a.entity_id??'';
     // Recovery (#205): failures, interruptions, limit hits and owner-action notices open the matching incident (or the Recovery tab)
     if(a.kind==='crew.execution_interrupted'&&e==='crew-exec:interrupted')return {route:'agents/recovery',check:async()=>true};
     if((a.kind==='crew.execution_failed'||a.kind==='crew.execution_interrupted'||a.kind==='crew.budget_exceeded'||a.kind==='crew.recovery_required')&&e.startsWith('crew-exec:')){const id=e.split(':')[1]??'';if(id)return {route:'agents/recovery',open:{kind:'incident',id},check:()=>getIncident(id)};}
     if(a.kind.startsWith('crew.execution_')&&e.startsWith('crew-exec:')){const id=e.split(':')[1]??'';if(id)return {route:'agents',open:{kind:'execution',id},check:()=>getExecution(id)};}
+    // Task continuity (#207 Slice 3c): `task:<id>:…` notices open that Task's Kanban detail (where progress, checkpoint and the
+    // Continue Task action live). A Task that no longer exists is reported as gone, never as a dead link.
+    if(a.kind.startsWith('crew.task_')&&e.startsWith('task:')){const id=e.split(':')[1]??'';if(id)return {route:'kanban',open:{kind:'task',id},check:async()=>{if(!(await getProgress(id)).progress)throw new Error('gone');}};}
     // Scheduler (#207): an automatically started execution opens its record; scheduling notices open the Schedule tab
     if(a.kind==='crew.schedule_started'&&e.startsWith('crew-exec:')){const id=e.split(':')[1]??'';if(id)return {route:'agents',open:{kind:'execution',id},check:()=>getExecution(id)};}
     if((a.kind.startsWith('crew.schedule_')||a.kind.startsWith('crew.scheduler_'))&&(e.startsWith('crew-sched:')||e.startsWith('scheduler:')))return {route:'agents/schedule',check:async()=>true};
@@ -79,7 +83,7 @@
     dlg.close();
     dispatch('go',{route:d.route,open:d.open});
   }
-  const ICON:Record<string,string>={'crew.execution_completed':'circle-check','crew.execution_failed':'circle-x','crew.execution_cancelled':'circle-x','crew.execution_started':'play','crew.execution_interrupted':'triangle-alert','crew.recruited':'users','crew.unauthorized':'shield-alert','crew.recovery_required':'shield-alert','crew.schedule_started':'play','crew.schedule_failing':'triangle-alert','crew.schedule_authorization':'shield-alert','crew.schedule_budget':'triangle-alert','crew.scheduler_paused':'pause','crew.scheduler_resumed':'play'};
+  const ICON:Record<string,string>={'crew.execution_completed':'circle-check','crew.execution_failed':'circle-x','crew.execution_cancelled':'circle-x','crew.execution_started':'play','crew.execution_interrupted':'triangle-alert','crew.recruited':'users','crew.unauthorized':'shield-alert','crew.recovery_required':'shield-alert','crew.schedule_started':'play','crew.schedule_failing':'triangle-alert','crew.schedule_authorization':'shield-alert','crew.schedule_budget':'triangle-alert','crew.scheduler_paused':'pause','crew.scheduler_resumed':'play','crew.task_completed':'circle-check','crew.task_partial':'hourglass','crew.task_blocked':'lock','crew.task_review':'eye','crew.task_continued':'play','crew.task_continuation_refused':'triangle-alert','crew.task_budget_exhausted':'wallet'};
   const icon=(a:Alert)=>ICON[a.kind]??(a.kind.startsWith('skill.')?'sparkles':a.kind.startsWith('knowledge.')?'book-open':a.kind.startsWith('integration.')?'plug':a.severity==='error'?'circle-alert':a.severity==='warning'?'triangle-alert':'info');
   const TITLES:Record<string,[string,string]>={
     'crew.execution_started':['Execution started','Eksekusi dimulai'],'crew.execution_completed':['Execution completed','Eksekusi selesai'],'crew.execution_failed':['Execution failed','Eksekusi gagal'],
@@ -87,6 +91,8 @@
     'crew.budget_exceeded':['Execution limit reached','Batas eksekusi tercapai'],'crew.recovery_required':['Recovery needs your decision','Pemulihan perlu keputusan Anda'],'crew.recruited':['Crew Member recruited','Crew Member direkrut'],'crew.recruit_limit':['Recruitment limit','Batas rekrutmen'],
     'crew.schedule_started':['Scheduled work started','Pekerjaan terjadwal dimulai'],'crew.schedule_failing':['Scheduled work cannot start','Pekerjaan terjadwal tidak dapat dimulai'],'crew.schedule_authorization':['Authorization needed','Perlu otorisasi'],
     'crew.schedule_budget':['Period budget used','Anggaran periode habis'],'crew.scheduler_paused':['Automatic dispatch paused','Pengiriman otomatis dijeda'],'crew.scheduler_resumed':['Automatic dispatch resumed','Pengiriman otomatis dilanjutkan'],
+    'crew.task_completed':['Task complete','Task selesai'],'crew.task_partial':['Task partly done','Task sebagian selesai'],'crew.task_blocked':['Task blocked','Task terblokir'],'crew.task_review':['Task needs your review','Task perlu tinjauan Anda'],
+    'crew.task_continued':['Task continued','Task dilanjutkan'],'crew.task_continuation_refused':['Continuation refused','Kelanjutan ditolak'],'crew.task_budget_exhausted':['Task budget used up','Anggaran Task habis'],
     'crew.recruit_rejected':['Recruitment rejected','Rekrutmen ditolak'],'crew.unauthorized':['Request refused','Permintaan ditolak'],'crew.operation_failed':['Operation failed','Operasi gagal'],
     'crew.redundant_skills':['Possible redundant Skills','Kemungkinan Skill redundan'],'crew.redundant_knowledge':['Possible redundant Knowledge','Kemungkinan Knowledge redundan'],'crew.report':['Crew report','Laporan Crew'],
     'knowledge.created':['Knowledge created','Knowledge dibuat'],'knowledge.imported':['Knowledge imported','Knowledge diimpor'],'knowledge.updated':['Knowledge updated','Knowledge diperbarui'],

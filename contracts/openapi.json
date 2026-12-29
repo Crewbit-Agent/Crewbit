@@ -6268,6 +6268,14 @@
                   "type": "integer"
                 },
                 "in": "query"
+              },
+              {
+                "name": "execution_id",
+                "required": false,
+                "schema": {
+                  "type": "string"
+                },
+                "in": "query"
               }
             ],
             "responses": {
@@ -6296,6 +6304,48 @@
               },
               "400": {
                 "description": "Invalid request (stable code in field_errors)"
+              }
+            }
+          }
+        },
+        "/api/v1/crew-scheduler/tasks/{id}/progress/revisions/{revision}": {
+          "get": {
+            "summary": "Owner-only: one immutable progress revision with its full snapshot",
+            "parameters": [
+              {
+                "name": "id",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                },
+                "in": "path"
+              },
+              {
+                "name": "revision",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                },
+                "in": "path"
+              }
+            ],
+            "responses": {
+              "200": {
+                "description": "OK",
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "type": "object",
+                      "additionalProperties": true
+                    }
+                  }
+                }
+              },
+              "401": {
+                "description": "Authentication required"
+              },
+              "404": {
+                "description": "Not found"
               }
             }
           }

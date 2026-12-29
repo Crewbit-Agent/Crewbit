@@ -16,9 +16,10 @@
   import type {Choice} from './lib/choices';
   import SkillPicker from './SkillPicker.svelte';
   import {compactState,kindTitle,brainTitle,instanceLabel} from './integrationCatalog';
-  import {AuthApiError,hasSessionToken,listIntegrations,searchIntegrationModels,type Integration} from './lib/api/auth';
+  import {AuthApiError,hasSessionToken,listIntegrations,listProjects,searchIntegrationModels,type Integration} from './lib/api/auth';
   import {listSkills,type SkillSummary} from './lib/api/skills';
   import {listSchedules,dutyLabel,dutyTone,modeLabel,type ScheduleItem} from './lib/api/crewSchedule';
+  import {listAssigned,contLabel,contTone,codeText,type AssignedTask} from './lib/api/taskContinuity';
   import {listCrew,getCrew,createCrew,editCrew,removeCrew,setCrewEnabled,setCrewArchived,duplicateCrew,crewActivity,crewCompatibility,fallbackText,compatLabel,type CrewCompat,assignCrewSkill,unassignCrewSkill,
     crewProblem,crewMessage,reasonText,readinessLabel,readinessTone,DEFAULT_ROLE,ENGINE_KINDS,BRAIN_KINDS,NOTIFY_KINDS,
     type CrewDetail,type CrewActivity,type CrewFields,listExecutions,execStateLabel,type CrewExecution} from './lib/api/crew';
@@ -60,6 +61,16 @@
       schedBy=m;schedLoaded=true;
     }catch{/* keep the last known indicators */}
   }
+  /** Unfinished work assigned to each Crew Member (one bounded query). Whether a member is *working* still comes only from an execution. */
+  let workBy:Record<string,AssignedTask[]>={},projectName:Record<string,string>={},workOpen:Record<string,boolean>={};
+  async function loadWork(){
+    try{
+      const [r,ps]=await Promise.all([listAssigned(),listProjects().catch(()=>[])]);
+      const m:Record<string,AssignedTask[]>={};for(const t of r.assigned)if(t.assignee_crew_id)(m[t.assignee_crew_id]??=[]).push(t);
+      workBy=m;projectName=Object.fromEntries(ps.map(x=>[x.id,x.name]));
+    }catch{/* keep the last known work; cards simply show none */}
+  }
+  const currentTask=(id:string)=>{const e=activeBy[id];return e?.task_ref?workBy[id]?.find(t=>t.id===e.task_ref):undefined;};
   async function loadRefs(){
     try{integrations=(await listIntegrations()).items;}catch{integrations=[];}
     try{skillCatalog=(await listSkills({})).items;}catch{skillCatalog=[];}
@@ -72,7 +83,7 @@
     if(cm){const m=rows.find(r=>r.id===cm)??await getCrew(cm).catch(()=>undefined);if(m)await inspect(m);}
   }
   const onOpen=()=>void consumeOpen();
-  onMount(()=>{window.addEventListener('crewbit-open',onOpen);schedTimer=setInterval(()=>{if(document.visibilityState==='visible')void loadSched();},60000);void (async()=>{await Promise.all([load(),loadRefs(),loadActive(),loadSched()]);restoreDraft();await tick();await consumeOpen();})();return ()=>window.removeEventListener('crewbit-open',onOpen);});
+  onMount(()=>{window.addEventListener('crewbit-open',onOpen);schedTimer=setInterval(()=>{if(document.visibilityState==='visible')void loadSched();},60000);void (async()=>{await Promise.all([load(),loadRefs(),loadActive(),loadSched(),loadWork()]);restoreDraft();await tick();await consumeOpen();})();return ()=>window.removeEventListener('crewbit-open',onOpen);});
   onDestroy(()=>{clearInterval(schedTimer);clearTimeout(activeTimer);clearTimeout(searchTimer);clearTimeout(noticeTimer);});
   const refilter=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>void load(),200);};
   $: isFiltered=!!(query.trim()||role||engineKind||state);
@@ -279,10 +290,13 @@
                   </span>
                 </span>
                 <button type="button" class="sk-open" data-action="crOpen" on:click={()=>void inspect(m)}><span class="sk-desc od-clamp-3">{m.description||(en?'No description.':'Belum ada deskripsi.')}</span></button>
+                {#if activeBy[m.id]&&currentTask(m.id)}{@const ct=currentTask(m.id)!}<small class="muted od-truncate" data-crew-current-task>{en?'Working on':'Mengerjakan'} “{ct.title}” · {projectName[ct.project_id]??'—'}</small>
+                {:else if schedLoaded&&!archivedView&&!activeBy[m.id]&&schedBy[m.id]?.availability.state==='off_duty'&&schedBy[m.id]?.availability.window_start}<small class="muted" data-crew-next>{en?'Next working period':'Periode kerja berikutnya'}: {when(schedBy[m.id]!.availability.window_start!)}</small>{/if}
                 <span class="aw-card-meta">
                   <span class={'pill '+readinessTone(m.readiness.state)} data-crew-state>{readinessLabel(m.readiness.state,en)}</span>
                   {#if schedLoaded&&!archivedView}{@const sc=schedBy[m.id]}<a class={'pill '+(sc&&sc.schedule.mode!=='manual'?dutyTone(sc.availability.state):'neutral')} href="#/agents/schedule" data-crew-sched={m.id} data-crew-mode={sc?.schedule.mode??'manual'} title={en?'Configure the schedule':'Atur jadwal'}><Icon name={sc&&sc.schedule.mode!=='manual'?'calendar-days':'play'} size={13}/>{#if sc&&sc.schedule.mode!=='manual'}{modeLabel(sc.schedule.mode,en)} · {dutyLabel(sc.availability.state,en)}{:else}Manual{/if}</a>{/if}
                   {#if activeBy[m.id]}<button type="button" class="pill warning cr-working" data-crew-working={m.id} on:click={()=>void run.openExecution(activeBy[m.id]!.id??'')}><Icon name="activity" size={13}/>{execStateLabel(activeBy[m.id]!.state??'',en)}</button>{/if}
+                  {#if workBy[m.id]?.length&&!archivedView}{@const w=workBy[m.id]!}<button type="button" class={'pill '+contTone(w[0]!.continuation)} data-crew-work={m.id} data-crew-work-count={w.length} title={w[0]!.title} on:click={()=>void inspect(m)}><Icon name="list-checks" size={13}/>{w.length} {en?'unfinished':'belum selesai'} · {contLabel(w[0]!.continuation,en)}</button>{/if}
                   {#if m.engine_integration_id}<span class="pill neutral">{intName(m.engine_integration_id)||'Engine'}</span>{/if}
                   {#if m.skills.length}<span class="pill neutral">{m.skills.length} {en?'Skills':'Skill'}</span>{/if}
                   {#if m.manager_id}<span class="pill neutral">{en?'Reports to':'Melapor ke'} {nameOf(m.manager_id)||'…'}</span>{/if}
@@ -374,6 +388,18 @@
       <p>{en?'Direct reports':'Bawahan langsung'}: {detail.direct_reports.length?detail.direct_reports.map(nameOf).join(', '):'—'}</p>
       <p>{en?'Reports via':'Laporan melalui'}: {channelLine(detail)}</p>
       <p>{source(detail.creation_source)} · {when(detail.created_at)}</p></section>
+    <section class="od-stack g8" data-crew-work-detail><h3>{en?'Unfinished work':'Pekerjaan belum selesai'}</h3>
+      {#if workBy[detail.id]?.length}
+        {#each workBy[detail.id]!.slice(0,8) as t (t.id)}
+          <details class="tc-work" data-crew-task={t.id} on:toggle={e=>{if((e.currentTarget as HTMLDetailsElement).open)workOpen={...workOpen,[t.id]:true};}}>
+            <summary><span class="od-row wrap g8"><b class="od-truncate">{t.title}</b><span class={'pill '+contTone(t.continuation)}>{contLabel(t.continuation,en)}</span>{#if t.claimed}<span class="pill info">{en?'Execution running':'Eksekusi berjalan'}</span>{/if}</span><small class="muted">{projectName[t.project_id]??'—'}{#if t.end_reason} · {codeText(t.end_reason,en)}{/if}</small></summary>
+            {#if workOpen[t.id]}{#await import('./TaskContinuity.svelte')}<p role="status">{en?'Loading…':'Memuat…'}</p>{:then {default:TaskContinuity}}
+              <TaskContinuity taskId={t.id} taskTitle={t.title} projectName={projectName[t.project_id]??''} {en} {locale} {reauth} on:changed={()=>void loadWork()} on:continued={()=>{void loadActive();void loadWork();}} on:openExecution={e=>void run.openExecution(e.detail)}/>
+            {:catch}<p role="alert">{en?'Task continuity is unavailable.':'Kontinuitas Task tidak tersedia.'}</p>{/await}{/if}
+          </details>{/each}
+        {#if workBy[detail.id]!.length>8}<small class="muted">{en?'Showing 8 of':'Menampilkan 8 dari'} {workBy[detail.id]!.length}.</small>{/if}
+      {:else}<p class="muted">{en?'No unfinished Tasks are assigned. A healthy idle Crew Member is not a problem.':'Tidak ada Task belum selesai yang ditugaskan. Crew Member yang menganggur dengan sehat bukan masalah.'}</p>{/if}
+    </section>
     {#key detail.id}<CrewExecHistory crewId={detail.id} {en} {locale} names={intName} on:open={e=>void run.openExecution(e.detail)}/>{/key}
     <section class="od-stack g8"><h3>{en?'Activity':'Aktivitas'}</h3>
       {#if history.length}<ul data-crew-activity>{#each history as a (a.id)}<li>{when(a.occurred_at)} · {actionLabel(a.action)} <small class="muted">({a.actor_type})</small></li>{/each}</ul>{:else}<p class="muted">{en?'No recorded activity.':'Belum ada aktivitas tercatat.'}</p>{/if}</section>
@@ -382,4 +408,4 @@
   {/if}
 </dialog>
 <ConfirmDialog {en} bind:this={confirm}/>
-<CrewRun {en} {locale} {integrations} {reauth} bind:this={run} on:changed={()=>{void load();void loadActive();}}/>
+<CrewRun {en} {locale} {integrations} {reauth} bind:this={run} on:changed={()=>{void load();void loadActive();void loadWork();}}/>

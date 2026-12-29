@@ -42,6 +42,10 @@ pub(super) fn routes() -> Router<DocumentRouteState> {
             axum::routing::get(progress_revisions),
         )
         .route(
+            "/tasks/{id}/progress/revisions/{revision}",
+            axum::routing::get(progress_revision),
+        )
+        .route(
             "/tasks/{id}/progress/checkpoint",
             axum::routing::get(progress_checkpoint),
         )
@@ -362,6 +366,19 @@ async fn heartbeat(
     Json(json!({"state": state, "items": items, "next_before": next_before})).into_response()
 }
 
+type AssignedRow = (
+    String,
+    String,
+    String,
+    String,
+    String,
+    String,
+    Option<String>,
+    i64,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+);
 type Row = (
     String,
     String,
@@ -387,17 +404,18 @@ async fn tasks(
         return r;
     }
     let pool = s.auth.pool();
-    let assigned: Vec<Row> = match q.crew_id.as_deref() {
-        Some(c) => sqlx::query_as(
-            "SELECT t.id,t.project_id,t.title,t.lane,t.status,t.priority,t.assignee_crew_id,t.row_version FROM roadmap_tasks t
-             WHERE t.assignee_crew_id=? AND t.lane<>'done' ORDER BY t.updated_at DESC LIMIT 50",
-        )
-        .bind(c)
-        .fetch_all(pool)
-        .await
-        .unwrap_or_default(),
-        None => Vec::new(),
-    };
+    // Assigned, unfinished work with its persisted continuation state. Without `crew_id` this is the bounded summary
+    // for every Crew Member (one query, no per-Crew round trips); the progress itself is read lazily per Task.
+    let assigned: Vec<AssignedRow> = sqlx::query_as(
+        "SELECT t.id,t.project_id,t.title,t.lane,t.status,t.priority,t.assignee_crew_id,t.row_version,p.continuation,p.end_reason,t.claim_intent_id
+         FROM roadmap_tasks t LEFT JOIN task_progress p ON p.task_id=t.id
+         WHERE t.assignee_crew_id IS NOT NULL AND (?1 IS NULL OR t.assignee_crew_id=?1) AND t.lane<>'done'
+         ORDER BY t.updated_at DESC LIMIT 200",
+    )
+    .bind(q.crew_id.as_deref())
+    .fetch_all(pool)
+    .await
+    .unwrap_or_default();
     let assignable: Vec<Row> = sqlx::query_as(
         "SELECT t.id,t.project_id,t.title,t.lane,t.status,t.priority,t.assignee_crew_id,t.row_version FROM roadmap_tasks t
          WHERE t.assignee_crew_id IS NULL AND t.claim_intent_id IS NULL AND t.status IN ('draft','ready') AND t.lane IN ('backlog','planned')
@@ -411,7 +429,9 @@ async fn tasks(
             "assignee_crew_id": r.6, "row_version": r.7})
     };
     Json(
-        json!({"assigned": assigned.iter().map(map).collect::<Vec<_>>(),
+        json!({"assigned": assigned.iter().map(|r| json!({"id": r.0, "project_id": r.1, "title": r.2, "lane": r.3, "status": r.4,
+            "priority": r.5, "assignee_crew_id": r.6, "row_version": r.7, "continuation": r.8, "end_reason": r.9,
+            "claimed": r.10.is_some()})).collect::<Vec<_>>(),
         "assignable": assignable.iter().map(map).collect::<Vec<_>>()}),
     )
     .into_response()
@@ -490,6 +510,25 @@ async fn progress_get(
         return r;
     }
     let pool = s.auth.pool();
+    // Opening a Task must not create state: a Task nobody has worked on has no progress row yet and reads as `null`.
+    // An existing row is still brought in line with the Task's current requirements (a no-op when nothing changed).
+    match TaskProgressRepository::get(pool, &id).await {
+        Ok(None) => {
+            let known: Option<i64> = sqlx::query_scalar("SELECT 1 FROM roadmap_tasks WHERE id=?")
+                .bind(&id)
+                .fetch_optional(pool)
+                .await
+                .ok()
+                .flatten();
+            return if known.is_some() {
+                Json(json!({"progress": null, "evidence": null})).into_response()
+            } else {
+                problem_response(AuthProblem::new(ErrorCode::NotFound, &rid.0))
+            };
+        }
+        Err(e) => return store_problem(&e, &rid.0, "task"),
+        Ok(Some(_)) => {}
+    }
     match TaskProgressRepository::ensure(pool, &id, now_ms()).await {
         Ok(p) => {
             let evidence = crate::continuity::inspect(pool, s.hub.data_dir(), &p).await;
@@ -503,6 +542,7 @@ async fn progress_get(
 struct RevQuery {
     before: Option<i64>,
     limit: Option<i64>,
+    execution_id: Option<String>,
 }
 async fn progress_revisions(
     State(s): State<DocumentRouteState>,
@@ -515,13 +555,37 @@ async fn progress_revisions(
         return r;
     }
     let limit = q.limit.unwrap_or(20).clamp(1, 100);
-    match TaskProgressRepository::revisions(s.auth.pool(), &id, q.before, limit).await {
+    match TaskProgressRepository::revisions(
+        s.auth.pool(),
+        &id,
+        q.before,
+        limit,
+        q.execution_id.as_deref(),
+    )
+    .await
+    {
         Ok(items) => {
             let next = (i64::try_from(items.len()).unwrap_or(0) >= limit)
                 .then(|| items.last().and_then(|x| x["revision"].as_i64()))
                 .flatten();
             Json(json!({"items": items, "next_before": next})).into_response()
         }
+        Err(e) => store_problem(&e, &rid.0, "task"),
+    }
+}
+
+async fn progress_revision(
+    State(s): State<DocumentRouteState>,
+    Extension(rid): Extension<RequestId>,
+    headers: HeaderMap,
+    Path((id, revision)): Path<(String, i64)>,
+) -> Response {
+    if let Err(r) = owner(&s, &headers, &rid.0, false).await {
+        return r;
+    }
+    match TaskProgressRepository::revision(s.auth.pool(), &id, revision).await {
+        Ok(Some(v)) => Json(json!({"revision": v})).into_response(),
+        Ok(None) => problem_response(AuthProblem::new(ErrorCode::NotFound, &rid.0)),
         Err(e) => store_problem(&e, &rid.0, "task"),
     }
 }

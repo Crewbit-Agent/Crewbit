@@ -107,6 +107,7 @@
                 <span class={'pill '+tone(AVAIL,i.availability.state)} data-h-avail={i.availability.state}>{en?'Availability: ':'Ketersediaan: '}{label(AVAIL,i.availability.state,en)}</span>
                 <span class={'pill '+tone(ACTIVITY,i.activity.state)} data-h-activity={i.activity.state}>{en?'Activity: ':'Aktivitas: '}{label(ACTIVITY,i.activity.state,en)}</span>
                 <span class={'pill '+dutyTone(i.scheduling.availability.state)} data-h-scheduling={i.scheduling.availability.state}>{en?'Schedule: ':'Jadwal: '}{dutyLabel(i.scheduling.availability.state,en)}</span>
+                {#if i.work.unfinished>0}<span class={'pill '+(i.work.needs_owner?'warning':'neutral')} data-h-work={i.work.needs_owner?'owner':'ok'}><Icon name={i.work.needs_owner?'eye':'list-checks'} size={13}/>{en?'Tasks: ':'Task: '}{i.work.unfinished} {en?'unfinished':'belum selesai'}{#if i.work.needs_owner} · {en?'needs you':'perlu Anda'}{/if}</span>{/if}
                 {#if i.incidents.unresolved>0}<button type="button" class="pill danger ch-incidents" data-h-incidents={i.incidents.unresolved} on:click={goRecovery}><Icon name="shield-alert" size={13}/>{i.incidents.unresolved} {en?(i.incidents.unresolved===1?'unresolved incident':'unresolved incidents'):'insiden belum selesai'}</button>{/if}
               </div>
               <dl class="ch-facts">
@@ -162,6 +163,15 @@
           <div><dt>{en?'Compatibility':'Kompatibilitas'}</dt><dd>{(sel.compatibility as {state?:string}|null)?.state??(en?'Unknown':'Tidak diketahui')}</dd></div>
         </dl>
         <button type="button" class="btn quiet compact" data-action="chOpenIntegration" on:click={()=>{closeDlg();navigate('integrations');}}><Icon name="plug" size={15}/><span>{en?'Open Integration':'Buka Integrasi'}</span></button>
+      </section>
+      <section class="od-stack g8" data-health-work><h3>{en?'Task state':'Status Task'}</h3>
+        <p class="muted">{en?'Task state is separate from configuration, availability, activity and schedule. A Crew Member with no Task is idle, not unhealthy.':'Status Task terpisah dari konfigurasi, ketersediaan, aktivitas, dan jadwal. Crew Member tanpa Task hanya menganggur, bukan tidak sehat.'}</p>
+        {#if sel.work.unfinished===0}<p>{en?'No unfinished Tasks are assigned.':'Tidak ada Task belum selesai yang ditugaskan.'}</p>
+        {:else}<ul data-h-work-list>
+          <li>{sel.work.unfinished} {en?'unfinished':'belum selesai'}</li>
+          {#each [[sel.work.blocked,'Task blocked','Task terblokir'],[sel.work.budget_exhausted,'Budget exhausted','Anggaran habis'],[sel.work.repository_changed,'Repository state changed','Status repositori berubah'],[sel.work.evidence_changed,'Checkpoint evidence changed','Bukti checkpoint berubah'],[sel.work.awaiting_verification,'Verification required','Perlu verifikasi'],[sel.work.review_required,'Owner review required','Perlu tinjauan pemilik'],[sel.work.recovery_required,'Recovery required','Perlu pemulihan']] as [n,a,b] (a)}
+            {#if n}<li>{n} · {en?a:b}</li>{/if}{/each}</ul>
+          <button type="button" class="btn quiet compact" on:click={()=>{const id=sel?.id??'';closeDlg();requestOpen('crew',id);navigate('agents');}}>{en?'Open Crew Member':'Buka Crew Member'}</button>{/if}
       </section>
       <section class="od-stack g8" data-health-scheduling><h3>{en?'Scheduling':'Penjadwalan'}</h3>
         <p class="muted">{en?'Off duty and paused are schedule states, not failures. A Heartbeat check never makes a Crew Member Working; only a real execution does.':'Di luar jam kerja dan dijeda adalah status jadwal, bukan kegagalan. Pemeriksaan Heartbeat tidak membuat Crew Member berstatus Bekerja; hanya eksekusi nyata yang membuatnya begitu.'}</p>

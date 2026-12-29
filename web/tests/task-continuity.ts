@@ -38,6 +38,13 @@ export function registerTaskContinuityTests() {
         const base = `/api/v1/crew-scheduler/tasks/${task}`;
 
         // progress is derived from the acceptance criteria: stable ids, nothing verified, no invented percentage
+        // Opening a Task creates nothing: a Task nobody worked on reads as null until the first review/report/dispatch.
+        const first = await page.request.get(`${base}/progress`);
+        expect(first.status()).toBe(200);
+        expect((await first.json()).progress).toBeNull();
+        expect((await (await page.request.get(`${base}/progress/revisions`)).json()).items).toEqual([]);
+        const seed = await page.request.post(`${base}/progress/review`, { headers: h, data: { continuation: 'continuable', expected_revision: 0 } });
+        expect(seed.status()).toBe(200);
         const pg = await page.request.get(`${base}/progress`);
         expect(pg.status()).toBe(200);
         const { progress } = await pg.json();
