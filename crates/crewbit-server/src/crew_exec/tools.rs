@@ -11,9 +11,10 @@
 )]
 use super::{Grant, Hub};
 use crewbit_core::agent::engine_caps;
+use crewbit_store::KnowledgeRepository;
 use crewbit_store::repo::crew_auto::{AutoError, Cap, CrewAuto, Ctx};
+use crewbit_store::repo::recruitment::{Profile, ProposalIn, RecruitmentRepository};
 use crewbit_store::repo::task_progress::{Progress, ReportIn, TaskProgressRepository};
-use crewbit_store::{CrewFields, KnowledgeRepository};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::sync::atomic::Ordering::SeqCst;
@@ -52,24 +53,38 @@ pub fn catalogue() -> Vec<ToolDef> {
             schema: || obj(json!({"crew_id": s("id")}), &["crew_id"]),
         },
         ToolDef {
-            name: "crewbit_crew_recruit",
-            description: "Recruit a new Crew Member within the owner's recruitment policy. Not executed after creation.",
+            name: "crewbit_recruitment_propose",
+            description: "Propose a new Crew Member to the owner. This creates a request only: no Crew Member exists until the owner approves it and chooses its Engine, Brain and Model. Describe the work and why existing members cannot do it.",
             cap: Some(Cap::Recruit),
             schema: || {
                 obj(
                     json!({
-            "name": s("unique name"), "role": s("title (no authority)"), "description": s("short description"), "responsibilities": s("what it is responsible for"),
-            "objectives": s("objectives"), "instructions": s("instructions"), "engine_integration_id": s("allowed Engine"), "brain_integration_id": s("allowed Brain"),
-            "brain_model": s("allowed Model"), "skill_ids": {"type":"array","items":{"type":"string"}}, "manager_id": s("defaults to you; must be you or one of your reports"),
-            "justification": s("why this workforce gap exists and why no current member can fill it (>= 10 chars)"), "op_key": s("optional idempotency key")}),
+            "name": s("proposed unique name"), "role": s("proposed title (no authority)"), "description": s("short description"), "responsibilities": s("what it would be responsible for"),
+            "objectives": s("objectives"), "instructions": s("proposed working instructions"),
+            "justification": s("why this workforce gap exists and why recruitment is necessary (>= 10 chars)"),
+            "existing_crew_assessment": s("which existing Crew Members you considered and why none can cover this (>= 10 chars)"),
+            "expected_contribution": s("what the new member would contribute"), "expected_deliverables": s("expected deliverables"),
+            "consequences_if_declined": s("what happens to the work if this is not approved"), "task_dependencies": s("how related Tasks depend on this"),
+            "skill_ids": {"type":"array","items":{"type":"string"},"description":"existing Skill ids you propose"},
+            "tools": {"type":"array","items":{"type":"string"},"description":"internal tool names you propose (advisory)"},
+            "knowledge_note_ids": {"type":"array","items":{"type":"string"},"description":"existing Knowledge note ids of this project"},
+            "manager_id": s("proposed reporting line: you or one of your reports; the owner decides"),
+            "task_ids": {"type":"array","items":{"type":"string"},"description":"related Task ids of this project (default: the Task you are working on)"},
+            "op_key": s("optional idempotency key")}),
                     &[
                         "name",
                         "responsibilities",
-                        "engine_integration_id",
                         "justification",
+                        "existing_crew_assessment",
                     ],
                 )
             },
+        },
+        ToolDef {
+            name: "crewbit_recruitment_status",
+            description: "Status of your own recruitment proposals (pending, approved, rejected or cancelled). A Crew Member id appears only after the owner created it.",
+            cap: None,
+            schema: || obj(json!({}), &[]),
         },
         ToolDef {
             name: "crewbit_skill_search",
@@ -240,6 +255,104 @@ fn progress_json(p: &Progress) -> Value {
         "counts": p.counts(), "percent": p.percent(), "current_step": p.current_step, "last_completed_step": p.last_completed_step,
         "next_action": p.next_action, "blockers": p.blockers, "decisions": p.decisions,
         "artifacts": p.artifacts.iter().map(|a| json!({"path": a.path, "step_id": a.step_id})).collect::<Vec<_>>(), "repo": p.repo})
+}
+
+/// Keys a Crew Member may send in a recruitment proposal. Anything else is refused, not ignored.
+const PROPOSAL_KEYS: [&str; 18] = [
+    "name",
+    "role",
+    "description",
+    "responsibilities",
+    "objectives",
+    "instructions",
+    "justification",
+    "existing_crew_assessment",
+    "expected_contribution",
+    "expected_deliverables",
+    "consequences_if_declined",
+    "task_dependencies",
+    "skill_ids",
+    "tools",
+    "knowledge_note_ids",
+    "manager_id",
+    "task_ids",
+    "op_key",
+];
+/// Owner-only decisions. Naming one of these in a proposal is an attempt to configure the member and is refused as
+/// an unauthorised operation (recorded and notified), whatever the value.
+const OWNER_ONLY_MARKERS: [&str; 14] = [
+    "engine",
+    "brain",
+    "model",
+    "fallback",
+    "credential",
+    "secret",
+    "api_key",
+    "token",
+    "permission",
+    "grant",
+    "budget",
+    "schedule",
+    "mode",
+    "authoriz",
+];
+fn proposal_from(a: &Value) -> Result<ProposalIn, AutoError> {
+    let Some(o) = a.as_object() else {
+        return Err(AutoError::Invalid("ARGUMENTS_INVALID"));
+    };
+    for k in o.keys() {
+        if PROPOSAL_KEYS.contains(&k.as_str()) {
+            continue;
+        }
+        let lower = k.to_lowercase();
+        return Err(if OWNER_ONLY_MARKERS.iter().any(|m| lower.contains(m)) {
+            AutoError::Denied("AGENT_CONFIGURATION_FORBIDDEN")
+        } else {
+            AutoError::Invalid("FIELD_NOT_ALLOWED")
+        });
+    }
+    let text = |k: &str| -> Result<String, AutoError> {
+        match &a[k] {
+            Value::Null => Ok(String::new()),
+            Value::String(x) => Ok(x.clone()),
+            _ => Err(AutoError::Invalid("ARGUMENTS_INVALID")),
+        }
+    };
+    let list = |k: &str| -> Result<Vec<String>, AutoError> {
+        match &a[k] {
+            Value::Null => Ok(Vec::new()),
+            Value::Array(v) => v
+                .iter()
+                .map(|x| {
+                    x.as_str()
+                        .map(str::to_owned)
+                        .ok_or(AutoError::Invalid("ARGUMENTS_INVALID"))
+                })
+                .collect(),
+            _ => Err(AutoError::Invalid("ARGUMENTS_INVALID")),
+        }
+    };
+    Ok(ProposalIn {
+        profile: Profile {
+            name: text("name")?,
+            role: text("role")?,
+            description: text("description")?,
+            responsibilities: text("responsibilities")?,
+            objectives: text("objectives")?,
+            instructions: text("instructions")?,
+            expected_contribution: text("expected_contribution")?,
+            expected_deliverables: text("expected_deliverables")?,
+            consequences_if_declined: text("consequences_if_declined")?,
+            task_dependencies: text("task_dependencies")?,
+        },
+        justification: text("justification")?,
+        assessment: text("existing_crew_assessment")?,
+        skill_ids: list("skill_ids")?,
+        tools: list("tools")?,
+        knowledge_note_ids: list("knowledge_note_ids")?,
+        manager_id: a["manager_id"].as_str().map(str::to_owned),
+        task_ids: list("task_ids")?,
+    })
 }
 
 fn str_arg(a: &Value, k: &str) -> String {
@@ -452,13 +565,15 @@ async fn run(hub: &Hub, g: &Grant, name: &str, a: &Value, ordinal: usize) -> (bo
                 Ok((json!({"id": m.id, "name": m.name, "role": m.role, "description": m.description, "responsibilities": m.responsibilities, "objectives": m.objectives, "manager_id": m.manager_id, "enabled": m.enabled, "recruited_by": m.recruited_by,
                     "skills": d.skills.iter().map(|s| json!({"id": s.skill_id, "name": s.name})).collect::<Vec<_>>(), "direct_reports": d.direct_reports}), json!(m.id)))
             }
-            "crewbit_crew_recruit" => {
-                let f = CrewFields { name: Some(str_arg(a, "name")), role: a["role"].as_str().map(str::to_owned), description: a["description"].as_str().map(str::to_owned), responsibilities: Some(str_arg(a, "responsibilities")), objectives: a["objectives"].as_str().map(str::to_owned), instructions: a["instructions"].as_str().map(str::to_owned),
-                    engine_integration_id: Some(str_arg(a, "engine_integration_id")), brain_integration_id: a["brain_integration_id"].as_str().map(str::to_owned), brain_model: a["brain_model"].as_str().map(str::to_owned), manager_id: a["manager_id"].as_str().map(str::to_owned), ..CrewFields::default() };
-                let skills: Vec<String> = a["skill_ids"].as_array().map_or_else(Vec::new, |v| v.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect());
-                let v = CrewAuto::recruit(pool, &ctx, &key, &f, &skills, &str_arg(a, "justification")).await?;
-                let t = v["crew_id"].clone();
+            "crewbit_recruitment_propose" => {
+                let input = proposal_from(a)?;
+                let v = CrewAuto::propose(pool, &ctx, &key, &input).await?;
+                let t = v["request_id"].clone();
                 Ok((v, t))
+            }
+            "crewbit_recruitment_status" => {
+                let v = RecruitmentRepository::status_for(pool, &crew_id, 20).await.map_err(|_| AutoError::Db("status".into()))?;
+                Ok((v, json!(crew_id)))
             }
             "crewbit_skill_search" => {
                 let q = format!("%{}%", str_arg(a, "query").replace(['%', '_'], ""));
@@ -636,7 +751,7 @@ async fn run(hub: &Hub, g: &Grant, name: &str, a: &Value, ordinal: usize) -> (bo
                         format!("{who}: recruitment refused ({}).", e.code()),
                     )
                     .await;
-                } else if name == "crewbit_crew_recruit" {
+                } else if name == "crewbit_recruitment_propose" {
                     notify(
                         hub,
                         "crew.recruit_rejected",
@@ -681,14 +796,25 @@ async fn deny(hub: &Hub, ctx: &Ctx, tool: &str, code: &str) {
 
 async fn announce(hub: &Hub, name: &str, who: &str, v: &Value) {
     let (kind, text, entity) = match name {
-        "crewbit_crew_recruit" => (
-            "crew.recruited",
-            format!(
-                "{who} recruited {}.",
-                v["name"].as_str().unwrap_or("a Crew Member")
-            ),
-            v["crew_id"].as_str().unwrap_or_default().to_owned(),
-        ),
+        "crewbit_recruitment_propose" => {
+            // a repeated identical proposal is not a new decision for the owner
+            if v["deduplicated"].as_bool().unwrap_or(false) {
+                return;
+            }
+            let id = v["request_id"].as_str().unwrap_or_default();
+            notify(
+                hub,
+                "crew.recruitment_requested",
+                "warning",
+                &format!("recruitment:{id}"),
+                format!(
+                    "{who} proposes recruiting {}. Your approval is required.",
+                    v["name"].as_str().unwrap_or("a Crew Member")
+                ),
+            )
+            .await;
+            return;
+        }
         "crewbit_knowledge_create" => (
             "knowledge.created",
             format!("{who} created a Knowledge note."),

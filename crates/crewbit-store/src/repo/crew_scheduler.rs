@@ -337,6 +337,8 @@ impl CrewSchedulerRepository {
                AND t.priority IN (SELECT value FROM json_each(?4))
                AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN roadmap_tasks dep ON dep.id=d.depends_on_id
                                WHERE d.task_id=t.id AND dep.lane<>'done')
+               AND NOT EXISTS (SELECT 1 FROM recruitment_request_tasks rt JOIN recruitment_requests rr ON rr.id=rt.request_id
+                               WHERE rt.task_id=t.id AND rr.status='pending')
              ORDER BY (tp.task_id IS NOT NULL) DESC, CASE t.priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END, t.created_at, t.id
              LIMIT ?5",
         )
@@ -408,6 +410,9 @@ impl CrewSchedulerRepository {
             .is_some()
         {
             return Ok(Claim::Refused("TASK_BUDGET_EXHAUSTED"));
+        }
+        if crate::repo::recruitment::task_waits_for_owner(&mut tx, r.task_id).await? {
+            return Ok(Claim::Refused("RECRUITMENT_PENDING"));
         }
         let intent = format!("int_{}", uuid::Uuid::new_v4().simple());
         let claimed = sqlx::query(

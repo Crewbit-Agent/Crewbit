@@ -5,11 +5,14 @@ use super::BuiltinDef;
 
 macro_rules! skill {
     ($slug:literal, $title:literal, $cat:literal, [$($f:literal),*]) => {
+        skill!($slug, $title, $cat, 1, [$($f),*])
+    };
+    ($slug:literal, $title:literal, $cat:literal, $ver:literal, [$($f:literal),*]) => {
         BuiltinDef {
             slug: $slug,
             title: $title,
             category: $cat,
-            version: 1,
+            version: $ver,
             skill_md: include_str!(concat!("../../builtin-skills/", $slug, "/SKILL.md")),
             files: &[$(($f, include_str!(concat!("../../builtin-skills/", $slug, "/", $f)))),*],
         }
@@ -46,6 +49,7 @@ pub const BUILTINS: [BuiltinDef; 26] = [
         "design-architecture-qa",
         "Design & Architecture QA",
         "design",
+        2,
         []
     ),
     skill!(
@@ -95,7 +99,8 @@ pub const BUILTINS: [BuiltinDef; 26] = [
         "knowledge",
         []
     ),
-    skill!("crew-recruitment", "Crew Recruitment", "workforce", []),
+    // v2: recruitment is a proposal that requires explicit owner approval.
+    skill!("crew-recruitment", "Crew Recruitment", "workforce", 2, []),
     skill!("skill-management", "Skill Management", "workforce", []),
     skill!(
         "skill-quality-control",

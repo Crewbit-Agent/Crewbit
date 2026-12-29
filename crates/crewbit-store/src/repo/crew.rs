@@ -602,7 +602,7 @@ impl CrewRepository {
         Ok(())
     }
 
-    async fn load(c: &mut sqlx::SqliteConnection, id: &str) -> R<CrewMember> {
+    pub(crate) async fn load(c: &mut sqlx::SqliteConnection, id: &str) -> R<CrewMember> {
         sqlx::query_as(concat!("SELECT ", cols!(), " FROM crew_members WHERE id=?"))
             .bind(id)
             .fetch_optional(c)
@@ -681,11 +681,15 @@ impl CrewRepository {
         Ok(())
     }
 
-    /// Create a Crew-recruited member inside the caller's transaction. Policy, quota and idempotency are decided by
-    /// the recruitment service (`crew_auto`); this only validates the member exactly as an owner-created one is.
-    pub(crate) async fn insert_recruited(
+    /// Create the member of an **owner-approved** recruitment request inside the caller's transaction. Approval,
+    /// quota, revision and idempotency are decided by the recruitment service (`recruitment`); this only validates
+    /// the member exactly as an owner-created one is. Provenance keeps both facts: `recruited_by` is the proposing
+    /// Crew Member, `created_by_*` is the owner who approved and configured it. There is no other way for a
+    /// `crew_recruited` member to come into existence.
+    pub(crate) async fn insert_approved_recruit(
         tx: &mut sqlx::SqliteConnection,
         recruiter: &str,
+        approver: &str,
         f: &Fields,
     ) -> R<CrewMember> {
         let t = now();
@@ -711,8 +715,8 @@ impl CrewRepository {
             recruited_by: Some(recruiter.to_owned()),
             duplicated_from: None,
             creation_source: "crew_recruited".to_owned(),
-            created_by_kind: "crew".to_owned(),
-            created_by_id: recruiter.to_owned(),
+            created_by_kind: "owner".to_owned(),
+            created_by_id: approver.to_owned(),
             archived_at: None,
             row_version: 1,
             created_at: t,
@@ -732,8 +736,8 @@ impl CrewRepository {
         Ok(m)
     }
 
-    /// Create a Crew Member. `source` is `human` or `duplicated`; Crew-recruited members arrive with the
-    /// recruitment service (a later slice) and are refused here.
+    /// Create a Crew Member. `source` is `human` or `duplicated`; Owner-approved recruits are created only by the
+    /// recruitment service and are refused here.
     ///
     /// # Errors
     /// Validation failures and unknown references.

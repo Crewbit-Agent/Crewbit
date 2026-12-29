@@ -379,7 +379,7 @@ async fn context_is_assembled_from_persisted_state_bounded_attributed_and_untrus
             .as_array()
             .unwrap()
             .iter()
-            .filter(|t| t.as_str().unwrap().contains("recruit"))
+            .filter(|t| t.as_str().unwrap() == "crewbit_recruitment_propose")
             .count(),
         0
     );
@@ -429,10 +429,11 @@ async fn tools_are_listed_and_executable_only_when_backend_policy_and_grants_all
         let s2 = s2.clone();
         async move {
             let names = m.names().await;
-            let (err, v) = m.call("crewbit_crew_recruit", json!({"name":"CTO","responsibilities":"engineering","engine_integration_id":"eng","justification":"we need engineering leadership"})).await;
+            let (err, v) = m.call("crewbit_recruitment_propose", json!({"name":"CTO","responsibilities":"engineering","justification":"we need engineering leadership","existing_crew_assessment":"nobody currently owns engineering"})).await;
+            let legacy = m.call("crewbit_crew_recruit", json!({"name":"Direct","responsibilities":"x","engine_integration_id":"eng","justification":"legacy direct creation"})).await;
             let (err2, v2) = m.call("crewbit_skill_create", json!({"title":"X","description":"d","category":"operations","body":"b"})).await;
             let (err3, _) = m.call("crewbit_delete_skill", json!({"skill_id":"x"})).await;
-            s2.lock().unwrap().push(json!({"names": names, "recruit": [err, v], "skill": [err2, v2], "delete": err3}));
+            s2.lock().unwrap().push(json!({"names": names, "recruit": [err, v], "legacy": legacy, "skill": [err2, v2], "delete": err3}));
         }
     }));
     // 1) default: autonomy off and no grants
@@ -446,6 +447,8 @@ async fn tools_are_listed_and_executable_only_when_backend_policy_and_grants_all
         .collect();
     assert!(
         names.contains(&"crewbit_knowledge_search")
+            && names.contains(&"crewbit_recruitment_status")
+            && !names.contains(&"crewbit_recruitment_propose")
             && !names.contains(&"crewbit_crew_recruit")
             && !names.contains(&"crewbit_skill_create")
     );
@@ -472,7 +475,7 @@ async fn tools_are_listed_and_executable_only_when_backend_policy_and_grants_all
         seen.lock().unwrap()[0]["recruit"][1]["error"]["code"],
         "TOOL_NOT_AUTHORISED"
     );
-    // 3) grant without policy-allowed engine: listed, but the backend refuses the pair
+    // 3) policy on AND a grant: the proposal tool is listed and executable, but it only records a request
     e.grant(&ceo, true, false, false, false).await;
     seen.lock().unwrap().clear();
     e.run(&ceo, "p1").await;
@@ -482,11 +485,33 @@ async fn tools_are_listed_and_executable_only_when_backend_policy_and_grants_all
             .as_array()
             .unwrap()
             .iter()
-            .any(|n| n == "crewbit_crew_recruit")
+            .any(|n| n == "crewbit_recruitment_propose")
     );
-    assert_eq!(r["recruit"][1]["error"]["code"], "ENGINE_NOT_ALLOWED");
+    assert!(
+        !r["names"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|n| n == "crewbit_crew_recruit"),
+        "the direct-creation tool no longer exists"
+    );
+    assert_eq!(r["legacy"][1]["error"]["code"], "TOOL_NOT_AUTHORISED");
+    assert_eq!(r["recruit"][0], false, "{r}");
+    assert_eq!(r["recruit"][1]["status"], "pending");
+    assert_eq!(r["recruit"][1]["owner_approval_required"], true);
+    assert_eq!(r["recruit"][1]["crew_created"], false);
+    assert!(r["recruit"][1].get("crew_id").is_none());
     assert_eq!(r["skill"][1]["error"]["code"], "TOOL_NOT_AUTHORISED");
-    assert_eq!(e.count("SELECT COUNT(*) FROM crew_members").await, 1);
+    assert_eq!(
+        e.count("SELECT COUNT(*) FROM crew_members").await,
+        1,
+        "a proposal is not a Crew Member"
+    );
+    assert_eq!(
+        e.count("SELECT COUNT(*) FROM recruitment_requests WHERE status='pending'")
+            .await,
+        1
+    );
     // an Engine without an enforceable boundary never gets write tools
     assert!(
         !crewbit_core::agent::engine_caps("claude_code", true)
@@ -501,9 +526,11 @@ async fn tools_are_listed_and_executable_only_when_backend_policy_and_grants_all
 }
 
 #[tokio::test]
-async fn recruitment_is_policy_bound_deduplicated_idempotent_and_never_escalates() {
+async fn proposals_are_policy_bound_validated_deduplicated_idempotent_and_never_create_a_crew_member()
+ {
     let e = env().await;
     let ceo = e.crew("Chief", None).await;
+    let other_crew = e.crew("Elsewhere", None).await;
     let skill = SkillRepository::create_custom(
         &e.pool,
         "Engineering lead",
@@ -513,66 +540,67 @@ async fn recruitment_is_policy_bound_deduplicated_idempotent_and_never_escalates
     )
     .await
     .unwrap();
-    let other_skill = SkillRepository::create_custom(&e.pool, "Other", "o", "operations", "o")
-        .await
-        .unwrap();
     e.policy(|p| {
         p.autonomy_enabled = true;
-        p.max_crew_members = 5;
-        p.max_recruits_per_day = 3;
+        p.max_crew_members = 9;
+        p.max_recruits_per_day = 9;
         p.max_depth = 2;
-        p.allowed_engines = vec!["eng".into()];
-        p.allowed_brains = vec!["b1".into()];
-        p.allowed_models = vec!["m1".into()];
-        p.allowed_skills = vec![skill.id.clone()];
     })
     .await;
     e.grant(&ceo, true, false, false, false).await;
     let seen = out();
     let s2 = seen.clone();
     let sid = skill.id.clone();
-    let oid = other_skill.id.clone();
+    let foreign = other_crew.clone();
     e.engine(script(move |m| {
-        let (s2, sid, oid) = (s2.clone(), sid.clone(), oid.clone());
+        let (s2, sid, foreign) = (s2.clone(), sid.clone(), foreign.clone());
         async move {
-            let ok = json!({"name":"Tara","role":"CTO","responsibilities":"Own engineering and architecture","engine_integration_id":"eng","brain_integration_id":"b1","brain_model":"m1","skill_ids":[sid],"justification":"No current member owns engineering.","op_key":"r1"});
-            let a = m.call("crewbit_crew_recruit", ok.clone()).await;
-            let replay = m.call("crewbit_crew_recruit", ok).await; // retry with the same key: same result, no second member
-            let dup = m.call("crewbit_crew_recruit", json!({"name":"tara","responsibilities":"x y z","engine_integration_id":"eng","justification":"duplicate name attempt","op_key":"r2"})).await;
-            let dup_resp = m.call("crewbit_crew_recruit", json!({"name":"Other Name","responsibilities":"own engineering and ARCHITECTURE!","engine_integration_id":"eng","justification":"same duties again","op_key":"r3"})).await;
-            let bad_engine = m.call("crewbit_crew_recruit", json!({"name":"E","responsibilities":"e","engine_integration_id":"claude_code","justification":"engine not allowed","op_key":"r4"})).await;
-            let bad_skill = m.call("crewbit_crew_recruit", json!({"name":"S","responsibilities":"s","engine_integration_id":"eng","skill_ids":[oid],"justification":"skill not allowed","op_key":"r5"})).await;
-            let bad_model = m.call("crewbit_crew_recruit", json!({"name":"M","responsibilities":"m","engine_integration_id":"eng","brain_integration_id":"b1","brain_model":"gpt-x","justification":"model not allowed","op_key":"r6"})).await;
-            let out_of_scope = m.call("crewbit_crew_recruit", json!({"name":"O","responsibilities":"o","engine_integration_id":"eng","manager_id":"someone-else","justification":"manager outside my subtree","op_key":"r7"})).await;
-            let weak = m.call("crewbit_crew_recruit", json!({"name":"W","responsibilities":"w","engine_integration_id":"eng","justification":"short","op_key":"r8"})).await;
-            s2.lock().unwrap().push(json!({"a": a, "replay": replay, "dup": dup, "dup_resp": dup_resp, "bad_engine": bad_engine, "bad_skill": bad_skill, "bad_model": bad_model, "oos": out_of_scope, "weak": weak}));
+            let ok = json!({"name":"Tara","role":"CTO","responsibilities":"Own engineering and architecture","justification":"No current member owns engineering.","existing_crew_assessment":"Chief is a generalist, Elsewhere has no engineering duties.","skill_ids":[sid],"op_key":"r1"});
+            let a = m.call("crewbit_recruitment_propose", ok.clone()).await;
+            let replay = m.call("crewbit_recruitment_propose", ok).await; // same key: same result, one request
+            // the same Crew Member asking again for the same thing under a new key: one request, flagged deduplicated
+            let again = m.call("crewbit_recruitment_propose", json!({"name":"TARA","responsibilities":"own engineering and architecture!","justification":"asking again because nothing changed","existing_crew_assessment":"same assessment as before","op_key":"r1b"})).await;
+            let dup_live = m.call("crewbit_recruitment_propose", json!({"name":"chief","responsibilities":"something else entirely here","justification":"duplicate of a live member name","existing_crew_assessment":"nothing similar exists","op_key":"r2"})).await;
+            let dup_resp = m.call("crewbit_recruitment_propose", json!({"name":"Other Name","responsibilities":"Chief responsibilities","justification":"same duties as a live member","existing_crew_assessment":"considered Chief","op_key":"r3"})).await;
+            let oos = m.call("crewbit_recruitment_propose", json!({"name":"O","responsibilities":"o duties","manager_id":foreign,"justification":"manager outside my subtree","existing_crew_assessment":"no one else can do this work","op_key":"r7"})).await;
+            let weak = m.call("crewbit_recruitment_propose", json!({"name":"W","responsibilities":"w duties","justification":"short","existing_crew_assessment":"long enough assessment","op_key":"r8"})).await;
+            let no_assess = m.call("crewbit_recruitment_propose", json!({"name":"V","responsibilities":"v duties","justification":"a long enough justification","existing_crew_assessment":"x","op_key":"r9"})).await;
+            let secret = m.call("crewbit_recruitment_propose", json!({"name":"S","responsibilities":"use key sk-abcdefghijklmnopqrstuvwx1234 for everything","justification":"a long enough justification","existing_crew_assessment":"long enough assessment","op_key":"r10"})).await;
+            // owner-controlled fields are refused outright, never ignored
+            let engine = m.call("crewbit_recruitment_propose", json!({"name":"E","responsibilities":"e duties","justification":"a long enough justification","existing_crew_assessment":"long enough assessment","engine_integration_id":"eng","op_key":"r4"})).await;
+            let brain = m.call("crewbit_recruitment_propose", json!({"name":"E2","responsibilities":"e2 duties","justification":"a long enough justification","existing_crew_assessment":"long enough assessment","brain_model":"m1","op_key":"r5"})).await;
+            let perms = m.call("crewbit_recruitment_propose", json!({"name":"E3","responsibilities":"e3 duties","justification":"a long enough justification","existing_crew_assessment":"long enough assessment","grants":{"recruit":true},"token_budget":9,"op_key":"r6"})).await;
+            let unknown = m.call("crewbit_recruitment_propose", json!({"name":"E4","responsibilities":"e4 duties","justification":"a long enough justification","existing_crew_assessment":"long enough assessment","nickname":"x","op_key":"r11"})).await;
+            let status = m.call("crewbit_recruitment_status", json!({})).await;
+            s2.lock().unwrap().push(json!({"a": a, "replay": replay, "again": again, "dup_live": dup_live, "dup_resp": dup_resp, "oos": oos, "weak": weak,
+                "no_assess": no_assess, "secret": secret, "engine": engine, "brain": brain, "perms": perms, "unknown": unknown, "status": status}));
         }
     }));
     let x = e.run(&ceo, "p1").await;
     assert_eq!(x.state, "completed");
     let r = seen.lock().unwrap()[0].clone();
     assert_eq!(r["a"][0], false, "{r}");
-    let created = r["a"][1].clone();
-    assert_eq!(created["avatar"], "TA", "avatar is generated from the name");
-    assert_eq!(created["creation_source"], "crew_recruited");
+    let first = r["a"][1].clone();
+    assert_eq!(first["status"], "pending");
+    assert_eq!(first["owner_approval_required"], true);
+    assert_eq!(first["crew_created"], false);
     assert_eq!(
-        created["manager_id"],
-        json!(ceo),
-        "reports to the recruiter"
-    );
-    assert_eq!(created["executed"], false);
-    assert_eq!(
-        r["replay"][1], created,
+        r["replay"][1], first,
         "idempotent replay returns the first result"
     );
+    assert_eq!(r["again"][1]["request_id"], first["request_id"]);
+    assert_eq!(r["again"][1]["deduplicated"], true);
     for (k, code) in [
-        ("dup", "DUPLICATE_CREW_MEMBER"),
+        ("dup_live", "DUPLICATE_CREW_MEMBER"),
         ("dup_resp", "DUPLICATE_RESPONSIBILITIES"),
-        ("bad_engine", "ENGINE_NOT_ALLOWED"),
-        ("bad_skill", "SKILL_NOT_ALLOWED"),
-        ("bad_model", "MODEL_NOT_ALLOWED"),
         ("oos", "MANAGER_OUT_OF_SCOPE"),
         ("weak", "JUSTIFICATION_REQUIRED"),
+        ("no_assess", "ASSESSMENT_REQUIRED"),
+        ("secret", "FIELD_CONTAINS_CREDENTIAL"),
+        ("engine", "AGENT_CONFIGURATION_FORBIDDEN"),
+        ("brain", "AGENT_CONFIGURATION_FORBIDDEN"),
+        ("perms", "AGENT_CONFIGURATION_FORBIDDEN"),
+        ("unknown", "FIELD_NOT_ALLOWED"),
     ] {
         assert_eq!(
             (r[k][0].clone(), r[k][1]["error"]["code"].clone()),
@@ -580,61 +608,70 @@ async fn recruitment_is_policy_bound_deduplicated_idempotent_and_never_escalates
             "{k}: {r}"
         );
     }
+    // nothing but the one pending request exists; no Crew Member, grant, Skill assignment or execution was created
     assert_eq!(
         e.count("SELECT COUNT(*) FROM crew_members").await,
         2,
-        "exactly one recruit"
+        "no recruit"
     );
-    // persisted exactly as stated; the recruit holds NO authority and was never executed
-    let id = created["crew_id"].as_str().unwrap();
-    let row: (String, Option<String>, String, String) = sqlx::query_as(
-        "SELECT creation_source,recruited_by,created_by_kind,avatar FROM crew_members WHERE id=?",
+    assert_eq!(
+        e.count("SELECT COUNT(*) FROM recruitment_requests").await,
+        1
+    );
+    assert_eq!(
+        e.count("SELECT COUNT(*) FROM crew_executions").await,
+        1,
+        "proposing never starts anyone"
+    );
+    let row: (String, String, String, String, String) = sqlx::query_as(
+        "SELECT status,recruiter_crew_id,project_id,owner_config_json,proposed_skills_json FROM recruitment_requests",
     )
-    .bind(id)
     .fetch_one(&e.pool)
     .await
     .unwrap();
     assert_eq!(
         (
             row.0.as_str(),
-            row.1.as_deref(),
+            row.1.as_str(),
             row.2.as_str(),
             row.3.as_str()
         ),
-        ("crew_recruited", Some(ceo.as_str()), "crew", "TA")
+        ("pending", ceo.as_str(), "p1", "{}"),
+        "the owner's fields are empty"
     );
-    let g = CrewAuto::grants(&e.pool, id).await.unwrap();
-    assert!(
-        !g.recruit && !g.knowledge_write && !g.skill_write && !g.report,
-        "no inherited authority"
-    );
-    assert_eq!(e.count("SELECT COUNT(*) FROM crew_member_skills WHERE crew_id IN (SELECT id FROM crew_members WHERE name='Tara')").await, 1);
+    assert_eq!(row.4, json!([skill.id]).to_string());
+    // status tool: own proposals only; a pending request never reveals a Crew Member id
+    assert_eq!(r["status"][1]["requests"][0]["status"], "pending");
+    assert_eq!(r["status"][1]["requests"][0]["crew_id"], Value::Null);
+    // exactly one owner notification, keyed to the request, however many times it was proposed
     assert_eq!(
-        e.count("SELECT COUNT(*) FROM crew_executions").await,
-        1,
-        "recruiting never starts the recruit"
+        e.count("SELECT COUNT(*) FROM notifications WHERE kind='crew.recruitment_requested'")
+            .await,
+        1
     );
     assert_eq!(
         e.count("SELECT COUNT(*) FROM notifications WHERE kind='crew.recruited'")
             .await,
-        1
+        0
     );
-    // limits: depth and total size and daily rate are policy, not prompt text
-    e.policy(|p| p.max_depth = 0).await;
+    // the execution above has ended, so even a valid, granted proposal is refused (identity comes from a running execution)
     let ctx = AutoCtx {
         execution_id: x.id.clone(),
         crew_id: ceo.clone(),
         project_id: "p1".into(),
     };
-    // the execution above has ended, so even a valid, granted request is refused (identity comes from a running execution)
-    let f = CrewFields {
-        name: Some("Late".into()),
-        responsibilities: Some("late".into()),
-        engine_integration_id: Some("eng".into()),
-        ..CrewFields::default()
+    let input = crewbit_store::repo::recruitment::ProposalIn {
+        profile: crewbit_store::repo::recruitment::Profile {
+            name: "Late".into(),
+            responsibilities: "late duties".into(),
+            ..Default::default()
+        },
+        justification: "a valid justification".into(),
+        assessment: "a valid assessment".into(),
+        ..Default::default()
     };
     assert_eq!(
-        CrewAuto::recruit(&e.pool, &ctx, "z", &f, &[], "a valid justification")
+        CrewAuto::propose(&e.pool, &ctx, "z", &input)
             .await
             .unwrap_err()
             .code(),
@@ -643,15 +680,14 @@ async fn recruitment_is_policy_bound_deduplicated_idempotent_and_never_escalates
 }
 
 #[tokio::test]
-async fn recruitment_limits_depth_and_rate_are_enforced_by_the_backend() {
+async fn proposal_limits_pending_cap_depth_and_rate_are_enforced_by_the_backend() {
     let e = env().await;
     let ceo = e.crew("Chief", None).await;
     e.policy(|p| {
         p.autonomy_enabled = true;
-        p.max_crew_members = 3;
+        p.max_crew_members = 4;
         p.max_recruits_per_day = 5;
         p.max_depth = 1;
-        p.allowed_engines = vec!["eng".into()];
     })
     .await;
     e.grant(&ceo, true, false, false, false).await;
@@ -660,69 +696,115 @@ async fn recruitment_limits_depth_and_rate_are_enforced_by_the_backend() {
     e.engine(script(move |m| {
         let s2 = s2.clone();
         async move {
-            let mk = |n: &str, k: &str| json!({"name": n, "responsibilities": format!("duties of {n}"), "engine_integration_id": "eng", "justification": "needed to cover the workload", "op_key": k});
-            let a = m.call("crewbit_crew_recruit", mk("One", "k1")).await;
-            let b = m.call("crewbit_crew_recruit", mk("Two", "k2")).await;
-            let c = m.call("crewbit_crew_recruit", mk("Three", "k3")).await; // would be the 4th member: over max_crew_members=3
-            s2.lock().unwrap().push(json!([a, b, c]));
+            let mk = |n: &str, k: &str| json!({"name": n, "responsibilities": format!("duties of {n}"), "justification": "needed to cover the workload", "existing_crew_assessment": "no current member can take it", "op_key": k});
+            let a = m.call("crewbit_recruitment_propose", mk("One", "k1")).await;
+            let b = m.call("crewbit_recruitment_propose", mk("Two", "k2")).await;
+            let c = m.call("crewbit_recruitment_propose", mk("Three", "k3")).await; // 1 live + 2 pending = 3 < 4: still allowed
+            let d = m.call("crewbit_recruitment_propose", mk("Four", "k4")).await; // 1 live + 3 pending = 4 = max_crew_members
+            s2.lock().unwrap().push(json!([a, b, c, d]));
         }
     }));
     e.run(&ceo, "p1").await;
     let r = seen.lock().unwrap()[0].clone();
-    assert_eq!(r[0][0], false);
+    assert_eq!(r[0][0], false, "{r}");
     assert_eq!(r[1][0], false);
-    assert_eq!(r[2][1]["error"]["code"], "CREW_LIMIT_REACHED", "{r}");
-    assert_eq!(e.count("SELECT COUNT(*) FROM crew_members").await, 3);
+    assert_eq!(r[2][0], false, "{r}");
+    assert_eq!(
+        r[3][1]["error"]["code"], "CREW_LIMIT_REACHED",
+        "pending proposals count against the workforce limit: {r}"
+    );
+    assert_eq!(e.count("SELECT COUNT(*) FROM crew_members").await, 1);
+    assert_eq!(
+        e.count("SELECT COUNT(*) FROM recruitment_requests").await,
+        3
+    );
     assert!(
         e.count("SELECT COUNT(*) FROM notifications WHERE kind='crew.recruit_limit'")
             .await
             >= 1
     );
-    // depth: members recruited by a recruit would be depth 2 > max_depth 1
-    let one: String = sqlx::query_scalar("SELECT id FROM crew_members WHERE name='One'")
-        .fetch_one(&e.pool)
-        .await
-        .unwrap();
-    e.policy(|p| p.max_crew_members = 10).await;
-    e.grant(&one, true, false, false, false).await;
-    sqlx::query("UPDATE crew_members SET brain_mode='integration',brain_integration_id='b1',brain_model='m1' WHERE id=?").bind(&one).execute(&e.pool).await.unwrap();
-    sqlx::query("UPDATE crew_executions SET state='running' WHERE 0")
-        .execute(&e.pool)
-        .await
-        .unwrap();
+    // per-recruiter pending cap
+    e.policy(|p| p.max_crew_members = 50).await;
     seen.lock().unwrap().clear();
     let s3 = seen.clone();
     e.engine(script(move |m| {
         let s3 = s3.clone();
         async move {
-            let r = m.call("crewbit_crew_recruit", json!({"name":"Deep","responsibilities":"deep duties","engine_integration_id":"eng","justification":"recursive recruitment attempt","op_key":"d1"})).await;
-            s3.lock().unwrap().push(json!(r));
+            let mut codes = Vec::new();
+            for i in 0..5 {
+                let (err, v) = m.call("crewbit_recruitment_propose", json!({"name": format!("Cap{i}"), "responsibilities": format!("cap duties number {i}"), "justification": "needed to cover the workload", "existing_crew_assessment": "no current member can take it", "op_key": format!("c{i}")})).await;
+                codes.push(if err { v["error"]["code"].clone() } else { json!("ok") });
+            }
+            s3.lock().unwrap().push(json!(codes));
         }
     }));
-    e.run(&one, "p1").await;
-    assert_eq!(
-        seen.lock().unwrap()[0][1]["error"]["code"],
-        "RECRUIT_DEPTH_EXCEEDED"
+    e.run(&ceo, "p1").await;
+    let codes = seen.lock().unwrap()[0].clone();
+    assert!(
+        codes
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c == "RECRUIT_PENDING_LIMIT"),
+        "{codes}"
     );
-    // rate
-    e.policy(|p| {
-        p.max_depth = 3;
-        p.max_recruits_per_day = 2;
-    })
-    .await;
+    assert_eq!(
+        e.count("SELECT COUNT(*) FROM recruitment_requests WHERE status='pending'")
+            .await,
+        5
+    );
+    // rate: the daily cap counts proposals
+    e.policy(|p| p.max_recruits_per_day = 2).await;
+    sqlx::query("UPDATE recruitment_requests SET status='cancelled',decided_at=1")
+        .execute(&e.pool)
+        .await
+        .unwrap();
     seen.lock().unwrap().clear();
-    e.run(&one, "p1").await;
+    let s4 = seen.clone();
+    e.engine(script(move |m| {
+        let s4 = s4.clone();
+        async move {
+            let r = m.call("crewbit_recruitment_propose", json!({"name":"Late","responsibilities":"late duties","justification":"needed to cover the workload","existing_crew_assessment":"no current member can take it","op_key":"rate"})).await;
+            s4.lock().unwrap().push(json!(r));
+        }
+    }));
+    e.run(&ceo, "p1").await;
     assert_eq!(
         seen.lock().unwrap()[0][1]["error"]["code"],
         "RECRUIT_RATE_LIMIT"
     );
+    // depth: a recruit of a recruit would be depth 2 > max_depth 1
+    e.policy(|p| {
+        p.max_recruits_per_day = 50;
+    })
+    .await;
+    let child = e.crew("Child", Some(&ceo)).await;
+    sqlx::query(
+        "UPDATE crew_members SET recruited_by=?,creation_source='crew_recruited' WHERE id=?",
+    )
+    .bind(&ceo)
+    .bind(&child)
+    .execute(&e.pool)
+    .await
+    .unwrap();
+    e.grant(&child, true, false, false, false).await;
+    seen.lock().unwrap().clear();
+    let s5 = seen.clone();
+    e.engine(script(move |m| {
+        let s5 = s5.clone();
+        async move {
+            let r = m.call("crewbit_recruitment_propose", json!({"name":"Deep","responsibilities":"deep duties","justification":"recursive recruitment attempt","existing_crew_assessment":"no one else can do this work","op_key":"d1"})).await;
+            s5.lock().unwrap().push(json!(r));
+        }
+    }));
+    e.run(&child, "p1").await;
+    assert_eq!(
+        seen.lock().unwrap()[0][1]["error"]["code"],
+        "RECRUIT_DEPTH_EXCEEDED"
+    );
     // circular hierarchy is rejected by the registry itself (owner path too)
-    let two: String = sqlx::query_scalar("SELECT id FROM crew_members WHERE name='Two'")
-        .fetch_one(&e.pool)
-        .await
-        .unwrap();
     let r = sqlx::query("UPDATE crew_members SET manager_id=? WHERE id=?")
-        .bind(&two)
+        .bind(&child)
         .bind(&ceo)
         .execute(&e.pool)
         .await;

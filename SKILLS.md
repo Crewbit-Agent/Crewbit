@@ -89,7 +89,7 @@ The six amendment skills describe **how** a Crew Member should work. They do not
 
 | Capability | Status |
 |---|---|
-| Autonomous Crew recruitment, recruitment policy and limits, audit and notification | Pending: Functional Crew Management |
+| Crew recruitment as owner-approved proposals (`crewbit_recruitment_propose`/`status`), limits, audit and notification | Implemented in #216 Slice A (backend); approval UI = Slice B |
 | Crew-originated Knowledge acquisition/update; Knowledge Quality Control reports | Pending: Functional Crew Management / Workflow Orchestration |
 | Crew-originated Skill acquisition/update; Skill Quality Control reports | Pending: same |
 | Design & Architecture QA execution, correction loops, Design QA Gate, Design Freeze, Development QA and Release QA gates | Pending: Functional Workflow Orchestration / release |

@@ -44,7 +44,7 @@ Decide, with evidence, whether the planning, PRD, design, prototype and architec
 ## Constraints
 - Never fabricate screenshots, inspection results, requirement coverage or QA evidence.
 - Do not claim Design Freeze is approved without actual human approval; a material change to an approved artifact invalidates the affected approval and requires re-verification.
-- Do not recruit additional Crew Members unless the workspace recruitment policy authorises it.
+- Never create Crew Members directly; a staffing need may only be raised as a recruitment proposal that the owner must approve.
 - A skill never grants permissions, tool access or credentials, and never overrides owner permissions, security policy, repository governance or human approval requirements.
 
 ## Failure conditions

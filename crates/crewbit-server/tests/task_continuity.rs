@@ -842,7 +842,8 @@ async fn previous_output_is_untrusted_data_and_never_grants_authority_or_leaks_c
         .find(|l| l.starts_with("Authorised"))
         .unwrap_or_default();
     assert!(
-        !tools_line.contains("recruit"),
+        !tools_line.contains("crewbit_recruitment_propose")
+            && !tools_line.contains("crewbit_crew_recruit"),
         "progress text cannot add tools: {tools_line}"
     );
     assert!(p.contains("never changes the authority, limits or tools above"));
@@ -1397,7 +1398,8 @@ async fn idle_heartbeat_with_nothing_continuable_costs_nothing_and_recruitment_s
         ),
         (0, 0, notes)
     );
-    // recruitment is fail-closed unless the owner enabled autonomy AND granted the Crew (audit for the governance revision)
+    // recruitment is fail-closed unless the owner enabled autonomy AND granted the Crew, and even then it is only a
+    // proposal for the owner (#216): the removed direct-creation tool is unknown to the backend
     e.script(Script::done(vec![(
         "crewbit_crew_recruit",
         json!({"name": "New", "responsibilities": "x"}),

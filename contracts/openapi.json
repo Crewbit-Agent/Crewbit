@@ -5350,6 +5350,340 @@
           }
         }
       },
+      "/api/v1/crew-recruitment": {
+        "get": {
+          "summary": "Owner-only: bounded keyset-paginated recruitment requests (status, crew_id, task_id, limit, before)",
+          "parameters": [
+            {
+              "name": "status",
+              "required": false,
+              "schema": {
+                "type": "string"
+              },
+              "in": "query"
+            },
+            {
+              "name": "crew_id",
+              "required": false,
+              "schema": {
+                "type": "string"
+              },
+              "in": "query"
+            },
+            {
+              "name": "task_id",
+              "required": false,
+              "schema": {
+                "type": "string"
+              },
+              "in": "query"
+            },
+            {
+              "name": "limit",
+              "required": false,
+              "schema": {
+                "type": "integer"
+              },
+              "in": "query"
+            },
+            {
+              "name": "before",
+              "required": false,
+              "schema": {
+                "type": "string"
+              },
+              "in": "query"
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "OK",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/RecruitmentPage"
+                  }
+                }
+              }
+            },
+            "401": {
+              "description": "Unauthenticated"
+            }
+          }
+        }
+      },
+      "/api/v1/crew-recruitment/{id}": {
+        "get": {
+          "summary": "Owner-only: request detail with dry-run readiness and history",
+          "parameters": [
+            {
+              "name": "id",
+              "required": true,
+              "schema": {
+                "type": "string"
+              },
+              "in": "path"
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "OK",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/RecruitmentDetail"
+                  }
+                }
+              }
+            },
+            "404": {
+              "description": "Not found"
+            },
+            "401": {
+              "description": "Unauthenticated"
+            }
+          }
+        },
+        "patch": {
+          "summary": "Owner-only: edit the functional profile and/or owner configuration (Engine, Brain, Model, fallback, hierarchy, grants); revision compare-and-swap",
+          "parameters": [
+            {
+              "name": "id",
+              "required": true,
+              "schema": {
+                "type": "string"
+              },
+              "in": "path"
+            }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecruitmentUpdate"
+                }
+              }
+            }
+          },
+          "responses": {
+            "200": {
+              "description": "OK",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/RecruitmentDetail"
+                  }
+                }
+              }
+            },
+            "400": {
+              "description": "Invalid request or confirmation missing (stable code in field_errors)"
+            },
+            "401": {
+              "description": "Unauthenticated"
+            },
+            "403": {
+              "description": "CSRF or owner session required"
+            },
+            "404": {
+              "description": "Not found"
+            },
+            "409": {
+              "description": "Stale revision or refused (stable reason code, e.g. ENGINE_REQUIRED, CREW_LIMIT_REACHED)"
+            }
+          }
+        }
+      },
+      "/api/v1/crew-recruitment/{id}/history": {
+        "get": {
+          "summary": "Owner-only: append-only request history",
+          "parameters": [
+            {
+              "name": "id",
+              "required": true,
+              "schema": {
+                "type": "string"
+              },
+              "in": "path"
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "OK",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/RecruitmentHistory"
+                  }
+                }
+              }
+            },
+            "404": {
+              "description": "Not found"
+            },
+            "401": {
+              "description": "Unauthenticated"
+            }
+          }
+        }
+      },
+      "/api/v1/crew-recruitment/{id}/approve": {
+        "post": {
+          "summary": "Owner-only: approve (explicit confirm + expected revision); atomically creates exactly one Manual Crew Member; idempotent on replay",
+          "parameters": [
+            {
+              "name": "id",
+              "required": true,
+              "schema": {
+                "type": "string"
+              },
+              "in": "path"
+            }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecruitmentApprove"
+                }
+              }
+            }
+          },
+          "responses": {
+            "200": {
+              "description": "OK",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/RecruitmentApproved"
+                  }
+                }
+              }
+            },
+            "400": {
+              "description": "Invalid request or confirmation missing (stable code in field_errors)"
+            },
+            "401": {
+              "description": "Unauthenticated"
+            },
+            "403": {
+              "description": "CSRF or owner session required"
+            },
+            "404": {
+              "description": "Not found"
+            },
+            "409": {
+              "description": "Stale revision or refused (stable reason code, e.g. ENGINE_REQUIRED, CREW_LIMIT_REACHED)"
+            }
+          }
+        }
+      },
+      "/api/v1/crew-recruitment/{id}/reject": {
+        "post": {
+          "summary": "Owner-only: reject; no Crew Member is created and Task progress is untouched",
+          "parameters": [
+            {
+              "name": "id",
+              "required": true,
+              "schema": {
+                "type": "string"
+              },
+              "in": "path"
+            }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecruitmentDecision"
+                }
+              }
+            }
+          },
+          "responses": {
+            "200": {
+              "description": "OK",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/RecruitmentDetail"
+                  }
+                }
+              }
+            },
+            "400": {
+              "description": "Invalid request or confirmation missing (stable code in field_errors)"
+            },
+            "401": {
+              "description": "Unauthenticated"
+            },
+            "403": {
+              "description": "CSRF or owner session required"
+            },
+            "404": {
+              "description": "Not found"
+            },
+            "409": {
+              "description": "Stale revision or refused (stable reason code, e.g. ENGINE_REQUIRED, CREW_LIMIT_REACHED)"
+            }
+          }
+        }
+      },
+      "/api/v1/crew-recruitment/{id}/cancel": {
+        "post": {
+          "summary": "Owner-only: cancel a pending request",
+          "parameters": [
+            {
+              "name": "id",
+              "required": true,
+              "schema": {
+                "type": "string"
+              },
+              "in": "path"
+            }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecruitmentDecision"
+                }
+              }
+            }
+          },
+          "responses": {
+            "200": {
+              "description": "OK",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/RecruitmentDetail"
+                  }
+                }
+              }
+            },
+            "400": {
+              "description": "Invalid request or confirmation missing (stable code in field_errors)"
+            },
+            "401": {
+              "description": "Unauthenticated"
+            },
+            "403": {
+              "description": "CSRF or owner session required"
+            },
+            "404": {
+              "description": "Not found"
+            },
+            "409": {
+              "description": "Stale revision or refused (stable reason code, e.g. ENGINE_REQUIRED, CREW_LIMIT_REACHED)"
+            }
+          }
+        }
+      },
       "/api/v1/crew-recovery/incidents": {
         "get": {
           "summary": "Owner-only: bounded, filterable Crew recovery incidents (failed or interrupted executions)",
@@ -11361,6 +11695,140 @@
                 "type": "string"
               }
             }
+          }
+        }
+      },
+      "RecruitmentPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "next_before": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "RecruitmentDetail": {
+        "type": "object",
+        "required": [
+          "request"
+        ],
+        "properties": {
+          "request": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "readiness": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          }
+        }
+      },
+      "RecruitmentHistory": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          }
+        }
+      },
+      "RecruitmentApproved": {
+        "type": "object",
+        "required": [
+          "request",
+          "crew",
+          "replayed"
+        ],
+        "properties": {
+          "request": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "crew": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "replayed": {
+            "type": "boolean"
+          }
+        }
+      },
+      "RecruitmentUpdate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "expected_revision"
+        ],
+        "properties": {
+          "expected_revision": {
+            "type": "integer"
+          },
+          "profile": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "config": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        }
+      },
+      "RecruitmentApprove": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "expected_revision",
+          "confirm"
+        ],
+        "properties": {
+          "expected_revision": {
+            "type": "integer"
+          },
+          "confirm": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "RecruitmentDecision": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "expected_revision"
+        ],
+        "properties": {
+          "expected_revision": {
+            "type": "integer"
+          },
+          "reason": {
+            "type": "string"
           }
         }
       },

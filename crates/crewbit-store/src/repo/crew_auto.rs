@@ -5,7 +5,7 @@
 //! mutation is deny-by-default, bounded, attributed and recorded once in `crew_operations`. There is deliberately **no**
 //! delete, archive, disable or overwrite-with-less operation for Skills or Knowledge in this module: deletion exists
 //! only in the owner-authorised services (`SkillRepository::remove` behind the owner session).
-use super::crew::{CrewError, CrewMember, CrewRepository, Fields as CrewFields};
+use super::crew::CrewError;
 use super::knowledge::{KnowledgeRepository, SourceKind};
 use super::skills::{SkillError, SkillRepository};
 use serde::Serialize;
@@ -298,7 +298,12 @@ impl CrewAuto {
 
     /// Reserve the operation key. `Ok(Some(v))` replays the stored result of a completed identical operation;
     /// an unfinished (`pending`/`failed`) one is refused rather than blindly replayed (the side effect may have happened).
-    async fn begin(c: &mut SqliteConnection, ctx: &Ctx, key: &str, op: &str) -> R<Option<Value>> {
+    pub(super) async fn begin(
+        c: &mut SqliteConnection,
+        ctx: &Ctx,
+        key: &str,
+        op: &str,
+    ) -> R<Option<Value>> {
         if key.is_empty() || key.len() > 100 {
             return Err(AutoError::Invalid("OP_KEY_INVALID"));
         }
@@ -322,7 +327,7 @@ impl CrewAuto {
             .bind(uuid::Uuid::new_v4().to_string()).bind(&ctx.execution_id).bind(&ctx.crew_id).bind(&ctx.project_id).bind(key).bind(op).bind(now()).execute(&mut *c).await?;
         Ok(None)
     }
-    async fn finish(
+    pub(super) async fn finish(
         c: &mut SqliteConnection,
         ctx: &Ctx,
         key: &str,
@@ -335,13 +340,13 @@ impl CrewAuto {
             .bind(ttype).bind(tid).bind(rev).bind(result.to_string()).bind(&ctx.execution_id).bind(key).execute(&mut *c).await?;
         Ok(())
     }
-    async fn fail(pool: &SqlitePool, ctx: &Ctx, key: &str, code: &str) {
+    pub(super) async fn fail(pool: &SqlitePool, ctx: &Ctx, key: &str, code: &str) {
         let _ = sqlx::query("UPDATE crew_operations SET outcome='failed',code=? WHERE execution_id=? AND op_key=? AND outcome='pending'").bind(code).bind(&ctx.execution_id).bind(key).execute(pool).await;
     }
 
     // ---------------------------------------------------------------- recruitment
 
-    async fn depth_of(c: &mut SqliteConnection, id: &str) -> R<i64> {
+    pub(super) async fn depth_of(c: &mut SqliteConnection, id: &str) -> R<i64> {
         let mut d = 0;
         let mut cur = Some(id.to_owned());
         while let Some(x) = cur {
@@ -359,7 +364,7 @@ impl CrewAuto {
         }
         Ok(d)
     }
-    async fn within(c: &mut SqliteConnection, ancestor: &str, node: &str) -> R<bool> {
+    pub(super) async fn within(c: &mut SqliteConnection, ancestor: &str, node: &str) -> R<bool> {
         let mut cur = Some(node.to_owned());
         for _ in 0..64 {
             let Some(x) = cur else { return Ok(false) };
@@ -375,130 +380,21 @@ impl CrewAuto {
         Ok(false)
     }
 
-    /// Recruit a Crew Member through the official service. All checks and the insert happen in one `BEGIN IMMEDIATE`
-    /// transaction, so quotas cannot be raced. The recruit gets **no** grants, is not executed, and its avatar is
-    /// generated from its name by the same code as owner-created members.
+    /// Submit a recruitment *proposal* for the owner (see `recruitment`). Creates no Crew Member.
     ///
     /// # Errors
-    /// Denials (policy/grants), conflicts (duplicate/limits) and validation failures.
-    #[allow(clippy::too_many_lines)]
-    pub async fn recruit(
+    /// Denials (policy/grants/quotas), conflicts and validation failures.
+    pub async fn propose(
         pool: &SqlitePool,
         ctx: &Ctx,
         key: &str,
-        f: &CrewFields,
-        skill_ids: &[String],
-        justification: &str,
+        input: &super::recruitment::ProposalIn,
     ) -> R<Value> {
-        if justification.trim().len() < 10 || justification.len() > 2000 {
-            return Err(AutoError::Invalid("JUSTIFICATION_REQUIRED"));
-        }
-        let mut conn = pool.acquire().await?;
-        let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
-        let policy = Self::authorize(&mut tx, ctx, Cap::Recruit).await?;
-        if let Some(v) = Self::begin(&mut tx, ctx, key, "recruit").await? {
-            tx.commit().await?;
-            return Ok(v);
-        }
-        let live: i64 =
-            sqlx::query_scalar("SELECT COUNT(*) FROM crew_members WHERE archived_at IS NULL")
-                .fetch_one(&mut *tx)
-                .await?;
-        if live >= policy.max_crew_members {
-            return Err(AutoError::Denied("CREW_LIMIT_REACHED"));
-        }
-        let day: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM crew_operations WHERE op='recruit' AND outcome='ok' AND created_at>?").bind(now() - 86_400_000).fetch_one(&mut *tx).await?;
-        if day >= policy.max_recruits_per_day {
-            return Err(AutoError::Denied("RECRUIT_RATE_LIMIT"));
-        }
-        if Self::depth_of(&mut tx, &ctx.crew_id).await? + 1 > policy.max_depth {
-            return Err(AutoError::Denied("RECRUIT_DEPTH_EXCEEDED"));
-        }
-        let allowed = |v: &Option<String>, set: &[String], code: &'static str| -> R<()> {
-            match v.as_deref() {
-                Some(x) if !x.is_empty() && !set.iter().any(|s| s == x) => {
-                    Err(AutoError::Denied(code))
-                }
-                _ => Ok(()),
-            }
-        };
-        allowed(
-            &f.engine_integration_id,
-            &policy.allowed_engines,
-            "ENGINE_NOT_ALLOWED",
-        )?;
-        allowed(
-            &f.brain_integration_id,
-            &policy.allowed_brains,
-            "BRAIN_NOT_ALLOWED",
-        )?;
-        allowed(
-            &f.fallback_brain_integration_id,
-            &policy.allowed_brains,
-            "BRAIN_NOT_ALLOWED",
-        )?;
-        allowed(&f.brain_model, &policy.allowed_models, "MODEL_NOT_ALLOWED")?;
-        allowed(
-            &f.fallback_model,
-            &policy.allowed_models,
-            "MODEL_NOT_ALLOWED",
-        )?;
-        if f.engine_integration_id.as_deref().is_none_or(str::is_empty) {
-            return Err(AutoError::Invalid("ENGINE_REQUIRED"));
-        }
-        for s in skill_ids {
-            if !policy.allowed_skills.contains(s) {
-                return Err(AutoError::Denied("SKILL_NOT_ALLOWED"));
-            }
-        }
-        // Reporting line: inside the recruiter's own subtree (default: the recruiter), so no privilege or hierarchy escape.
-        let mut fields = f.clone();
-        let manager = match f.manager_id.as_deref() {
-            Some(m) if !m.is_empty() => m.to_owned(),
-            _ => ctx.crew_id.clone(),
-        };
-        if !Self::within(&mut tx, &ctx.crew_id, &manager).await? {
-            return Err(AutoError::Denied("MANAGER_OUT_OF_SCOPE"));
-        }
-        fields.manager_id = Some(manager);
-        // Never "enabled -> executing": the recruit is only created; running it is a separate, owner-authorised act.
-        let name = f.name.clone().unwrap_or_default().trim().to_lowercase();
-        let dup: Option<String> = sqlx::query_scalar(
-            "SELECT id FROM crew_members WHERE archived_at IS NULL AND lower(name)=?",
-        )
-        .bind(&name)
-        .fetch_optional(&mut *tx)
-        .await?;
-        if dup.is_some() {
-            return Err(AutoError::Conflict("DUPLICATE_CREW_MEMBER"));
-        }
-        let norm = normalize(f.responsibilities.as_deref().unwrap_or_default());
-        let same: Vec<(String,)> = sqlx::query_as("SELECT responsibilities FROM crew_members WHERE archived_at IS NULL AND manager_id IS ?").bind(&fields.manager_id).fetch_all(&mut *tx).await?;
-        if !norm.is_empty() && same.iter().any(|(r,)| normalize(r) == norm) {
-            return Err(AutoError::Conflict("DUPLICATE_RESPONSIBILITIES"));
-        }
-        let m: CrewMember =
-            CrewRepository::insert_recruited(&mut tx, &ctx.crew_id, &fields).await?;
-        for s in skill_ids {
-            let pin: Option<(i64, String)> = sqlx::query_as("SELECT s.current_revision, r.digest FROM skills s JOIN skill_revisions r ON r.skill_id=s.id AND r.revision=s.current_revision WHERE s.id=? AND s.enabled=1").bind(s).fetch_optional(&mut *tx).await?;
-            let Some((rev, digest)) = pin else {
-                return Err(AutoError::NotFound("SKILL_NOT_FOUND"));
-            };
-            sqlx::query("INSERT OR IGNORE INTO crew_member_skills(crew_id,skill_id,pinned_revision,pinned_digest,assigned_by_kind,assigned_by_id,assigned_at) VALUES (?,?,?,?, 'crew', ?, ?)")
-                .bind(&m.id).bind(s).bind(rev).bind(digest).bind(&ctx.crew_id).bind(now()).execute(&mut *tx).await?;
-        }
-        sqlx::query("INSERT INTO crew_grants(crew_id,updated_at) VALUES(?,?)")
-            .bind(&m.id)
-            .bind(now())
-            .execute(&mut *tx)
-            .await?;
-        let result = json!({"crew_id": m.id, "name": m.name, "avatar": m.avatar, "manager_id": m.manager_id, "creation_source": m.creation_source, "skills": skill_ids, "executed": false});
-        Self::finish(&mut tx, ctx, key, "crew_member", &m.id, None, &result).await?;
-        crate::EventsRepository.append_audit(&mut tx, "crew", &ctx.crew_id, "crew", "crew.recruited", Some(&m.id), "success",
-            Some(&json!({"execution_id": ctx.execution_id, "justification_digest": sha_hex(justification)})), "crew", now()).await.map_err(CrewError::Db)?;
-        tx.commit().await?;
-        Ok(result)
+        super::recruitment::RecruitmentRepository::propose(pool, ctx, key, input).await
     }
+
+    // Direct recruitment was removed (#216): a Crew Member can only *propose* a colleague (`recruitment::propose`); the
+    // owner decides and configures it, and only the owner-approval service can create the member.
 
     // ---------------------------------------------------------------- knowledge
 
@@ -798,7 +694,7 @@ impl CrewAuto {
 
 // -------------------------------------------------------------------- content helpers
 
-fn sha_hex(s: &str) -> String {
+pub(super) fn sha_hex(s: &str) -> String {
     let mut h = Sha256::new();
     h.update(s.as_bytes());
     h.finalize().iter().fold(String::new(), |mut a, b| {

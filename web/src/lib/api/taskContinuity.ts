@@ -128,6 +128,7 @@ const CODES: Record<string, [string, string]> = {
   TASK_COMPLETE: ['Every step is verified. Nothing is left to continue.', 'Semua langkah terverifikasi. Tidak ada yang tersisa.'],
   TASK_COMPLETED: ['The Task is completed.', 'Task sudah selesai.'],
   TASK_NOT_CONTINUABLE: ['The Task is not in a state that can be continued.', 'Task tidak berada dalam status yang dapat dilanjutkan.'],
+  RECRUITMENT_PENDING: ['Waiting for the owner to decide a Crew recruitment proposal. Nothing runs and no tokens are used meanwhile.', 'Menunggu keputusan owner atas usulan rekrutmen Crew. Tidak ada yang berjalan dan tidak ada token terpakai.'],
   TASK_NOT_READY: ['Automatic work needs the Task marked ready. You can still continue it manually.', 'Pekerjaan otomatis memerlukan Task berstatus siap. Anda tetap dapat melanjutkannya secara manual.'],
   TASK_PROGRESS_STALE: ['The progress changed while you were looking. Reload and try again.', 'Progres berubah saat Anda melihatnya. Muat ulang dan coba lagi.'],
   CREW_NOT_ASSIGNED: ['This Crew Member is not the assignee.', 'Crew Member ini bukan penerima tugas.'],
