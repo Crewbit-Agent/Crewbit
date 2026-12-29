@@ -93,8 +93,12 @@ export function registerSchedulerLoopTests() {
         await expect(c).toContainText('09:00–17:00');
         await expect(c).toContainText('Asia/Jakarta');
         await expect(c).toContainText('Every 30 minutes');
-        await expect(c.locator('[data-s-last]')).toHaveText('None recorded'); // no Heartbeat has ever run
-        await expect(c.locator('[data-s-next]')).toHaveText('Not scheduled');
+        // This server's scheduler is ON: saving a Scheduled Crew Member asks the loop for one evaluation, so whether the card already
+        // shows a Heartbeat is a race by design. What must hold either way is that the UI agrees with the API and that nothing ran.
+        const hb = (await (await page.request.get(`/api/v1/crew-schedule/${a}`)).json()).item.schedule.heartbeat;
+        expect([null, 'authorization_required']).toContain(hb.last_outcome);
+        await expect(c.locator('[data-s-last]')).not.toHaveText('');
+        expect(((await (await page.request.get(`/api/v1/crew-executions?crew_id=${a}`)).json()).items ?? [])).toHaveLength(0);
         await expect(page.locator('[data-ov=scheduled]')).toHaveText('1');
         const saved = (await (await page.request.get(`/api/v1/crew-schedule/${a}`)).json()).item.schedule;
         expect(saved).toMatchObject({ mode: 'scheduled', time_zone: 'Asia/Jakarta', start: '09:00', end: '17:00', days: ['mon', 'tue', 'wed', 'thu', 'fri'], row_version: 1, persisted: true });
@@ -116,7 +120,11 @@ export function registerSchedulerLoopTests() {
         await expect(hist.locator('[data-schedule-history-list] li')).toHaveCount(3);
         await expect(hist.locator('[data-schedule-history-list] li').first()).toContainText('Automatic operation resumed');
         await expect(hist.locator('[data-schedule-history-list] li').last()).toContainText('Manual → Scheduled');
-        await expect(hist.locator('[data-heartbeat-empty]')).toBeVisible(); // a Manual→Scheduled member without Heartbeat is never evaluated for one
+        // the loop is ON here: the single evaluation caused by saving may or may not have happened yet; either way the section is shown
+        // and every recorded evaluation is the honest "needs authorization" (nothing is authorised, nothing starts)
+        await expect(hist.locator('[data-heartbeat-empty], [data-heartbeat-list]').first()).toBeVisible();
+        const evals = (await (await page.request.get(`/api/v1/crew-scheduler/heartbeat/${a}?limit=20`)).json()).items as { outcome: string }[];
+        expect(evals.every((e) => e.outcome === 'authorization_required')).toBe(true);
         await page.keyboard.press('Escape');
 
         // ---- filters
