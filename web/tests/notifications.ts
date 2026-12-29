@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { execFileSync } from 'node:child_process';
 import { project, signIn, snap } from './ui-regressions';
+import { settled } from './settle';
 
 // Simplified navigation and the global Notification modal (#203). Registered from foundation.spec.ts (shared disposable server).
 // Notification rows are written straight into the disposable test database (the product only raises them from real events);
@@ -114,7 +115,7 @@ export function registerNotificationTests() {
         await expect(modal(page).locator('[data-nt-list=unread] .nt-row')).toHaveCount(3);
         await expect(modal(page).locator('[data-nt-dot]')).toHaveCount(3);
         await expect(bell(page).locator('[data-bell-badge]')).toHaveText('3');
-        await page.waitForTimeout(400);
+        await settled(page);
         expect((await new AxeBuilder({ page }).include('dialog[open]').analyze()).violations).toEqual([]);
         await snap(page, 'nt-unread-en-dark-1440');
         // Read tab shows only read records, without an unread indicator
@@ -202,7 +203,7 @@ export function registerNotificationTests() {
           await bell(page).click();
           await expect(modal(page).locator('[data-nt-tab=unread]')).toHaveText('Belum Dibaca');
           await expect(modal(page).locator('[data-nt-tab=read]')).toHaveText('Sudah Dibaca');
-          await page.waitForTimeout(350);
+          await settled(page);
           const box = (await modal(page).boundingBox())!;
           expect(box.x, `${w}`).toBeGreaterThanOrEqual(0);
           expect(box.x + box.width, `${w}`).toBeLessThanOrEqual(w);

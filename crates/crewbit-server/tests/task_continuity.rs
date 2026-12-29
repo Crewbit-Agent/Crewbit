@@ -2227,3 +2227,147 @@ fn compare_worktree_distinguishes_the_reasons_and_never_treats_truncation_as_unc
         Some("REPO_CONFLICTS")
     );
 }
+
+// ===================================================================== zero-token idle at 1 / 10 / 50 / 100 Crew Members (3c)
+
+/// Production scheduling path (`Scheduler::evaluate`, real SQLite, injected clock, scripted Engine that counts launches):
+/// Crew Members with no actionable authorized work never launch an Engine, never reach a provider, never consume tokens,
+/// never notify, and create no per-Crew worker. Blockers, an exhausted Task budget and an unavailable Engine are included.
+#[tokio::test]
+async fn idle_crews_launch_nothing_at_1_10_50_and_100_members() {
+    use std::time::Instant;
+    for n in [1_usize, 10, 50, 100] {
+        let e = env().await;
+        let mut crews = Vec::new();
+        for k in 0..n {
+            let c = e.crew(&format!("Idle {k}")).await;
+            e.schedule(
+                &c,
+                if k % 2 == 0 {
+                    "scheduled"
+                } else {
+                    "autonomous"
+                },
+            )
+            .await;
+            e.authorize(&c).await;
+            match k % 5 {
+                // a blocked Task and a Task awaiting the owner: nothing continuable
+                1 | 2 => {
+                    let id = format!("t{k}");
+                    e.task(&id, "p1", Some(&c), &CRIT).await;
+                    Progress::ensure(&e.pool, &id, T0).await.unwrap();
+                    sqlx::query("UPDATE task_progress SET continuation=? WHERE task_id=?")
+                        .bind(if k % 5 == 1 {
+                            "blocked"
+                        } else {
+                            "review_required"
+                        })
+                        .bind(&id)
+                        .execute(&e.pool)
+                        .await
+                        .unwrap();
+                }
+                // an exhausted Task budget (progress kept, blocked) with the owner already told once
+                3 => {
+                    let id = format!("t{k}");
+                    e.task(&id, "p1", Some(&c), &CRIT).await;
+                    Progress::ensure(&e.pool, &id, T0).await.unwrap();
+                    sqlx::query("UPDATE task_progress SET continuation='blocked',end_reason='TASK_BUDGET_EXHAUSTED' WHERE task_id=?")
+                        .bind(&id)
+                        .execute(&e.pool)
+                        .await
+                        .unwrap();
+                }
+                // 4: an unavailable Engine is applied below for every Crew Member; others are plain idle
+                _ => {}
+            }
+            crews.push(c);
+        }
+        let notes = e.n("SELECT COUNT(*) FROM notifications").await;
+        let size = |e: &Env| {
+            let p = e.pool.clone();
+            async move {
+                let pages: i64 = sqlx::query_scalar("PRAGMA page_count")
+                    .fetch_one(&p)
+                    .await
+                    .unwrap();
+                let psz: i64 = sqlx::query_scalar("PRAGMA page_size")
+                    .fetch_one(&p)
+                    .await
+                    .unwrap();
+                pages * psz
+            }
+        };
+        let db0 = size(&e).await;
+        let events0 = e.n("SELECT COUNT(*) FROM crew_heartbeat_events").await;
+        let mut lat = Vec::new();
+        for round in 0..3_i64 {
+            for c in &crews {
+                let t = Instant::now();
+                let o = e.outcome(c, T0 + round * HOUR / 2).await;
+                lat.push(t.elapsed().as_micros());
+                assert_ne!(o, "dispatched", "{n} crews: nothing may dispatch");
+            }
+        }
+        assert_eq!(
+            e.n("SELECT COUNT(*) FROM notifications").await,
+            notes,
+            "{n} crews: idle heartbeats never notify"
+        );
+        // The Engine becomes unavailable while continuable work exists: still nothing is launched; at most one notice per Crew.
+        for (k, c) in crews.iter().enumerate().filter(|(k, _)| k % 5 == 0) {
+            e.task(&format!("u{k}"), "p1", Some(c), &CRIT).await;
+        }
+        sqlx::query("UPDATE integrations SET enabled=0,status='disabled' WHERE id='eng'")
+            .execute(&e.pool)
+            .await
+            .unwrap();
+        for round in 3..5_i64 {
+            for c in &crews {
+                let t = Instant::now();
+                let o = e.outcome(c, T0 + round * HOUR / 2).await;
+                lat.push(t.elapsed().as_micros());
+                assert_ne!(
+                    o, "dispatched",
+                    "{n} crews, Engine unavailable: nothing may dispatch"
+                );
+            }
+        }
+        lat.sort_unstable();
+        assert_eq!(e.runs(), 0, "{n} crews: zero Engine launches");
+        for (sql, what) in [
+            ("SELECT COUNT(*) FROM crew_executions", "executions"),
+            (
+                "SELECT COALESCE(SUM(provider_requests+input_tokens+output_tokens),0) FROM crew_executions",
+                "provider requests and tokens",
+            ),
+            // an attempted claim against an unavailable Engine is reserved and released again: nothing stays held
+            (
+                "SELECT COUNT(*) FROM crew_budget_ledger WHERE state<>'released'",
+                "budget reservations still held or settled",
+            ),
+            (
+                "SELECT COUNT(*) FROM crew_dispatch_intents WHERE state IN ('pending','dispatched')",
+                "live dispatch intents",
+            ),
+        ] {
+            assert_eq!(e.n(sql).await, 0, "{n} crews: {what}");
+        }
+        let notes_after = e.n("SELECT COUNT(*) FROM notifications").await;
+        let waiting = i64::try_from(n.div_ceil(5)).unwrap();
+        assert!(
+            notes_after - notes <= waiting,
+            "{n} crews: at most one notice per Crew whose Engine is unavailable ({notes_after}-{notes})"
+        );
+        let events = e.n("SELECT COUNT(*) FROM crew_heartbeat_events").await - events0;
+        let db = size(&e).await - db0;
+        eprintln!(
+            "IDLE n={n} evaluations={} launches=0 tokens=0 notifications+0 heartbeat_rows+{events} db_growth={db}B eval p50={}us p95={}us max={}us",
+            lat.len(),
+            lat[lat.len() / 2],
+            lat[lat.len() * 95 / 100],
+            lat[lat.len() - 1]
+        );
+    }
+}

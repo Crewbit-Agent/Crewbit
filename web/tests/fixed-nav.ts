@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { openProjects, openRoute, project, signIn, snap } from './ui-regressions';
+import { settled } from './settle';
 
 // Owner-approved fixed primary navbar (#140). Registered from foundation.spec.ts.
 const FIXED_EN = ['Workspace', 'Knowledge', 'Development', 'Monitoring', 'More'];
@@ -102,7 +103,7 @@ export function registerFixedNavTests() {
               expect(await items.count()).toBe(5);
               expect(await items.evaluateAll(n => n.map(e => e.getAttribute('aria-label')))).toEqual(names);
               // every item inside the bar, no two neighbouring labels touching, bar inside the viewport
-              await page.waitForTimeout(450); // the bar's width transition from the previous viewport must settle
+              await settled(page);
               const ok = await page.evaluate(() => {
                 const bar = document.querySelector('.bottom-nav')!.getBoundingClientRect();
                 const spans = [...document.querySelectorAll('.bottom-nav .bn-label > span')].map(e => e.getBoundingClientRect()).filter(r => r.width > 0);
@@ -164,7 +165,7 @@ export function registerFixedNavTests() {
     await page.locator('.primary-nav .more').click();
     await expect(page.locator('.pop-more .menu-item')).toHaveText([/Source Control/, /Settings/]);
     await expect(page.locator('.pop-more')).toBeVisible();
-    await page.waitForTimeout(300);
+    await settled(page);
     await snap(page, 'nav-workspace-more-open');
     for (const [label, hash, first] of [['Source Control', 'repository', 'Repository'], ['Settings', 'settings', 'Settings']] as const) {
       if (!(await page.locator('.pop-more').isVisible())) await page.locator('.primary-nav .more').click();
@@ -177,7 +178,7 @@ export function registerFixedNavTests() {
       await snap(page, 'nav-' + label.toLowerCase());
       await page.locator('.primary-nav .more').click();
       await expect(page.locator('.pop-more')).toBeVisible();
-      await page.waitForTimeout(300);
+      await settled(page);
       await snap(page, 'nav-' + label.toLowerCase() + '-more-open');
       await page.keyboard.press('Escape');
     }

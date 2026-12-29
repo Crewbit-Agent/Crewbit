@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { openRoute, project, signIn, snap } from './ui-regressions';
+import { settled } from './settle';
 
 // Global modal Close button + backdrop blur (#151). Registered from foundation.spec.ts.
 const ROUTES: [string, string][] = [
@@ -62,7 +63,7 @@ export function registerModalTests() {
           expect(bd.bg).not.toBe('rgba(0, 0, 0, 0)');
           // scroll lock + background inert
           expect(await page.evaluate(() => getComputedStyle(document.body).overflow)).toBe('hidden');
-          if (route === 'skills') { await page.waitForTimeout(350); await snap(page, `modal-${width}-${theme}-${route}`); }
+          if (route === 'skills') { await settled(page); await snap(page, `modal-${width}-${theme}-${route}`); }
           // X uses the same safe path as Escape; focus returns to the opener
           await close.click();
           await expect(dialog).toHaveCount(0);
@@ -89,7 +90,7 @@ export function registerModalTests() {
     await expect(dialog).toHaveCount(1);
     // force a long body so it must scroll inside the dialog, not the page
     await dialog.locator('.dialog-body').evaluate(b => { const f = document.createElement('div'); f.style.height = '1600px'; b.append(f); });
-    await page.waitForTimeout(350); // let the 160ms open animation (translateY) finish before measuring
+    await settled(page);
     const before = await dialog.locator('.dialog-close').boundingBox();
     await dialog.locator('.dialog-body').evaluate(b => { b.scrollTop = 900; });
     const after = await dialog.locator('.dialog-close').boundingBox();

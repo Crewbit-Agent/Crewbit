@@ -21,7 +21,7 @@
   const num=(n:number)=>new Intl.NumberFormat(locale).format(n);
   let confirm:ConfirmDialog;
   let progress:Progress|undefined,inspect:Inspect|undefined,cont:Continuity|undefined,budget:Budget|undefined;
-  let fresh=false,state:'loading'|'ready'|'error'='loading',note='',noteTone='',busy=false,seq=0,timer:ReturnType<typeof setTimeout>|undefined,dead=false;
+  let starting=false,fresh=false,state:'loading'|'ready'|'error'='loading',note='',noteTone='',busy=false,seq=0,timer:ReturnType<typeof setTimeout>|undefined,dead=false;
   const say=(m:string,tone='')=>{note=m;noteTone=tone;};
   const fail=(x:unknown)=>{
     if(x instanceof AuthApiError&&(x.status===401||x.status===403)){reauth();return en?'Sign in again to continue.':'Masuk kembali untuk melanjutkan.';}
@@ -33,7 +33,7 @@
     try{
       const [p,c,b]=await Promise.all([getProgress(taskId),getContinuity(taskId),getBudget(taskId)]);
       if(mine!==seq||dead)return;
-      fresh=!p.progress;progress=p.progress??emptyProgress(taskId);inspect=p.evidence??undefined;cont=c;budget=b;state='ready';
+      fresh=!p.progress;progress=p.progress??emptyProgress(taskId);inspect=p.evidence??undefined;cont=c;budget=b;state='ready';syncBudget();
     }catch(x){if(mine===seq&&!dead){if(!quiet||!progress)state='error';say(fail(x),'danger');}}
     // Poll only while an Execution holds the Task, and stop as soon as it does not.
     if(!dead&&cont?.manual.code==='TASK_CLAIMED')timer=setTimeout(()=>void load(true),4000);
@@ -82,14 +82,15 @@
   // ---- Continue Task ----
   const lim=(l:{executions:number;requests:number;tokens:number;duration_s:number;fallbacks:number})=>`${l.executions} ${en?'executions':'eksekusi'} · ${num(l.requests)} ${en?'requests':'permintaan'} · ${num(l.tokens)} tokens · ${Math.round(l.duration_s/60)} ${en?'min':'mnt'} · ${l.fallbacks} fallback`;
   async function startContinue(){
-    if(!progress||!manual?.eligible||!manual.assignee||!budget||!writable())return;
-    busy=true;say('');
+    if(starting||!progress||!manual?.eligible||!manual.assignee||!budget||!writable())return;
+    // `starting` guards against a double press without disabling the button: a disabled button cannot get focus back when the dialog closes.
+    starting=true;say('');
     let crewLine:[string,string][];
     try{
       const [crew,ints]=await Promise.all([getCrew(manual.assignee),listIntegrations().catch(()=>({items:[]}))]);
       const nm=(i?:string|null)=>{const x=(ints as {items:{id:string;name?:string;kind:string}[]}).items?.find(v=>v.id===i);return x?(x.name||x.kind):(i?'—':'—');};
       crewLine=[[en?'Assigned Crew Member':'Crew Member penerima',crew.name],['Engine',nm(crew.engine_integration_id)],['Brain',nm(crew.brain_integration_id)],[en?'Model':'Model',crew.brain_model??'—']];
-    }catch(x){say(fail(x),'danger');busy=false;return;}
+    }catch(x){say(fail(x),'danger');starting=false;return;}
     const r=remaining(budget),left={executions:0,requests:0,tokens:0,...Object.fromEntries(r.map(v=>[v.key,v.left]))} as Record<'executions'|'requests'|'tokens',number>;
     const ok=await confirm.ask({title:en?'Continue this Task?':'Lanjutkan Task ini?',
       lines:[en?'This starts a NEW Execution that continues the same Task from its saved progress and last checkpoint. It is not Resume (Engine sessions are not resumed) and not Retry (Recovery). It may consume provider tokens; Crewbit cannot know the cost.':'Ini memulai Eksekusi BARU yang melanjutkan Task yang sama dari progres tersimpan dan checkpoint terakhir. Ini bukan Resume (sesi Engine tidak dilanjutkan) dan bukan Retry (Recovery). Eksekusi dapat memakai token provider; Crewbit tidak dapat mengetahui biayanya.',
@@ -103,13 +104,14 @@
         [en?'Repository':'Repositori',tree?treeSummary(tree,en):(en?'No working tree recorded':'Belum ada working tree tercatat')],
         [en?'Cost':'Biaya',en?'Not tracked (no reliable pricing); never assumed zero':'Tidak dilacak (tidak ada harga andal); tidak pernah dianggap nol']],
       confirm:en?'Continue Task':'Lanjutkan Task'});
-    if(!ok){busy=false;return;}
+    if(!ok){starting=false;return;}
+    busy=true;
     try{
       const r2=await continueTask(taskId,{crew_id:manual.assignee,expected_revision:progress.revision});
       say(en?'A new Execution started from the saved checkpoint.':'Eksekusi baru dimulai dari checkpoint tersimpan.','success');
       dispatch('changed');dispatch('continued',r2.execution_id);await load(true);
     }catch(x){const c=crewProblem(x).code;say(codeText(c,en)||fail(x),'danger');await load(true);}
-    finally{busy=false;}
+    finally{busy=false;starting=false;}
   }
 
   // ---- checkpoint + immutable revisions (lazy, bounded) ----
@@ -134,7 +136,9 @@
 
   // ---- owner budget decision (existing owner-authorized service) ----
   let bf={max_executions:0,max_requests:0,max_tokens:0,max_duration_s:0,max_fallbacks:0};
-  function openBudget(ev:Event){if(!(ev.currentTarget as HTMLDetailsElement).open||!budget)return;const l=budget.budget.limits;bf={max_executions:l.executions,max_requests:l.requests,max_tokens:l.tokens,max_duration_s:l.duration_s,max_fallbacks:l.fallbacks};}
+  // The form mirrors the saved limits until the owner edits it; a reload never overwrites what they are typing.
+  let editing=false;
+  function syncBudget(){if(editing||!budget)return;const l=budget.budget.limits;bf={max_executions:l.executions,max_requests:l.requests,max_tokens:l.tokens,max_duration_s:l.duration_s,max_fallbacks:l.fallbacks};}
   async function saveBudget(){
     if(!budget||!writable())return;
     const ok=await confirm.ask({title:en?'Change the Task budget?':'Ubah anggaran Task?',
@@ -143,7 +147,7 @@
     if(!ok)return;
     busy=true;
     try{await apiRequest(`/api/v1/crew-scheduler/tasks/${encodeURIComponent(taskId)}/budget`,{method:'PUT',body:JSON.stringify({...bf,row_version:budget.budget.row_version})});
-      say(en?'Budget saved.':'Anggaran disimpan.','success');dispatch('changed');await load(true);}
+      say(en?'Budget saved.':'Anggaran disimpan.','success');editing=false;dispatch('changed');await load(true);}
     catch(x){say(fail(x),'danger');}finally{busy=false;}
   }
   const budgetKey=(k:string)=>({executions:en?'Executions':'Eksekusi',requests:en?'Provider requests':'Permintaan provider',tokens:'Tokens',duration_s:en?'Duration (s)':'Durasi (dtk)',fallbacks:'Fallback'} as Record<string,string>)[k]??k;
@@ -224,10 +228,10 @@
         <dt>{en?'Cost':'Biaya'}</dt><dd>{en?'Not tracked; never assumed zero':'Tidak dilacak; tidak pernah dianggap nol'}</dd>
         <dt>{en?'Limits set by':'Batas ditetapkan oleh'}</dt><dd>{budget.budget.explicit?(en?'You':'Anda')+' · '+when(budget.budget.updated_at):(en?'Default (no owner decision yet)':'Default (belum ada keputusan pemilik)')}</dd></dl>
       {#if !budgetExact(budget)}<small class="muted" data-tc-inexact>{en?'Remaining capacity is a conservative estimate because some usage is unmeasured or still running.':'Sisa kapasitas adalah perkiraan konservatif karena sebagian pemakaian tidak terukur atau masih berjalan.'}</small>{/if}
-      <details on:toggle={openBudget}><summary>{en?'Change budget (owner decision)':'Ubah anggaran (keputusan pemilik)'}</summary>
+      <details><summary>{en?'Change budget (owner decision)':'Ubah anggaran (keputusan pemilik)'}</summary>
         <div class="tc-form">
           {#each [['max_executions',en?'Executions':'Eksekusi'],['max_requests',en?'Requests':'Permintaan'],['max_tokens','Tokens'],['max_duration_s',en?'Seconds':'Detik'],['max_fallbacks','Fallback']] as [k,l] (k)}
-            <div class="od-field field"><label for={'tc-b-'+k}>{l}</label><input id={'tc-b-'+k} type="number" min="0" bind:value={bf[k as keyof typeof bf]} disabled={busy}/></div>{/each}
+            <div class="od-field field"><label for={'tc-b-'+k}>{l}</label><input id={'tc-b-'+k} type="number" min="0" bind:value={bf[k as keyof typeof bf]} on:input={()=>editing=true} disabled={busy}/></div>{/each}
         </div>
         <button type="button" class="btn secondary" disabled={busy} on:click={()=>void saveBudget()}>{en?'Save budget':'Simpan anggaran'}</button>
       </details></section>{/if}

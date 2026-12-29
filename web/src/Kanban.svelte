@@ -137,7 +137,7 @@
   {#if task.lane === 'blocked'}
     <span class="pill warning"><Icon name="lock" size={14} />{en ? 'Blocked' : 'Terblokir'}</span>
   {:else if task.lane === 'review'}
-    <span class="pill warning" data-lane-review><Icon name="eye" size={14} />{en ? 'Awaiting owner review' : 'Menunggu tinjauan pemilik'}</span>
+    <span class="pill info" data-lane-review><Icon name="eye" size={14} />{en ? 'Awaiting owner review' : 'Menunggu tinjauan pemilik'}</span>
   {:else if task.status === 'draft'}
     <span class="pill planned"><Icon name="pencil" size={14} />{en ? 'Draft' : 'Draf'}</span>
   {:else}

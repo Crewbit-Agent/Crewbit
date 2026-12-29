@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { project, signIn, snap } from './ui-regressions';
 import { clear, db, INS } from './notifications';
+import { settled } from './settle';
 
 // Global button alignment and official integration logos (#149). Registered from foundation.spec.ts.
 const BRANDS = ['hermes', 'open_code', 'mcp', 'anthropic', 'openai', 'github', 'obsidian', 'telegram', 'discord'];
@@ -8,7 +9,7 @@ const GENERIC = ['codex', 'claude_code', 'adapter', 'custom-model', 'markdown', 
 const open = async (page: Page, route: string, width: number, height = 900) => {
   await page.setViewportSize({ width, height });
   await page.goto('/#/' + route);
-  await page.waitForTimeout(450);
+  await settled(page);
 };
 
 // Measures every visible .btn / .ib: text-only labels must sit at the button centre, icon + label share a vertical centre
@@ -71,7 +72,7 @@ export function registerButtonLogoTests() {
       await open(page, 'settings', width);
       for (const t of ['general', 'appearance', 'execution', 'development', 'knowledge', 'security', 'storage', 'about']) {
         await page.locator(`[data-action=stTab][data-value=${t}]`).click();
-        await page.waitForTimeout(120);
+        await settled(page);
         if (['general', 'appearance', 'execution'].includes(t)) {
           const save = page.locator('[data-action=stSave]');
           expect(await save.locator('.od-icon').evaluateAll(n => n.filter(e => getComputedStyle(e).display !== 'none').length), 'no blank icon box beside the label').toBe(0);
@@ -92,7 +93,7 @@ export function registerButtonLogoTests() {
       }
       for (const route of ['integrations', 'projects', `p/${id}/kanban`, 'overview']) {
         await page.goto('/#/' + route);
-        await page.waitForTimeout(350);
+        await settled(page);
         const a = await audit(page);
         expect(a.bad, `${route} ${width}`).toEqual([]);
         seen = { text: seen.text + a.text, iconText: seen.iconText + a.iconText, iconOnly: seen.iconOnly + a.iconOnly };
@@ -118,7 +119,7 @@ export function registerButtonLogoTests() {
       await open(page, 'integrations', width);
       for (const theme of ['dark', 'light'] as const) {
         await page.evaluate(t => { document.documentElement.dataset.theme = t; }, theme);
-        await page.waitForTimeout(width === 1440 ? 450 : 60);
+        await settled(page);
         const g = await page.evaluate(({ brands, generic }) => {
           const cards = [...document.querySelectorAll('#ig-results .sys-card')];
           const byId = (id: string) => cards.find(c => c.querySelector(`[data-value="${id}"]`))!;

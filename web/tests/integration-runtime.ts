@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { project, signIn, snap } from './ui-regressions';
+import { settled } from './settle';
 
 // T20 integration lifecycle in the real UI against the real server. The e2e server's private PATH holds one fake
 // `codex` CLI; `opencode` and `claude` do not exist there. Registered from foundation.spec.ts.
@@ -43,7 +44,7 @@ db.execute('delete from integrations');db.execute('delete from secret_refs');db.
 }
 async function setLocale(page: Page, locale: 'en' | 'id') {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.waitForTimeout(400);
+  await settled(page);
   await page.evaluate(() => window.scrollTo(0, 0));
   await expect(async () => {
     if (!(await page.locator('.pop-prefs').isVisible())) await page.locator('#shell .user').click();
@@ -140,7 +141,7 @@ export function registerIntegrationRuntimeTests() {
             // every visible text block follows the locale (the intro used to keep the previous language)
             await expect(dlg.locator('.dialog-body > div > p.muted').first()).toContainText(locale === 'en' ? 'Outgoing mail' : 'Surel keluar');
             await expect(dlg.locator('label[for=ig-form-host]')).toContainText(locale === 'en' ? 'SMTP host' : 'Host SMTP');
-            await page.waitForTimeout(350);
+            await settled(page);
             const g = await dlg.evaluate((d) => {
               const r = (e: Element) => e.getBoundingClientRect();
               const box = r(d), head = r(d.querySelector('.dialog-head')!), x = r(d.querySelector('.dialog-close')!);
@@ -273,7 +274,7 @@ export function registerIntegrationRuntimeTests() {
     await page.locator('dialog[open] [data-action=igChoose][data-value=webhooks]').click();
     await expect(title(page)).toHaveText('Set up Webhooks');
     await expect(page.locator('dialog[open] select')).toHaveCount(0);
-    await page.waitForTimeout(450);
+    await settled(page);
     await snap(page, 'integrations-form-webhooks');
     await page.locator('#ig-form-name').fill('Leaky name');
     await page.locator('#ig-form-url').fill('http://127.0.0.1:1/hook');
@@ -311,7 +312,7 @@ export function registerIntegrationRuntimeTests() {
       await expect(page.locator('label[for=ig-form-secret] .req')).toBeVisible();
       await page.locator('#ig-form-name').fill('Local gateway');
       await page.locator('#ig-form-secret').fill('   ');
-      await page.waitForTimeout(450);
+      await settled(page);
       await snap(page, 'integrations-form-openai');
       await page.locator('[data-action=igSave]').click();
       await expect(page.locator('[data-ig-field-error=base_url]')).toHaveText('This field is required.');
@@ -531,7 +532,7 @@ export function registerIntegrationRuntimeTests() {
       await expect(page.locator('[data-action=igSetup]').first()).toBeEnabled();
       await expect(test(ids[0]!)).toBeEnabled({ timeout: 15_000 });
       await expect(test(ids[0]!)).not.toContainText('Testing');
-      await page.waitForTimeout(600); // let the instance event settle
+      await page.waitForTimeout(600); // negative observation: dwell so a stray request would show up before the exactly-one-request assertions
 
       // exactly one test request; reads are limited to that one instance; nothing else was probed
       expect(reqs.filter((r) => r.startsWith('POST'))).toEqual([`POST /api/v1/integrations/${ids[0]}/test`]);

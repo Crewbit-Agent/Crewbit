@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { openRoute, project, signIn, snap } from './ui-regressions';
+import { settled } from './settle';
 
 // Responsive breadcrumb visibility (#140): hidden while the primary navigation is visible (>840px),
 // shown in the compact navigation layout (<=840px). Registered from foundation.spec.ts.
@@ -24,7 +25,7 @@ export function registerBreadcrumbTests() {
     for (const [route, expected] of routes) {
       await page.setViewportSize({ width: 1440, height: 900 });
       await openRoute(page, id, route);
-      await page.waitForTimeout(150);
+      await settled(page);
       for (const width of widths) {
         await page.setViewportSize({ width, height: 900 }); // resize only, no reload
         const shown = await visibleTrails(page);
@@ -50,7 +51,7 @@ export function registerBreadcrumbTests() {
     for (const route of ['overview', 'kanban', 'prd', 'roadmap', 'wiki', 'repository', 'integrations', 'settings']) {
       await openRoute(page, id, route);
       await expect(page.locator('main h1').first()).toBeVisible();
-      await page.waitForTimeout(150);
+      await settled(page);
       tops[route] = await page.locator('main h1').first().evaluate(e => Math.round(e.getBoundingClientRect().top));
       expect(await page.locator(trail).evaluateAll(n => n.filter(e => (e as HTMLElement).offsetParent !== null).length), route).toBe(0);
     }

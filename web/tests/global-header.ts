@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { openRoute, project, signIn, snap } from './ui-regressions';
+import { settled } from './settle';
 
 // Owner-approved global header refinement (#140). Registered from foundation.spec.ts.
 const matrix = [
@@ -23,7 +24,7 @@ async function openAvatar(page: Page) {
   await page.locator('#shell .user').click();
   const pop = page.locator('.pop-prefs');
   await expect(pop).toBeVisible();
-  await page.waitForTimeout(250);
+  await settled(page);
   return pop;
 }
 
@@ -174,7 +175,7 @@ export function registerGlobalHeaderTests() {
       const dialog = page.locator('dialog[open]');
       await expect(dialog).toBeVisible();
       await expect(dialog.locator('#cmd-input')).toBeFocused();
-      await page.waitForTimeout(300); // let the reveal animation settle
+      await settled(page);
       const box = await dialog.boundingBox();
       expect(box!.x).toBeGreaterThanOrEqual(0);
       expect(box!.x + box!.width).toBeLessThanOrEqual(width);
@@ -191,7 +192,7 @@ export function registerGlobalHeaderTests() {
       await page.locator('#shell .bell').click();
       const bell = page.locator('dialog[open][data-notifications]');
       await expect(bell).toBeVisible();
-      await page.waitForTimeout(250);
+      await settled(page);
       const b = await bell.boundingBox();
       expect(b!.x).toBeGreaterThanOrEqual(0);
       expect(b!.x + b!.width).toBeLessThanOrEqual(width);

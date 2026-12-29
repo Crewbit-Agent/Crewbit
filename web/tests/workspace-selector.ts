@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { openRoute, project, signIn, snap } from './ui-regressions';
+import { settled } from './settle';
 
 // Responsive workspace selector (#182). Registered from foundation.spec.ts.
 const widths = [768, 840, 841, 1024, 1280, 1440, 1920] as const;
@@ -7,7 +8,7 @@ const NAME = 'atlas-platform-team';
 
 type Geo = { mode: string; hidden: boolean; nameShown: boolean; logo: DOMRect; picker: DOMRect; nav: DOMRect; tools: DOMRect; overflow: boolean };
 async function geo(page: Page): Promise<Geo> {
-  await page.waitForTimeout(400);
+  await settled(page);
   return page.evaluate(() => {
     const el = document.querySelector('#shell .project-picker') as HTMLElement;
     const name = el.querySelector('.pp-name') as HTMLElement;
