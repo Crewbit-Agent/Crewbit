@@ -35,3 +35,31 @@ Apple M3 Pro, macOS, release build, local SQLite, fixture data (the 2 vCPU / 4 G
 
 ### Corrective pass measurements (#207 Slice 3b, second commit set)
 Same host and method as above (Apple M3 Pro, release, fixtures; reference 2 vCPU / 4 GB NOT tested), against the first Slice 3b baseline: progress report p50 169 µs / p95 249 µs (was 152 / 245 µs); progress read 25 µs; artifact/repository inspection 44 µs; **cumulative Task budget check 23 µs** (derived from `crew_executions`, runs inside the claim transaction); **working-tree capture 24 ms** for a repository with 21 changed files (two bounded `git` processes, only at the end of an execution and before a continuation; nothing runs for an idle Heartbeat); idle server RSS 10.7 MiB (was 11.2), CPU 0.0 %; release binary 9,695,008 B (+66,272 B); web entry chunk unchanged at 132,860 B gzip (no web source changed). No material regression; no new background worker, dependency or inference call.
+
+## Final #207 measurements at 1 / 10 / 50 / 100 Crew Members (Slice 3c)
+
+**Environment (disclosed, not the reference profile):** Apple M3 Pro (arm64), macOS 26, release builds, local SQLite on SSD, `CREWBIT_SCHEDULER=on`, no Engine/Brain/provider/integration exists (so nothing can launch or bill; this is Crewbit's own overhead only). **The 2 vCPU / 4 GB reference host was NOT tested**, so these are measured results on a faster machine, not reference-profile acceptance; absolute latencies on the reference profile will be higher. **Baseline:** the final merged Slice 3b release build, commit `8d2c709` (tree identical to PR #211 head `32dbe63`), built in a separate worktree; same script, same host, run sequentially. Method: `scripts/bench_crew_scale.py` (standard library; creates N Scheduled 24/7 Crew Members with a 5-minute Heartbeat, idles 90 s, then samples 60 reads per endpoint and 10 concurrent clients × 20 reads). The deterministic in-process evidence (zero Engine launches, zero provider requests and tokens, no notifications) is `idle_crews_launch_nothing_at_1_10_50_and_100_members`.
+
+| Crew | RSS idle (MiB) base → 3c | Idle CPU | Startup | DB bytes base → 3c | `GET /crew` p50/p95 ms base → 3c | `GET /crew-health` p50/p95 ms base → 3c | 10 clients on `/crew-health` p50/p95 ms base → 3c |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 31.4 → 31.1 | 0.000 % | 648 → 77 ms¹ | 5,234,384 → 5,292,064 | 0.65/1.74 → 0.68/2.01 | 0.68/1.08 → 0.67/1.23 | 2.65/5.25 → 3.24/7.52 |
+| 10 | 32.3 → 32.6 | 0.000 % | 47 → 47 ms | 5,193,184 → 5,193,184 | 0.97/1.60 → 1.19/2.81 | 1.38/1.75 → 1.47/1.69 | 13.2/20.2 → 8.4/10.7 |
+| 50 | 33.2 → 33.0 | 0.000 % | 62 → 48 ms | 5,271,008 → 5,415,208 | 2.9/7.0 → 3.0/5.4 | 4.1/4.4 → 4.2/4.6 | 37.0/52.6 → 38.0/53.2 |
+| 100 | 33.2 → 33.2 | 0.000 % | 47 → 48 ms | 5,443,616 → 5,501,296 | 5.4/10.6 → 5.3/10.0 | 7.7/8.8 → 7.9/8.7 | 76.5/124.2 → 78.9/115.2 |
+
+¹ first start after a fresh binary pays one-off OS page-in; the 10/50/100 rows are the steady figure. RSS includes the memory the allocator keeps after the owner's password hashing at setup (the idle process without any sign-in measured 10.7 MiB in the Slice 3b pass); the 50 MiB idle budget holds either way. Idle CPU was below the 0.01 s resolution of `ps` over 90 s in every run (budget ≤1 %). Scheduler wakeups were not instrumented separately: the scheduler is one task woken by a timer and by settle events, with no per-Crew worker; Heartbeat evaluations are counted as rows (below).
+
+**Findings.** (1) No material regression against the Slice 3b baseline in any column (differences are within run-to-run noise). (2) **Budget miss, pre-existing and unchanged:** `GET /crew-health` returns the whole fleet's state per request (cost grows with Crew count, ~77 µs per member regardless of page size) and 10 concurrent clients on it reach p95 53 ms at 50 Crew and 115–124 ms at 100 Crew, above the ≤50 ms local-API p95 target for that synthetic load on this machine. It is identical in the baseline, so it is not a Slice 3c regression; the UI requests 24 rows at a time and polls only while an Execution exists, and one owner rarely issues 10 concurrent reads. Not fixed here (page-aware aggregation is a separate optimisation); the budget is **not** relaxed — it is reported as not met at 100 Crew × 10 concurrent clients. Sequential single-client p95 at 100 Crew is 8.7 ms.
+
+**In-process production-path timings (release, `cargo test --release -p crewbit-server --test task_continuity -- --include-ignored idle_crews continuity_measurements --nocapture`)** — local heartbeat evaluation of an idle Crew Member (no actionable work, or blockers, exhausted budget, unavailable Engine; includes the SQLite writes it records), 5 evaluations per member, injected clock:
+
+| Crew | Evaluations | Launches / provider requests / tokens / notifications | Heartbeat rows written | DB growth | evaluation p50 / p95 |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 5 | 0 / 0 / 0 / 0 | 3 | 0 B | 510 µs / 1.46 ms |
+| 10 | 50 | 0 / 0 / 0 / 0 | 14 | 0 B | 267 µs / 1.01 ms |
+| 50 | 250 | 0 / 0 / 0 / 0 | 70 | 20,480 B | 274 µs / 562 µs |
+| 100 | 500 | 0 / 0 / 0 / 0 | 140 | 69,632 B | 283 µs / 402 µs |
+
+Other Slice 3b operations are unchanged by 3c (3c adds no write path): Task budget check 23 µs; working-tree capture 22.7 ms for 21 changed files (2 git processes; was 24 ms); progress report p50 173 µs / p95 292 µs; progress read 25 µs; inspect 43 µs. Not separately measured in this pass: due-event processing latency, Context Assembly latency/size beyond the existing bounded-context tests, Execution cleanup overhead, Brain Gateway overhead (no live Engine/Brain), claim latency under contention (the claim is covered functionally by the concurrency test, not timed). Those are listed as not measured rather than extrapolated.
+
+**Binary and frontend.** Release binary 9,695,008 B (3b) → 9,711,680 B (+16,672 B). Initial JavaScript (`scripts/benchmark.py`, entry + static imports, gzip level 9): 132,860 B (3b) → **135,489 B (+2,629 B)**, budget 150,000 B (14,511 B headroom); CSS 39,354 B gzip. The panel, Execution context and Continue dialog are lazy chunks; the increase is the notification/Kanban/Crew/Health wiring in the entry chunk.

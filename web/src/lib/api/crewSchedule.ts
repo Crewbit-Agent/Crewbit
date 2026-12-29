@@ -132,7 +132,7 @@ export interface PolicyDetail {
 }
 export interface HeartbeatEntry { id: number; eval_id: string; trigger: string; outcome: string; task_id: string | null; execution_id: string | null; detail: Record<string, unknown>; occurred_at: number }
 export interface HeartbeatPage { state: Scheduling['schedule']['heartbeat'] | Record<string, unknown> | null; items: HeartbeatEntry[]; next_before: number | null }
-export interface TaskRow { id: string; project_id: string; title: string; lane: string; status: string; priority: string; assignee_crew_id: string | null; row_version: number }
+export interface TaskRow { id: string; project_id: string; title: string; lane: string; status: string; priority: string; assignee_crew_id: string | null; row_version: number; continuation?: string | null; end_reason?: string | null; claimed?: boolean }
 export const getSchedulerState = () => apiRequest<SchedulerState>('/api/v1/crew-scheduler');
 export const pauseScheduler = () => apiRequest<{ dispatch: Dispatch; changed: boolean }>('/api/v1/crew-scheduler/pause', { method: 'POST', body: '{}' });
 export const resumeScheduler = () => apiRequest<{ dispatch: Dispatch; changed: boolean }>('/api/v1/crew-scheduler/resume', { method: 'POST', body: '{}' });

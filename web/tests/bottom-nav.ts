@@ -1,12 +1,13 @@
 import { expect, test, type Page } from '@playwright/test';
 import { openProjects, openRoute, project, signIn, snap } from './ui-regressions';
+import { settled } from './settle';
 
 // Adaptive floating bottom navigation (#140). Registered from foundation.spec.ts.
 const FULL = ['Workspace', 'Knowledge', 'Development', 'Monitoring', 'More'];
 const state = (page: Page) => page.locator('.bottom-nav').getAttribute('data-state');
 const wheel = async (page: Page, dy: number, steps = 1, gap = 60) => {
   await page.mouse.move(200, 300);
-  for (let i = 0; i < steps; i++) { await page.mouse.wheel(0, dy); await page.waitForTimeout(gap); }
+  for (let i = 0; i < steps; i++) { await page.mouse.wheel(0, dy); await page.waitForTimeout(gap); } // pacing of real wheel events (not a wait for a result)
 };
 // Overview is short; give the document real height so the page scrolls.
 async function makeScrollable(page: Page) {
@@ -43,7 +44,7 @@ export function registerBottomNavTests() {
       await expect(page.locator('.bottom-nav .bn-item svg.od-icon > *')).toHaveCount(await page.locator('.bottom-nav .bn-item svg.od-icon > *').count());
       for (const icon of await page.locator('.bottom-nav .bn-item svg.od-icon').all()) expect(await icon.locator('> *').count()).toBeGreaterThan(0);
       await expect(page.locator('.bottom-nav [aria-current]')).toHaveCount(1);
-      await page.waitForTimeout(350); // let a resize-triggered width transition settle
+      await settled(page);
       const g = await geometry(page);
       expect(Math.abs((g.l + g.r) / 2 - g.vw / 2), `${width}px centered`).toBeLessThan(1);
       expect(g.l, `${width}px left`).toBeGreaterThanOrEqual(8);
@@ -106,7 +107,7 @@ export function registerBottomNavTests() {
       await more.click();
       const pop = page.locator('.pop-more');
       await expect(pop).toBeVisible();
-      await page.waitForTimeout(250);
+      await settled(page);
       await expect(pop.locator('.menu-item')).toHaveText([/Source Control/, /Settings/]);
       await expect(pop.locator('.menu-item.chosen')).toHaveText(/Settings/);
       const nav = await geometry(page);
@@ -179,7 +180,7 @@ export function registerBottomNavTests() {
     await snap(page, 'bn-collapsed-390');
     // scrolling stops -> expands on its own
     await expect.poll(() => state(page), { timeout: 2000 }).toBe('expanded');
-    await page.waitForTimeout(350); // width transition
+    await settled(page);
     expect((await geometry(page)).w).toBeCloseTo(expanded.w, 0);
     // scrolling up expands immediately even mid-scroll
     await wheel(page, 150, 4, 40);
@@ -228,19 +229,20 @@ export function registerBottomNavTests() {
       document.body.append(box);
     });
     await page.locator('#bn-box').evaluate(e => { e.scrollLeft = 300; });
-    await page.waitForTimeout(150);
+    await page.waitForTimeout(150); // negative observation: the bar must NOT collapse; a bounded dwell is the only way to see a non-event
     expect(await state(page), 'horizontal scroll ignored').toBe('expanded');
     await page.locator('#bn-box').evaluate(e => { e.scrollTop = 200; });
     await expect.poll(() => state(page), { timeout: 600 }).toBe('collapsed');
     await expect.poll(() => state(page), { timeout: 2000 }).toBe('expanded');
     await page.locator('#bn-box').evaluate(e => { e.scrollTop = 20; });
-    await page.waitForTimeout(150);
+    await page.waitForTimeout(150); // negative observation: an upward scroll must not collapse the bar
     expect(await state(page), 'upward scroll keeps it expanded').toBe('expanded');
     // scrolling inside the search dialog must not collapse the bar
     await page.locator('#shell .cmd-btn').click();
-    await page.waitForTimeout(300);
+    await expect(page.locator('dialog[open]')).toBeVisible();
+    await settled(page);
     await page.locator('dialog[open] .dialog-body').evaluate(e => { e.scrollTop = 400; });
-    await page.waitForTimeout(150);
+    await page.waitForTimeout(150); // negative observation: scrolling inside the dialog must not collapse the bar
     expect(await state(page)).toBe('expanded');
     await page.keyboard.press('Escape');
   });
@@ -265,7 +267,7 @@ export function registerBottomNavTests() {
     expect(css).toMatch(/@supports not[^{]*backdrop-filter/); // solid fallback exists
     // the last content stays reachable above the bar
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-    await page.waitForTimeout(400);
+    await settled(page);
     const { spacer, nav } = await page.evaluate(() => ({ spacer: document.getElementById('bn-spacer')!.getBoundingClientRect().bottom, nav: document.querySelector('.bottom-nav')!.getBoundingClientRect().top }));
     expect(spacer).toBeLessThanOrEqual(nav);
     // a focused text field hides the bar (virtual keyboard) and blur restores it
@@ -316,7 +318,7 @@ export function registerBottomNavTests() {
         await openRoute(page, id, 'settings');
         await expect(page.locator('.bottom-nav [aria-current]')).toHaveAttribute('data-value', 'more');
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-        await page.waitForTimeout(450); // let theme colour transitions settle before capturing
+        await settled(page);
         await snap(page, `bn-${name}-${theme}`);
       }
     }

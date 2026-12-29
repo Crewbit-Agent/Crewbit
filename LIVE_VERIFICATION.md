@@ -225,3 +225,60 @@ Success with one Engine or protocol proves nothing for another; run each pair yo
 **Autonomous operations (separate approvals, isolated Project/Knowledge only)**: enable `autonomy` in Crew policy with tight limits and allow-lists, grant exactly one capability to one Crew Member, then ask it in a task to perform that one operation (recruit one named Crew Member / create one Knowledge note / create one Skill / report redundancy). A Model-driven result is the attributed `crew_operations` row plus the notification; an API call you make yourself is not Model-driven evidence. Deletion stays human-only; clean up by hand in the UI.
 
 **Cleanup**: delete test Crew Members/Projects yourself; revoke grants; set autonomy back to off.
+
+## Crew Working Schedule, Heartbeat & Task Continuity live acceptance runbook (#207) — owner-run, NOT yet performed
+
+Nothing below has been executed by an agent. Every step that starts an Engine sends real requests to a real provider and may cost money; Crewbit cannot know the cost (no reliable pricing source). Use only a throw-away Project, a Brain/Model you are willing to spend on, and tight limits. **Fixture, loopback and mock results (all of #207's automated tests) are not live acceptance evidence** and must not be reported as such. Preparation is the same as the #186 runbook above (Engine, Brain with credential, one Ready Crew Member, throw-away Project, autonomous tools off). Never paste a credential into chat, issues, PRs or logs.
+
+Evidence for every item: the Crew → Schedule tab, the Task's Continuity panel (Kanban Task detail or Crew detail), the Execution detail, the notification modal and Crew → Health. Record what you saw, not what is expected.
+
+| # | Scenario | What you do | Expected (what would pass) | Status |
+| --- | --- | --- | --- | --- |
+| 1 | Real **Manual** execution | Mode Manual. Assign a small Task (2–3 acceptance criteria). Run Crew / Continue Task. | Nothing runs until you press it. One Execution; Continuity shows Crew-reported steps, never Backend-verified for commits/tests/URLs. | live pending |
+| 2 | Real **Scheduled** execution | Mode Scheduled, working period containing "now", Heartbeat 5 min, authorize the Crew (limits: 10 requests, 20 000 tokens, 120 s, 0 fallbacks; period budget 2 executions). Assign and mark the Task ready. | The next Heartbeat starts exactly one Execution for the assigned Task only; a second Heartbeat does not start another while the Task is claimed. | live pending |
+| 3 | Real **Autonomous** execution | Mode Autonomous with an allow-list of one Project and one priority. | It may pick up unassigned *ready* work inside the allow-list only; it never recruits; nothing outside the policy starts. | live pending |
+| 4 | Idle Heartbeat, zero provider calls | Remove all assigned/ready work; wait two Heartbeats. | Heartbeat history shows "No work to do"; the provider's own usage dashboard shows no request in that window; no Execution, no notification. | live pending |
+| 5 | Unfinished Task checkpoint | Give a Task more steps than the limits allow (e.g. 5 criteria, 10 requests). | Execution ends at its limit; Continuity shows Can continue, the last checkpoint, verified vs reported steps, the Next action, no percentage unless steps exist. | live pending |
+| 6 | Continuation in the next eligible working period | Leave the Task; wait for the next working period (or the next Heartbeat). | A **new** Execution (Execution detail says "Continued existing Task work", previous Execution linked, starting checkpoint = last checkpoint). Not Resume, not Retry. | live pending |
+| 7 | Application restart between Executions | Stop and start the Crewbit server after item 5. | Progress, revisions, checkpoint and budget unchanged; no duplicate Execution at startup; the missed Heartbeats are not replayed in a burst. | live pending |
+| 8 | Preservation of verified work | Confirm one step as owner before item 6. | After the continuation that step is still Owner-verified; a modified artifact turns it Stale and asks for your review. | live pending |
+| 9 | Cumulative Task budget | Set the Task budget to 2 executions. Run items 5–6. | After the second Execution the Task is Blocked "budget used up", progress kept, one notification; nothing starts until you raise the budget in the panel. Remaining capacity is labelled an estimate when usage was unmeasured. | live pending |
+| 10 | Repository working-tree continuity | Give the Project a git working tree. After an Execution, edit a tracked file by hand (and separately: stage a file, add an untracked file, switch branch, detach HEAD, create a merge conflict, remove the folder). | Each case is refused with its own reason and Owner review required; your files are never reset, cleaned, stashed or checked out; "Accept current repository" is the only way forward. | live pending |
+| 11 | Configuration changes | Change the Crew's schedule, Brain and Model between Executions. | The next Execution uses the *current* configuration; earlier Executions keep their original Engine/Brain/Model in their detail; cumulative Task usage is not reset. | live pending |
+| 12 | Pause and cancellation | Pause the Crew schedule, then pause the scheduler globally, then cancel a running Execution. | Paused/disabled Crew start nothing; Cancel shows Cancelled only after the backend confirms; the Task keeps its progress; cancelled-before-start usage is not charged. | live pending |
+| 13 | Budget exhaustion | See item 9; also exhaust the period budget. | Period budget: scheduler stops, one notification, no Task state change. Task budget: Task blocked. Both are distinguishable in the UI. | live pending |
+| 14 | Recovery restrictions | Make an Execution fail or interrupt (e.g. disable the Brain mid-run) with side effects possible. | Continue Task and the Heartbeat refuse until you review the incident in Crew → Recovery; acknowledging does not resolve; resolving does not start an Execution. Native Resume stays `RESUME_UNSUPPORTED`. | live pending |
+| 15 | Owner verification | Confirm steps; complete a Task. | Completion goes to the Review lane (never straight to Completed); only your confirmation or a backend artifact-digest check makes a step verified. | live pending |
+| 16 | Notification behaviour | Watch the bell throughout. | One notice per state change (blocked, review, budget, refused, continued, complete/partial); no notice for idle Heartbeats or routine checkpoints; opening a notice goes to the Task; read state is independent of the Task. | live pending |
+
+Cleanup: delete the test Crew Members/Projects yourself, revoke the authorization, set the schedule back to Manual, and confirm in your provider's dashboard that nothing continues to run.
+
+## #207 acceptance matrix (requirement by requirement; status as of Slice 3c)
+
+Vocabulary — **Impl**: production implementation complete. **Auto**: automated verification passed (fixtures, real SQLite/Rust/Svelte, scripted Engine; no provider contact). **Live**: live acceptance verified. **Live pending**: not performed. **Unsupported / Blocked / Deferred (owner)** as stated. "Live acceptance verified" is **not claimed for anything below**.
+
+| Area | Requirement | Impl | Auto | Live | Note |
+| --- | --- | --- | --- | --- | --- |
+| Slice 1 | Per-Crew operating mode (Manual default), working schedule, IANA time zone/DST, overnight windows, pause/resume | yes | passed | pending | schedule is configuration, never a claim of activity |
+| Slice 1 | Duty state derived (On/Off duty, Paused, Disabled) and kept separate from readiness/availability/activity | yes | passed | pending | |
+| Slice 2 | Shared scheduler, two-stage local Heartbeat, no provider call without actionable work | yes | passed (1/10/50/100 Crew) | pending | zero launches measured with a scripted Engine |
+| Slice 2 | Atomic claim, leases, restart without duplicate dispatch, missed Heartbeats not replayed | yes | passed | pending | |
+| Slice 2 | Owner authorization per Crew, period budget, global pause, kill switch `CREWBIT_SCHEDULER=off` | yes | passed | pending | |
+| Slice 2 | Newly recruited Crew has no automatic execution authority | yes | passed | pending | default-deny |
+| Slice 3a | E2E reliability and isolation guard | yes | passed | n/a | complete isolation **not** claimed (see TESTING.md) |
+| Slice 3b | Persistent progress, immutable revisions, atomic checkpoints, execution-scoped tools | yes | passed | pending | |
+| Slice 3b | Backend artifact verification; commits/tests/URLs never backend-verified | yes | passed | pending | |
+| Slice 3b | Continue Task API (owner-only, revision-checked, one winner), Manual never auto-dispatches | yes | passed | pending | |
+| Slice 3b | Bounded context assembly, untrusted prior output | yes | passed | pending | |
+| Slice 3b | Cumulative Task budget (owner-only, atomic, unknown usage charged at limits) | yes | passed | pending | money cost **not tracked** (no pricing source) |
+| Slice 3b | Working-tree continuity (read-only git, never destructive) | yes | passed (real git fixtures) | pending | git must be installed for evidence |
+| Slice 3b | Restart recovery, notification dedupe | yes | passed | pending | |
+| Slice 3c | Task Continuity UI (Kanban, Crew detail, Execution detail, Schedule, Health, notifications) | yes | passed | pending | |
+| Slice 3c | Continue Task confirmation dialog, owner budget decision, owner step confirmation | yes | passed | pending | dialog refusal path tested without an Engine |
+| Slice 3c | Zero-token idle at 1/10/50/100 Crew; benchmarks | yes | passed | n/a | Apple M3 Pro; 2 vCPU / 4 GB reference host **not** tested |
+| Cross-cutting | Native Engine Resume | — | — | — | **Unsupported** (`RESUME_UNSUPPORTED`) |
+| Cross-cutting | Engines without a runner (Claude Code, Hermes, HTTP adapter, …) | — | — | — | **Unsupported** (`ENGINE_RUNNER_UNAVAILABLE`) |
+| Cross-cutting | Per-Engine resource measurement; provider pricing/cost | — | — | — | **Unsupported** — shown as unavailable, never zero |
+| Cross-cutting | Mandatory recruitment approval, hierarchical reporting | no | n/a | n/a | **Explicitly the next milestone** (governance gap; legacy direct recruitment documented) |
+| #186 | Live Engine/Brain/fallback acceptance | — | — | — | **Deferred by owner** (unchanged; not extended to #207) |
+| #207 | Live acceptance of every "pending" item above | — | — | pending | **Proposed deferral for owner review:** the 16 scenarios in the runbook above. Until the owner runs or explicitly defers them, #207 is *not* reported fully accepted. |

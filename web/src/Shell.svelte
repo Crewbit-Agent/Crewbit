@@ -60,7 +60,7 @@
     window.addEventListener('crewbit-open', onOpen);
     return () => { stop(); clearInterval(timer); document.removeEventListener('visibilitychange', visible); window.removeEventListener('crewbit-open', onOpen); };
   });
-  function noteGo(e: CustomEvent<{ route: string; open?: { kind: 'execution' | 'crew' | 'incident'; id: string } }>) {
+  function noteGo(e: CustomEvent<{ route: string; open?: { kind: 'execution' | 'crew' | 'incident' | 'task'; id: string } }>) {
     if (e.detail.open) requestOpen(e.detail.open.kind, e.detail.open.id);
     go(e.detail.route);
   }

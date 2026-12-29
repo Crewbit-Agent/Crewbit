@@ -45,7 +45,8 @@
   // Loaded on first visit to Settings / Integrations so the initial bundle stays within budget.
   const loadSystemPage=()=>import('./SystemPage.svelte');
   import {getAppearance,type Appearance} from './lib/api/auth';
-  import {requestOpen} from './lib/deeplink';
+  import {requestOpen,takeOpen} from './lib/deeplink';
+  import {getProgress} from './lib/api/taskContinuity';
   function applyAppearance(value:Appearance) {
     theme=value.theme;
     locale=value.locale;
@@ -113,6 +114,19 @@
   ]);
   function routeFor(name: string): string { const key = [...routeNames.entries()].find(([, label]) => label === name)?.[0] ?? name.toLowerCase().replaceAll(' ', '-'); return key; }
   function selectRoute(name: string): void { activeRoute = name; const key = routeFor(name); location.hash = selectedProject && groups.some(group => (group.key === 'development' || group.key === 'source') && group.items.some(item => item.route === key)) ? `#/p/${selectedProject.id}/${key}` : `#/${key}`; }
+  // A Task notification: switch to the Task's project, then let the board open it.
+  async function openTaskLink(): Promise<void> {
+    const id = takeOpen('task');
+    if (!id) return;
+    try {
+      const pid = (await getProgress(id)).progress?.project_id;
+      const project = projects.find(p => p.id === pid);
+      if (!project) return;
+      if (selectedProject?.id !== project.id) await openDocuments(project);
+      const task = roadmapTasks.find(t => t.id === id);
+      if (task) linkedTask = task;
+    } catch { /* the notification already reports a Task that is gone */ }
+  }
   function readHash(): void {
     const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
     const key = parts.at(-1) ?? 'overview';
@@ -132,7 +146,7 @@
       else if (!project && view === 'workspace') activeRoute = 'Projects';
     }
   }
-  onMount(() => { theme = (localStorage.getItem('crewbit.theme') as 'dark' | 'light') || 'dark'; locale = (localStorage.getItem('crewbit.locale') as 'en' | 'id') || 'en'; applyPreferences(); readHash(); const handler = () => readHash(); window.addEventListener('hashchange', handler); return () => window.removeEventListener('hashchange', handler); });
+  onMount(() => { theme = (localStorage.getItem('crewbit.theme') as 'dark' | 'light') || 'dark'; locale = (localStorage.getItem('crewbit.locale') as 'en' | 'id') || 'en'; applyPreferences(); readHash(); const handler = () => readHash(); window.addEventListener('hashchange', handler); const openHandler = (e: Event) => { if ((e as CustomEvent<string>).detail === 'task') void openTaskLink(); }; window.addEventListener('crewbit-open', openHandler); return () => { window.removeEventListener('hashchange', handler); window.removeEventListener('crewbit-open', openHandler); }; });
   function applyPreferences(): void { document.documentElement.dataset.theme = theme; document.documentElement.lang = locale; localStorage.setItem('crewbit.theme', theme); localStorage.setItem('crewbit.locale', locale); }
   function toggleTheme(): void { theme = theme === 'dark' ? 'light' : 'dark'; applyPreferences(); }
   function toggleLocale(): void { locale = locale === 'en' ? 'id' : 'en'; applyPreferences(); }
@@ -420,7 +434,7 @@
           cancel={() => taskDraft = undefined} submit={saveTask} />
       {/if}
       {#key selectedProject?.id + ':' + boardVersion}
-        <Kanban bind:linkedTask {startTask} creating={!!taskDraft} {theme} {toggleTheme} {toggleLocale} project={selectedProject} tasks={roadmapTasks} {taskState} {locale} {navigate} />
+        <Kanban bind:linkedTask {startTask} creating={!!taskDraft} {theme} {toggleTheme} {toggleLocale} project={selectedProject} tasks={roadmapTasks} {taskState} {locale} {navigate} reauth={()=>{clearProject();projects=[];view='login';}} />
       {/key}
     {:else if activeRoute === 'Roadmap'}
       {#if selectedProject}

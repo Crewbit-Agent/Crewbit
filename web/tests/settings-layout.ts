@@ -2,6 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { project, signIn, snap } from './ui-regressions';
+import { settled } from './settle';
 
 // Settings layout, Appearance and dropdown refinement (#147). Registered from foundation.spec.ts so it
 // shares the disposable server's owner state and runs before the password-change scenario.
@@ -12,7 +13,7 @@ async function open(page: Page, width: number, height = 900) {
   await page.setViewportSize({ width, height });
   await page.goto('/#/settings');
   await expect(page.locator('.sys-setting-card')).toBeVisible();
-  await page.waitForTimeout(350); // let the bottom bar / layout settle after a resize
+  await settled(page);
 }
 // Saving needs the in-memory CSRF token, which only an interactive sign-in provides (a restored cookie session has none).
 async function freshLogin(page: Page) {
@@ -24,7 +25,7 @@ async function freshLogin(page: Page) {
 }
 async function setLocale(page: Page, locale: 'en' | 'id') {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.waitForTimeout(400);
+  await settled(page);
   await page.evaluate(() => window.scrollTo(0, 0));
   await expect(async () => {
     if (!(await page.locator('.pop-prefs').isVisible())) await page.locator('#shell .user').click();
@@ -52,7 +53,7 @@ export function registerSettingsLayoutTests() {
       for (const route of ['overview', 'kanban', 'projects', 'integrations', 'settings', 'logs']) {
         await page.goto(`/#/p/${id}/kanban`);
         await page.evaluate(r => { location.hash = '#/' + r; }, route);
-        await page.waitForTimeout(150);
+        await settled(page);
         await expect(page.locator('body')).not.toContainText(/Local workspace|Ruang kerja lokal/);
       }
     }
@@ -99,7 +100,7 @@ export function registerSettingsLayoutTests() {
 
     // compact avatar menu is the same source of truth
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.waitForTimeout(400);
+    await settled(page);
     await expect(async () => {
       if (!(await page.locator('.pop-prefs').isVisible())) await page.locator('#shell .user').click();
       await expect(page.locator('.pop-prefs')).toBeVisible({ timeout: 800 });
@@ -254,7 +255,7 @@ with db:
       await open(page, Number(w), 844);
       for (const [t, [l, top, width, height, offsets]] of Object.entries(tabs)) {
         await tab(page, t);
-        await page.waitForTimeout(200);
+        await settled(page);
         const m = await page.evaluate(count => {
           const card = document.querySelector('.sys-setting-card')!.getBoundingClientRect();
           return { box: [card.left, card.top, card.width, card.height].map(Math.round), fields: [...document.querySelectorAll('.sys-setting-card .field')].map(e => Math.round(e.getBoundingClientRect().top - card.top)).slice(0, count) };
@@ -294,7 +295,7 @@ with db:
     await open(page, 1440);
     for (const theme of ['dark', 'light'] as const) {
       await page.evaluate(t => { document.documentElement.dataset.theme = t; }, theme);
-      await page.waitForTimeout(450);
+      await settled(page);
       const g = await glyph('#field-st-language');
       expect(g.maxX, `${theme} glyph found`).toBeGreaterThan(0);
       const right = g.w - 1 - g.maxX;

@@ -38,6 +38,13 @@ export function registerTaskContinuityTests() {
         const base = `/api/v1/crew-scheduler/tasks/${task}`;
 
         // progress is derived from the acceptance criteria: stable ids, nothing verified, no invented percentage
+        // Opening a Task creates nothing: a Task nobody worked on reads as null until the first review/report/dispatch.
+        const first = await page.request.get(`${base}/progress`);
+        expect(first.status()).toBe(200);
+        expect((await first.json()).progress).toBeNull();
+        expect((await (await page.request.get(`${base}/progress/revisions`)).json()).items).toEqual([]);
+        const seed = await page.request.post(`${base}/progress/review`, { headers: h, data: { continuation: 'continuable', expected_revision: 1 } });
+        expect(seed.status()).toBe(200);
         const pg = await page.request.get(`${base}/progress`);
         expect(pg.status()).toBe(200);
         const { progress } = await pg.json();
@@ -52,13 +59,19 @@ export function registerTaskContinuityTests() {
         const rv = await (await page.request.get(`${base}/progress/revisions?limit=5`)).json();
         expect(rv.items.length).toBeGreaterThan(0);
         expect((await page.request.get(`${base}/progress/checkpoint`)).status()).toBe(200);
+        // one immutable revision with its snapshot (read-only), the per-execution filter, and unknown revisions
+        const one = await page.request.get(`${base}/progress/revisions/${rv.items[0].revision}`);
+        expect(one.status()).toBe(200);
+        expect((await one.json()).revision).toMatchObject({ native_engine_checkpoint: false, snapshot: { steps: expect.any(Array) } });
+        expect((await page.request.get(`${base}/progress/revisions/9999`)).status()).toBe(404);
+        expect((await (await page.request.get(`${base}/progress/revisions?execution_id=no-such-execution`)).json()).items).toEqual([]);
         const el = await (await page.request.get(`${base}/continuation`)).json();
         expect(el.manual.eligible).toBe(false); // unassigned: Continue Task needs the assigned Crew Member
         expect(el.automatic.eligible).toBe(false);
 
         // unauthenticated, no CSRF, unknown fields, stale revision, unknown task
         const anon = await playwright.request.newContext({ baseURL });
-        for (const [m, p] of [['get', `${base}/progress`], ['get', `${base}/continuation`], ['post', `${base}/continue`]] as const) {
+        for (const [m, p] of [['get', `${base}/progress`], ['get', `${base}/progress/revisions/1`], ['get', `${base}/continuation`], ['get', '/api/v1/crew-scheduler/tasks'], ['post', `${base}/continue`]] as const) {
           const r = await anon[m](p, { headers: { origin }, data: m === 'post' ? { crew_id: 'x', expected_revision: 1 } : undefined });
           expect(r.status(), `${m} ${p}`).toBe(401);
         }

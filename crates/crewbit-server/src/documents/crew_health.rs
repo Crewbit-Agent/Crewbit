@@ -172,6 +172,20 @@ struct Data {
     unresolved: HashMap<String, (i64, Option<i64>)>,
     schedules: HashMap<String, crewbit_store::repo::crew_schedule::ScheduleRow>,
     runtime: super::crew_schedule::Runtime,
+    /// Unfinished assigned Task counts per Crew Member, by persisted continuation state (a fifth, independent dimension).
+    work: HashMap<String, Work>,
+}
+
+#[derive(Default, Clone)]
+struct Work {
+    unfinished: i64,
+    blocked: i64,
+    review_required: i64,
+    recovery_required: i64,
+    awaiting_verification: i64,
+    budget_exhausted: i64,
+    repository_changed: i64,
+    evidence_changed: i64,
 }
 
 async fn gather(s: &DocumentRouteState, days: i64) -> Result<Data, crewbit_store::StoreError> {
@@ -221,7 +235,38 @@ async fn gather(s: &DocumentRouteState, days: i64) -> Result<Data, crewbit_store
             _ => st.unavailable += n,
         }
     }
+    // One grouped read of unfinished assigned work; a Task with no progress row yet is simply unfinished.
+    let wrows: Vec<(String, Option<String>, Option<String>, i64)> = sqlx::query_as(
+        "SELECT t.assignee_crew_id,p.continuation,p.end_reason,COUNT(*) FROM roadmap_tasks t
+         LEFT JOIN task_progress p ON p.task_id=t.id
+         WHERE t.assignee_crew_id IS NOT NULL AND t.lane<>'done' GROUP BY 1,2,3",
+    )
+    .fetch_all(pool)
+    .await?;
+    let mut work: HashMap<String, Work> = HashMap::new();
+    for (crew, cont, why, n) in wrows {
+        let w = work.entry(crew).or_default();
+        w.unfinished += n;
+        match cont.as_deref() {
+            Some("blocked") => w.blocked += n,
+            Some("review_required") => w.review_required += n,
+            Some("recovery_required") => w.recovery_required += n,
+            Some("awaiting_verification") => w.awaiting_verification += n,
+            _ => {}
+        }
+        match why.as_deref() {
+            Some("TASK_BUDGET_EXHAUSTED") => w.budget_exhausted += n,
+            Some(c) if c.starts_with("REPO_") || c.starts_with("WORKTREE_") => {
+                w.repository_changed += n;
+            }
+            Some(c) if c.starts_with("ARTIFACT_") || c == "CONTINUATION_EVIDENCE_UNVERIFIABLE" => {
+                w.evidence_changed += n;
+            }
+            _ => {}
+        }
+    }
     Ok(Data {
+        work,
         now,
         integ: integ.into_iter().map(|i| (i.id.clone(), i)).collect(),
         active: active
@@ -294,6 +339,15 @@ fn item(s: &DocumentRouteState, d: &Data, c: &CrewDetail) -> Value {
                 "started_at": a.4, "created_at": a.5, "elapsed_ms": a.4.map(|t| (d.now - t).max(0))}))},
         "latest_execution": d.latest.get(&m.id).map(|l| json!({"id": l.0, "state": l.1, "outcome_code": l.2, "at": l.3})),
         "incidents": {"unresolved": unresolved, "latest_at": latest_incident},
+        // Task state is its own dimension: it never changes `attention` (configuration/availability/incidents), and a Crew
+        // Member with no Task at all is simply idle, not unhealthy.
+        "work": d.work.get(&m.id).map_or_else(
+            || json!({"unfinished": 0, "needs_owner": false}),
+            |w| json!({"unfinished": w.unfinished, "blocked": w.blocked, "review_required": w.review_required,
+                "recovery_required": w.recovery_required, "awaiting_verification": w.awaiting_verification,
+                "budget_exhausted": w.budget_exhausted, "repository_changed": w.repository_changed,
+                "evidence_changed": w.evidence_changed,
+                "needs_owner": w.blocked + w.review_required + w.recovery_required + w.awaiting_verification > 0})),
         "attention": needs_attention(m.enabled, cfg, avail, unresolved),
         "history": {"total": st.total, "completed": st.completed, "failed": st.failed, "cancelled": st.cancelled,
             "interrupted": st.interrupted, "success_rate": success_rate(st.completed, st.failed, st.interrupted)},

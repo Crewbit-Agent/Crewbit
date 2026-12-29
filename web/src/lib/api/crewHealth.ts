@@ -6,6 +6,8 @@ import type { Scheduling } from './crewSchedule';
 export type HealthItem = components['schemas']['CrewHealthItem'] & {
   /** A fourth, independent dimension (#207): Off duty and Paused are schedule facts, never failures. */
   scheduling: Scheduling;
+  /** Task continuity (#207 Slice 3c): a fifth, independent dimension. It never changes `attention`; no Task simply means idle. */
+  work: { unfinished: number; needs_owner: boolean; blocked?: number; review_required?: number; recovery_required?: number; awaiting_verification?: number; budget_exhausted?: number; repository_changed?: number; evidence_changed?: number };
   engine: Integ | null; brain: Integ | null;
   fallback: { enabled: boolean; state: string; code: string | null; brain_integration_id: string | null; model: string | null };
   configuration: { state: string; readiness: string; reasons: { code: string; fix: string }[] };

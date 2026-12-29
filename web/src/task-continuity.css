@@ -1,0 +1,21 @@
+/* Task Continuity (#207 Slice 3c): additive rules loaded with the lazy panel only. Tokens only; no new colours. */
+.tc{display:grid;gap:16px;min-width:0}
+.tc-head{display:grid;gap:8px}
+.tc-meter{inline-size:100%;block-size:10px;accent-color:var(--primary)}
+.tc-steps{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.tc-step{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:start;padding:10px 12px;border:1px solid var(--line);border-radius:var(--radius-md,10px)}
+.tc-step>.tc-title{min-width:0;overflow-wrap:anywhere}
+.tc-step .pill{white-space:nowrap}
+.tc-step small{grid-column:1/-1;color:var(--secondary)}
+.tc-actions{display:flex;flex-wrap:wrap;gap:8px}
+.tc-kv{display:grid;grid-template-columns:minmax(0,max-content) minmax(0,1fr);gap:4px 12px;margin:0}
+.tc-kv dt{color:var(--secondary)}
+.tc-kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.tc-usage{display:grid;grid-template-columns:minmax(80px,130px) minmax(0,1fr) auto;gap:8px;align-items:center}
+.tc-usage progress{inline-size:100%;block-size:10px;accent-color:var(--primary)}
+.tc-rev{display:grid;gap:6px;list-style:none;margin:0;padding:0}
+.tc-rev button{inline-size:100%;text-align:start}
+.tc-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+.tc details>summary{cursor:pointer;min-block-size:32px;display:flex;align-items:center}
+@media (max-width:760px){.tc-step{grid-template-columns:minmax(0,1fr)}.tc-usage{grid-template-columns:minmax(0,1fr) auto}.tc-usage progress{grid-column:1/-1}.tc-actions .btn{flex:1 1 100%;min-block-size:44px}}
+@media (prefers-reduced-motion:reduce){.tc *{transition:none!important;animation:none!important}}

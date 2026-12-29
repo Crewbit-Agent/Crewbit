@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { openRoute, project, signIn, snap } from './ui-regressions';
+import { settled } from './settle';
 
 // Banner / alert alignment (#153). Registered from foundation.spec.ts.
 const TONES = ['warning', 'info', 'success', 'danger', 'neutral', 'mint'];
@@ -73,7 +74,7 @@ export function registerBannerTests() {
     for (const width of [1440, 1024, 768, 390, 320]) {
       await page.setViewportSize({ width, height: 900 });
       await page.goto('/#/overview');
-      await page.waitForTimeout(300);
+      await settled(page);
       for (const theme of ['dark', 'light']) {
         await page.evaluate(t => document.documentElement.setAttribute('data-theme', t), theme);
         await fixtures(page, false);

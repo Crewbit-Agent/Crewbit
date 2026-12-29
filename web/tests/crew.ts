@@ -2,6 +2,7 @@ import { expect, request as playwrightRequest, test, type Page } from '@playwrig
 import AxeBuilder from '@axe-core/playwright';
 import { createServer } from 'node:http';
 import { signIn, snap } from './ui-regressions';
+import { settled } from './settle';
 
 // Functional Crew Management, slice 1 (#186). Registered from foundation.spec.ts so it shares the disposable Rust server.
 const secret = process.env.CREWBIT_E2E_OWNER!;
@@ -192,7 +193,7 @@ export function registerCrewTests() {
       await card(page, 'Ui Ada').locator('[data-action=crOpen]').click();
       await expect(page.locator('[data-crew-reasons] [data-reason=ENGINE_NOT_ASSIGNED]')).toBeVisible();
       await expect(page.locator('[data-crew-activity]')).toContainText('created');
-      await page.waitForTimeout(450);
+      await settled(page);
       expect(await new AxeBuilder({ page }).include('dialog[open]').analyze().then(r => r.violations.map(v => [v.id, v.nodes[0]?.html.slice(0, 160)]))).toEqual([]);
       await snap(page, 'crew-inspect');
       await page.keyboard.press('Escape');
@@ -291,7 +292,7 @@ export function registerCrewTests() {
       await page.goto('/#/agents');
       await page.locator('[data-action=crNew]').first().click();
       const dlg = page.locator('dialog[open]');
-      await page.waitForTimeout(450);
+      await settled(page);
       // no Role, no helper text, no combined or Organization headings; Engine and Brain keep their own labels
       await expect(dlg.locator('#cr-role-input')).toHaveCount(0);
       const text = (await dlg.innerText());
@@ -332,7 +333,7 @@ export function registerCrewTests() {
       await expect(dlg.locator(`.cr-listbox [data-option="${hot}"]`)).toHaveCount(1);
       await expect(dlg.locator(`.cr-listbox [data-option="${cold}"]`)).toHaveCount(0);
       await page.keyboard.press('Escape');
-      await page.waitForTimeout(100);
+      await settled(page);
       // Skill selector: counts, search, origin filter, chips, persistence of the selection across filters
       await expect(dlg.locator('[data-crew-skill-count]')).toContainText('0 selected');
       await expect(dlg.locator('[data-crew-selected]')).toHaveCount(0);
@@ -369,7 +370,7 @@ export function registerCrewTests() {
       // reopening shows the saved values; a legacy Role is preserved when editing
       await card(page, 'Form Ada').locator('[data-action=crMenu]').click();
       await page.locator('.fm-menu [data-action=crEdit]').click();
-      await page.waitForTimeout(450);
+      await settled(page);
       await expect(dlg.locator('#cr-responsibilities')).toHaveValue('Existing duties.');
       await expect(dlg.locator('#cr-channel')).toContainText('Notification In-app');
       // an assigned Skill that was disabled stays visible with its real state and can be removed
@@ -394,19 +395,19 @@ export function registerCrewTests() {
       await page.goto('/#/agents');
       await card(page, 'Form Bo').locator('[data-action=crMenu]').click();
       await page.locator('.fm-menu [data-action=crEdit]').click();
-      await page.waitForTimeout(450);
+      await settled(page);
       await expect(dlg.locator('#cr-channel')).toContainText('unavailable');
       await expect(dlg.locator('[data-channel-problem]')).toContainText('Choose another channel');
       await dlg.locator('[data-action=crSave]').click(); // never silently redirected: saving needs an explicit correction
       await expect(dlg.locator('#cr-channel')).toHaveAttribute('data-invalid', 'true');
       await choose(page, 'cr-channel', { value: '' });
       await expect(dlg.locator('[data-channel-problem]')).toHaveCount(0);
-      await page.waitForTimeout(100);
+      await settled(page);
       expect(await new AxeBuilder({ page }).include('dialog[open]').analyze().then(r => r.violations.map(v => [v.id, v.nodes[0]?.html.slice(0, 160)]))).toEqual([]);
       // layout: header and footer stay in the viewport, the body scrolls, nothing overflows (desktop, tablet, mobile)
       for (const [w, hh] of [[1440, 900], [820, 1100], [390, 780]] as [number, number][]) {
         await page.setViewportSize({ width: w, height: hh });
-        await page.waitForTimeout(150);
+        await settled(page);
         const g = await dlg.evaluate(d => {
           const r = (q: string) => d.querySelector(q)!.getBoundingClientRect();
           const body = d.querySelector('.dialog-body') as HTMLElement;
@@ -425,7 +426,7 @@ export function registerCrewTests() {
       await page.locator('#shell .lang-direct').click();
       await page.locator('.popover .menu-item', { hasText: 'Bahasa Indonesia' }).click();
       await page.locator('[data-action=crNew]').first().click();
-      await page.waitForTimeout(450);
+      await settled(page);
       await dlg.locator('[data-action=crSave]').click();
       await expect(dlg.locator('#cr-name-err')).toHaveText('Isi nama.');
       await expect(dlg.locator('label:has(#cr-name)')).toContainText('(wajib)');
@@ -445,7 +446,7 @@ export function registerCrewTests() {
       await relogin(page);
       await page.goto('/#/agents');
       await page.locator('[data-action=crNew]').first().click();
-      await page.waitForTimeout(450);
+      await settled(page);
       const twin = dlg.locator('[data-crew-skill=twin-slug]');
       await expect(twin).toHaveCount(1);
       await twin.check();
@@ -520,7 +521,7 @@ export function registerCrewTests() {
       await page.goto('/#/agents');
       await page.locator('[data-action=crNew]').first().click();
       const dlg = page.locator('dialog[open]');
-      await page.waitForTimeout(450);
+      await settled(page);
       const opts = () => page.locator('.cr-listbox [role=option]');
       // Engine: canonical titles only, enabled instances only, no raw kinds
       await dlg.locator('#cr-engine').click();
@@ -580,7 +581,7 @@ export function registerCrewTests() {
       await page.goto('/#/agents');
       await card(page, 'Sel Bo').locator('[data-action=crMenu]').click();
       await page.locator('.fm-menu [data-action=crEdit]').click();
-      await page.waitForTimeout(450);
+      await settled(page);
       await expect(dlg.locator('#cr-model')).toContainText('demo-model-2');
       await expect(dlg.locator('#cr-fb-model')).toContainText('other-model');
       await dlg.locator('#cr-fb-switch').click();
@@ -616,7 +617,7 @@ export function registerCrewTests() {
       await page.setViewportSize({ width: 390, height: 800 });
       await page.goto('/#/agents');
       await page.locator('[data-action=crNew]').first().click();
-      await page.waitForTimeout(450);
+      await settled(page);
       const dlg = page.locator('dialog[open]');
       await dlg.locator('#cr-name').fill('Draft Dee');
       await dlg.locator('#cr-responsibilities').fill('Keeps the draft.');
@@ -674,7 +675,7 @@ export function registerCrewTests() {
       await expect(dlg.locator('[data-run-reasons] li')).toHaveCount(2); // actionable reasons: no Engine, no Brain
       await expect(dlg.locator('[data-action=runStart]')).toBeDisabled(); // not ready: the backend would refuse, so the UI does not offer it
       await expect(dlg.locator('#run-project')).toHaveValue(''); // no project is chosen for the owner
-      await page.waitForTimeout(500); // let the dialog's open transition finish so contrast is measured on final colours
+      await settled(page);
       expect((await new AxeBuilder({ page }).include('dialog[open]').analyze()).violations).toEqual([]);
       await snap(page, 'crew-run-dialog');
       await page.keyboard.press('Escape');

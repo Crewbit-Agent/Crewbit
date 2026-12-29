@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { settled } from './settle';
 
 // Registered from foundation.spec.ts so it shares the disposable server's owner state and runs
 // before the password-change scenario. Not collected on its own (no .spec suffix).
@@ -78,7 +79,7 @@ test('login shows no success banner and routes keep icons intact', async ({ page
         await openRoute(page, id, route);
         await expect(page.locator('#shell')).toBeVisible();
         await expect(page.locator('p.notice')).toHaveCount(0);
-        await page.waitForTimeout(400);
+        await settled(page);
         await expectIconsIntact(page);
         await snap(page, `${route}-${theme}-${width}`);
       }

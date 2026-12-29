@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync, readFileSync } from
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { signIn, snap } from './ui-regressions';
+import { settled } from './settle';
 
 // Skill Registry (#184). Registered from foundation.spec.ts so it shares the disposable Rust server.
 const secret = process.env.CREWBIT_E2E_OWNER!;
@@ -202,7 +203,7 @@ export function registerSkillTests() {
       await expect(inspect.locator('[data-sk-instructions]')).toContainText('Edited procedure for the copy.');
       await expect(inspect).toContainText('Edited description of the copy.');
       await expect(inspect.locator('[data-sk-raw]')).toContainText('name: code-review-copy');
-      await page.waitForTimeout(400);
+      await settled(page);
       await snap(page, 'skills-inspect');
       await expect(inspect).not.toContainText('A skill is reusable instructions');
       await expect(inspect.getByRole('heading', { name: 'Revisions' })).toHaveCount(0);
@@ -220,7 +221,7 @@ export function registerSkillTests() {
       await menu(page, 'code-review-copy', 'skDelete');
       const confirm = page.locator('dialog.confirm-dialog[open]');
       await expect(confirm).toContainText('Delete Skill?');
-      await page.waitForTimeout(400);
+      await settled(page);
       await snap(page, 'skills-delete-confirm');
       await expect(confirm).toContainText(/Are you sure you want to delete ".+"\? This action cannot be undone\./);
       await confirm.locator('[data-action=confirmCancel]').click();
@@ -245,7 +246,7 @@ export function registerSkillTests() {
       await expect(dlg.locator('#sk-name-hint')).toContainText('code-review');
       await dlg.locator('[data-action=skSave]').click();
       await expect(dlg.locator('#sk-name-hint ~ .sk-error')).toContainText('Built-in');
-      await page.waitForTimeout(400);
+      await settled(page);
       await snap(page, 'skills-editor');
       await dlg.locator('#sk-name').fill('Release Checklist');
       await dlg.locator('#sk-category').selectOption('operations');
@@ -305,7 +306,7 @@ export function registerSkillTests() {
       await expect(dlg.locator('[data-sk-review=scripts]')).toContainText('never run automatically');
       await expect(dlg.locator('[data-sk-warning=contains_scripts]')).toBeVisible();
       await expect(dlg.locator('#sk-enable')).not.toBeChecked();
-      await page.waitForTimeout(400);
+      await settled(page);
       await snap(page, 'skills-import-review');
       await dlg.locator('[data-action=skImportConfirm]').click();
       await expect(card(page, 'folder-skill')).toHaveAttribute('data-skill-enabled', 'false');
@@ -365,12 +366,12 @@ export function registerSkillTests() {
           if (process.env.CREWBIT_SHOTS_DIR) await page.screenshot({ path: `${process.env.CREWBIT_SHOTS_DIR}/skills-all-${theme}-${width}.png`, fullPage: true });
         }
       }
-      await page.waitForTimeout(400); // theme transition
+      await settled(page);
       expect(await issues(page)).toEqual([]);
       // add dialog, accessible
       await page.locator('[data-action=skAdd]').click();
       await expect(page.locator('dialog[open] [data-action=skMethod]')).toHaveCount(5);
-      await page.waitForTimeout(400); // dialog reveal animation
+      await settled(page);
       await snap(page, 'skills-add');
       expect(await issues(page, 'dialog[open]')).toEqual([]);
       await page.keyboard.press('Escape');
@@ -455,11 +456,11 @@ export function registerSkillTests() {
       await expect(page.locator('.fm-menu [role=menuitem]').first()).toBeFocused();
       const trg = card(page, 'code-review').locator('[data-action=skMenu]');
       await page.evaluate(() => scrollBy(0, 30));
-      await page.waitForTimeout(150);
+      await settled(page);
       const [m2, t2] = [await page.locator('.fm-menu').boundingBox(), await trg.boundingBox()];
       expect(Math.min(Math.abs(m2!.y - (t2!.y + t2!.height)), Math.abs(m2!.y + m2!.height - t2!.y))).toBeLessThanOrEqual(8);
       await page.setViewportSize({ width: 700, height: 520 }); // resizing re-places the open menu inside the new viewport
-      await page.waitForTimeout(200);
+      await settled(page);
       // either the menu was re-placed inside the new viewport, or its trigger left the viewport and the menu closed
       if (await page.locator('.fm-menu').count()) expect(await menuProblems(page), 'after resize').toEqual([]);
       else expect(await trg.isVisible() && await trg.evaluate(e => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })).toBe(false);

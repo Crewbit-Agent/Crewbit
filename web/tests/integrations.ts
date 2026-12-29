@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { signIn, snap } from './ui-regressions';
+import { settled } from './settle';
 
 // Integration catalog refinement (#145). Registered from foundation.spec.ts so it shares the
 // disposable server's owner state and runs before the password-change scenario.
@@ -130,14 +131,14 @@ export function registerIntegrationTests() {
     await open(page, 1440, 900);
     for (const theme of ['dark', 'light'] as const) {
       await page.evaluate(t => { document.documentElement.dataset.theme = t; }, theme);
-      await page.waitForTimeout(450);
+      await settled(page);
       await page.locator('#ig-group-runtime').scrollIntoViewIfNeeded();
       await snap(page, `ig-runtime-${theme}`);
       expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
     }
     // Indonesian (preferences live in the avatar menu in the compact header)
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.waitForTimeout(400);
+    await settled(page);
     await page.evaluate(() => window.scrollTo(0, 0));
     await prefs(page);
     await page.locator('.pop-prefs .segments').nth(1).locator('button', { hasText: 'Bahasa Indonesia' }).click();
@@ -152,7 +153,7 @@ export function registerIntegrationTests() {
     await prefs(page);
     await page.keyboard.press('Escape');
     await expect(page.locator('.pop-prefs')).toBeHidden();
-    await page.waitForTimeout(450); // colour transitions
+    await settled(page);
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
     await page.evaluate(() => window.scrollTo(0, 0));
     await prefs(page);

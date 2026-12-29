@@ -12,6 +12,7 @@
   import {crewProblem} from './lib/api/crew';
   import {listProjects,type Project} from './lib/api/auth';
   import {listSchedules,getSchedule,saveSchedule,pauseSchedule,resumeSchedule,pauseScheduler,resumeScheduler,getPolicy,savePolicy,revokePolicy,getHeartbeat,getSchedulerTasks,assignTask,outcomeLabel,outcomeTone,dispatchReason,PRIORITIES,PRIORITY_NAMES,type PolicyDetail,type HeartbeatEntry,type TaskRow,DAYS,DAY_NAMES,MODES,MODE_HELP,HEARTBEAT_LABEL,dutyLabel,dutyTone,modeLabel,reasonLabel,scheduleError,timeZones,inZone,daysSummary,type ScheduleItem,type ScheduleOverview,type ScheduleDetail,type Mode,type Day} from './lib/api/crewSchedule';
+  import {contLabel,contTone,codeText} from './lib/api/taskContinuity';
   export let locale:'en'|'id';
   export let reauth:()=>void;
   export let navigate:(key:string)=>void;
@@ -113,12 +114,13 @@
   }
 
   // ---- automatic execution: authorization, budget, assigned work ----
+  let contOpen:Record<string,boolean>={};
   let adlg:HTMLDialogElement,asel:ScheduleItem|undefined,pd:PolicyDetail|undefined,aLoading=false,aErr='',aSaving=false,aSeq=0,aForm='',projects:Project[]=[],tasks:{assigned:TaskRow[];assignable:TaskRow[]}={assigned:[],assignable:[]},pick='',revokeAsk=false,taskBusy='';
   let pf={authorized:true,projects:[] as string[],priorities:[...PRIORITIES] as string[],allow_unassigned:false,allow_events:true,dur:600,req:30,tok:100000,fb:0,pex:3,preq:90,ptok:300000,pfb:0};
   let perrs:Record<string,string>={};
   const projName=(id:string)=>projects.find(p=>p.id===id)?.name??id;
   async function openAuth(i:ScheduleItem){
-    asel=i;pd=undefined;aErr='';aForm='';perrs={};revokeAsk=false;pick='';aLoading=true;const mine=++aSeq;
+    asel=i;contOpen={};pd=undefined;aErr='';aForm='';perrs={};revokeAsk=false;pick='';aLoading=true;const mine=++aSeq;
     await tick();if(!adlg.open)adlg.showModal();
     try{
       const [d,t,pr]=await Promise.all([getPolicy(i.crew.id),getSchedulerTasks(i.crew.id),listProjects().catch(()=>[] as Project[])]);
@@ -394,7 +396,16 @@
           </fieldset>
           <fieldset class="od-stack g8" data-assigned-work><legend>{en?'Work assigned to this Crew Member':'Pekerjaan yang ditugaskan'}</legend>
             {#if !tasks.assigned.length}<p class="muted cs-hint">{en?'Nothing is assigned. It never invents work: with no assigned task, a Heartbeat records “No work to do” and starts nothing.':'Belum ada yang ditugaskan. Ia tidak pernah membuat pekerjaan sendiri: tanpa tugas yang ditugaskan, Heartbeat mencatat “Tidak ada pekerjaan” dan tidak memulai apa pun.'}</p>
-            {:else}<ul class="cv-events">{#each tasks.assigned as t (t.id)}<li><span><strong>{t.title}</strong> <small class="muted">{projName(t.project_id)} · {t.status} · {PRIORITY_NAMES[t.priority]?.[en?0:1]??t.priority}</small></span>{#if t.status==='draft'||t.status==='ready'}<button type="button" class="btn quiet compact" data-action="csUnassign" disabled={!!taskBusy} on:click={()=>void doAssign(t,null)}>{en?'Unassign':'Batalkan'}</button>{/if}</li>{/each}</ul>{/if}
+            {:else}<ul class="cv-events">{#each tasks.assigned as t (t.id)}<li><span><strong>{t.title}</strong> <small class="muted">{projName(t.project_id)} · {t.status} · {PRIORITY_NAMES[t.priority]?.[en?0:1]??t.priority}</small> <span class={'pill '+contTone(t.continuation)} data-s-cont={t.continuation??'none'}>{contLabel(t.continuation,en)}</span>{#if t.end_reason} <small class="muted">{codeText(t.end_reason,en)}</small>{/if}</span>{#if t.status==='draft'||t.status==='ready'}<button type="button" class="btn quiet compact" data-action="csUnassign" disabled={!!taskBusy} on:click={()=>void doAssign(t,null)}>{en?'Unassign':'Batalkan'}</button>{/if}</li>{/each}</ul>{/if}
+            {#if tasks.assigned.length}<div class="od-stack g8" data-s-continuity>
+              <small class="muted">{en?'Unfinished work keeps its progress when a working period ends. The next working period':'Pekerjaan yang belum selesai mempertahankan progresnya saat periode kerja berakhir. Periode kerja berikutnya'}{#if asel.availability.state!=='on_duty'&&(asel.availability.window_start??asel.availability.next_change)}: <b>{inZone((asel.availability.window_start??asel.availability.next_change)!,asel.schedule.time_zone,locale)}</b>{/if}. {en?'A working period does not guarantee an execution: it also needs authorization, readiness, dependencies, budget and no Recovery restriction.':'Periode kerja tidak menjamin eksekusi: juga memerlukan otorisasi, kesiapan, dependensi, anggaran, dan tidak ada pembatasan Recovery.'}</small>
+              {#each tasks.assigned.slice(0,5) as t (t.id)}
+                <details class="tc-work" on:toggle={e=>{if((e.currentTarget as HTMLDetailsElement).open)contOpen={...contOpen,[t.id]:true};}}><summary>{en?'Continuity: ':'Kontinuitas: '}{t.title}</summary>
+                  {#if contOpen[t.id]}{#await import('./TaskContinuity.svelte')}<p role="status">{en?'Loading…':'Memuat…'}</p>{:then {default:TaskContinuity}}
+                    <TaskContinuity taskId={t.id} taskTitle={t.title} projectName={projName(t.project_id)} {en} {locale} {reauth} on:changed={()=>void reloadTasks()}/>
+                  {:catch}<p role="alert">{en?'Task continuity is unavailable.':'Kontinuitas Task tidak tersedia.'}</p>{/await}{/if}
+                </details>{/each}
+            </div>{/if}
             {#if tasks.assignable.length}<div class="od-row g8"><label class="od-field field cs-pick"><span class="sr">{en?'Task to assign':'Tugas yang ditugaskan'}</span><select bind:value={pick} data-assign-select><option value="">{en?'Assign a task…':'Tugaskan sebuah tugas…'}</option>{#each tasks.assignable as t (t.id)}<option value={t.id}>{t.title} · {projName(t.project_id)}</option>{/each}</select></label>
               <button type="button" class="btn secondary compact" data-action="csAssign" disabled={!pick||!!taskBusy} on:click={()=>{const t=tasks.assignable.find(x=>x.id===pick);if(t)void doAssign(t,asel?.crew.id??null);}}>{en?'Assign and approve':'Tugaskan dan setujui'}</button></div>
               <small class="muted">{en?'Assigning approves the task to start automatically when the Crew Member is on duty and authorized. Unassigning returns it to draft. Nothing else moves a task to “ready”.':'Menugaskan menyetujui tugas untuk dimulai otomatis saat Crew Member bertugas dan diotorisasi. Membatalkan penugasan mengembalikannya ke draf. Tidak ada hal lain yang memindahkan tugas ke “ready”.'}</small>{/if}
