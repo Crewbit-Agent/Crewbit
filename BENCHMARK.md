@@ -78,3 +78,15 @@ Baseline `8ee03d8` (Slice 3c). Apple M3 Pro, release build, in-process productio
 Pending requests add no scheduler work, no per-Crew worker and no polling; the list is indexed and keyset-paginated (≤100/page). Concurrent approval correctness (10 simultaneous approvals → 1 Crew Member) is asserted by `concurrent_and_repeated_approvals_create_at_most_one_crew_member`. Slice A adds no frontend route. Initial JavaScript (gzip level 9): 135,489 B → **135,621 B (+132 B)**, budget 150,000 B. Release binary 9,711,680 B → 9,994,288 B (+282,608 B: recruitment service, owner API, tool contracts, migration).
 
 Corrective (#216): the proposal and each decision now add one `notifications` row and one flag update inside their existing transaction; the table above was measured before this change and was not re-measured (the added work is two single-row statements per proposal/decision, no new polling, no per-Crew work).
+
+## Recruitment approval UI, Slice B (#216)
+
+Baseline `d8c08e6` (Slice A merged). Apple M3 Pro, `npm run build`, `python3 scripts/benchmark.py`; size-only, not production performance.
+
+| Measure | Slice A | Slice B | Budget |
+| --- | --- | --- | --- |
+| Initial JS (gzip) | 135,621 B | 135,638 B (+17 B) | 150,000 B |
+| CSS (gzip) | 39,399 B | 39,399 B | — |
+| Release binary | 9,994,288 B | 9,994,288 B (the SPA is served from `web/dist`, not embedded) | — |
+
+New code is lazy (gzip): `RecruitmentReview` 15,540 B, shared `recruitment` client 3,201 B, `RecruitmentList` 2,758 B, `TaskRecruitment` 1,965 B, `RecruitmentGrant` 1,403 B plus one small `recruitment` stylesheet; none is in the initial bundle. No new dependency. Runtime cost: the Crew page issues one `GET /crew-recruitment?status=pending&limit=11` on mount; the Notification Modal issues one bounded `limit=100` list plus the project list only while a recruitment notice is on the page; the review loads one detail (+ integrations/Skills/Crew lists it already needed elsewhere) on open. There are no timers or polling for pending approvals; an idle page costs zero requests and zero tokens. Not measured: the 2 vCPU / 4 GB reference host and interaction latency at 100 pending requests (the list is keyset-paginated at ≤100 and was measured server-side in Slice A).

@@ -140,6 +140,7 @@ export const getExecution = (e: string) => apiRequest<CrewExecution>(`/api/v1/cr
 export const executionEvents = (e: string) => apiRequest<{ items: CrewExecutionEvent[] }>(`/api/v1/crew-executions/${id(e)}/events`);
 export const cancelExecution = (e: string) => apiRequest<{ state?: string }>(`/api/v1/crew-executions/${id(e)}/cancel`, { method: 'POST' });
 export const crewGrants = (m: string) => apiRequest<CrewGrants>(`${base}/${id(m)}/grants`);
+export const setCrewGrants = (m: string, g: CrewGrants) => apiRequest<CrewGrants>(`${base}/${id(m)}/grants`, { method: 'PUT', body: JSON.stringify(g) });
 export const crewPolicy = () => apiRequest<CrewPolicy>('/api/v1/crew-policy');
 export function startExecution(m: string, body: { project_id: string; task: string; task_ref?: string | null; max_duration_s: number; max_requests: number; max_tokens: number; max_fallbacks: number }, key: string) {
   return apiRequest<CrewExecution>(`${base}/${id(m)}/executions`, { method: 'POST', body: JSON.stringify(body), headers: { 'Idempotency-Key': key } });

@@ -4,15 +4,16 @@
   import {createEventDispatcher,tick} from 'svelte';
   import Icon from './Icon.svelte';
   import DialogClose from './DialogClose.svelte';
-  import {AuthApiError,hasSessionToken,listAlertsPage,markAlertsRead,listIntegrations,type Alert} from './lib/api/auth';
+  import {AuthApiError,hasSessionToken,listAlertsPage,markAlertsRead,listIntegrations,listProjects,type Alert} from './lib/api/auth';
   import {getExecution,getCrew} from './lib/api/crew';
   import {getIncident} from './lib/api/crewHealth';
   import {getProgress} from './lib/api/taskContinuity';
   import {getSkill} from './lib/api/skills';
+  import {listRequests,getRequest,requestIdOf,statusLabel,statusTone,type RSummary} from './lib/api/recruitment';
   export let en=true;
   export let locale:'en'|'id'='en';
   export let unread=0;
-  const dispatch=createEventDispatcher<{reauth:void;unread:number;go:{route:string;open?:{kind:'execution'|'crew'|'incident'|'task';id:string}}}>();
+  const dispatch=createEventDispatcher<{reauth:void;unread:number;go:{route:string;open?:{kind:'execution'|'crew'|'incident'|'task'|'recruitment';id:string}}}>();
   const PAGE=20;
   let dlg:HTMLDialogElement,tab:'unread'|'read'=(('unread')),items:Alert[]=[],more=false,loading=false,loadingMore=false,error='',actionError='',busy:Record<string,boolean>={},markingAll=false,seq=0,needLogin=false;
   export async function open(){
@@ -30,9 +31,21 @@
       const page=r.notifications.slice(0,PAGE);
       items=reset?page:[...items,...page.filter(p=>!items.some(i=>i.id===p.id))];
       error='';unread=r.unread;dispatch('unread',r.unread);
+      void hydrate(page);
     }catch(e){if(mine===seq)error=e instanceof AuthApiError&&e.status===401?(en?'Your session ended. Sign in again.':'Sesi berakhir. Masuk lagi.'):(en?'Notifications could not be loaded.':'Notifikasi tidak dapat dimuat.');}
     finally{if(mine===seq){loading=false;loadingMore=false;}}
   }
+  /** Recruitment notices (#216): the persisted request is the source of truth for who/what/status; one bounded list query plus the project
+   * names, only when a recruitment notice is on the page (never one request per row). The notification text itself decides nothing. */
+  let reqs:Record<string,RSummary>={},projects:Record<string,string>={};
+  async function hydrate(page:Alert[]){
+    if(!page.some(a=>a.kind.startsWith('crew.recruitment_')))return;
+    try{
+      const [r,ps]=await Promise.all([listRequests({limit:100}),listProjects().catch(()=>[])]);
+      reqs={...reqs,...Object.fromEntries(r.items.map(x=>[x.id,x]))};projects={...projects,...Object.fromEntries(ps.map(x=>[x.id,x.name]))};
+    }catch{/* the notice still shows its own summary and the Review Request action loads the request itself */}
+  }
+  const isRecruit=(a:Alert)=>a.kind.startsWith('crew.recruitment_')&&!!requestIdOf(a.entity_id);
   function pick(t:'unread'|'read'){if(tab===t)return;tab=t;items=[];more=false;actionError='';void load(true);}
   async function read(a:Alert):Promise<boolean>{
     if(busy[a.id])return false;
@@ -55,7 +68,7 @@
     finally{markingAll=false;}
   }
   // ---- contextual destinations: only persisted ids, verified before navigating ----
-  type Dest={route:string;open?:{kind:'execution'|'crew'|'incident'|'task';id:string};check:()=>Promise<unknown>};
+  type Dest={route:string;open?:{kind:'execution'|'crew'|'incident'|'task'|'recruitment';id:string};check:()=>Promise<unknown>};
   function dest(a:Alert):Dest|undefined{
     const e=a.entity_id??'';
     // Recovery (#205): failures, interruptions, limit hits and owner-action notices open the matching incident (or the Recovery tab)
@@ -68,6 +81,8 @@
     // Scheduler (#207): an automatically started execution opens its record; scheduling notices open the Schedule tab
     if(a.kind==='crew.schedule_started'&&e.startsWith('crew-exec:')){const id=e.split(':')[1]??'';if(id)return {route:'agents',open:{kind:'execution',id},check:()=>getExecution(id)};}
     if((a.kind.startsWith('crew.schedule_')||a.kind.startsWith('crew.scheduler_'))&&(e.startsWith('crew-sched:')||e.startsWith('scheduler:')))return {route:'agents/schedule',check:async()=>true};
+    // Recruitment (#216 Slice B): opens the review/decision of the persisted request; reading the notice decides nothing.
+    if(a.kind.startsWith('crew.recruitment_')){const id=requestIdOf(e);if(id)return {route:'agents',open:{kind:'recruitment',id},check:async()=>{if(!reqs[id])await getRequest(id);}};}
     if(a.kind==='crew.recruited'&&e)return {route:'agents',open:{kind:'crew',id:e},check:()=>getCrew(e)};
     if((a.kind==='skill.created'||a.kind==='skill.updated')&&e)return {route:'skills',check:()=>getSkill(e)};
     if(a.kind.startsWith('knowledge.')&&e)return {route:'knowledge',check:async()=>true};
@@ -129,10 +144,17 @@
           <li class="nt-row" class:unread={!a.read} data-nt-id={a.id} data-nt-kind={a.kind}>
             <button type="button" class="nt-item" disabled={!!busy[a.id]} on:click={()=>void activate(a)}>
               <span class="nt-icon" aria-hidden="true"><Icon name={icon(a)} size={18}/></span>
-              <span class="nt-text"><b>{title(a)}</b><span class="nt-desc">{a.summary}</span>
+              <span class="nt-text"><b>{title(a)}</b>{#if !(isRecruit(a)&&reqs[requestIdOf(a.entity_id)])}<span class="nt-desc">{a.summary}</span>{/if}
+                {#if isRecruit(a)}{@const rq=reqs[requestIdOf(a.entity_id)]}{#if rq}<span class="nt-recruit" data-nt-recruit={rq.id} data-nt-recruit-status={rq.status}>
+                <span class="rr-line"><span class={'pill '+statusTone(rq.status)}>{statusLabel(rq.status,en)}</span></span>
+                <span class="rr-line">{en?'Requested by':'Diminta oleh'} <b>{rq.recruiter_name}</b> · {en?'proposed':'diusulkan'}: <b>{rq.name}</b>{rq.role?` (${rq.role})`:''}</span>
+                <span class="rr-line">{en?'Project':'Proyek'}: {projects[rq.project_id]??rq.project_id}{rq.task_ids.length?` · ${rq.task_ids.length} ${en?'related Task(s)':'Task terkait'}`:''}</span>
+                <span class="rr-line">{rq.justification.length>180?rq.justification.slice(0,180)+'…':rq.justification}</span>
+                <span class="rr-line muted">{en?'Requested':'Diminta'} <time datetime={new Date(rq.created_at).toISOString()}>{ago(rq.created_at)}</time>{#if rq.decided_at} · {en?'decided':'diputuskan'} <time datetime={new Date(rq.decided_at).toISOString()}>{ago(rq.decided_at)}</time>{/if}</span></span>{/if}{/if}
                 <small class="muted"><time datetime={new Date(a.last_at).toISOString()}>{ago(a.last_at)}</time>{#if a.occurrences>1} · ×{a.occurrences}{/if}{#if gone[a.id]} · <span data-nt-gone>{en?'No longer available':'Tidak tersedia lagi'}</span>{/if}</small></span>
               {#if !a.read}<span class="nt-dot" data-nt-dot title={en?'Unread':'Belum dibaca'}></span><span class="sr">{en?'Unread':'Belum dibaca'}</span>{/if}
             </button>
+            {#if isRecruit(a)}{@const decided=!!reqs[requestIdOf(a.entity_id)]&&reqs[requestIdOf(a.entity_id)]?.status!=='pending'}<div class="nt-actions"><button type="button" class="btn secondary compact" data-action="ntReview" disabled={!!busy[a.id]} on:click={()=>void activate(a)}><Icon name={decided?'eye':'pencil'} size={14}/><span>{decided?(en?'View decision':'Lihat keputusan'):(en?'Review Request':'Tinjau Permintaan')}</span></button></div>{/if}
           </li>
         {/each}
       </ul>
