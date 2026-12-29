@@ -2044,13 +2044,32 @@ async fn staged_unstaged_untracked_conflicting_missing_and_replaced_worktrees_ar
                 std::fs::write(d.join("a.txt"), "main\n").unwrap();
                 git(d, &["commit", "-q", "-am", "main"]);
                 let _ = std::process::Command::new("git")
-                    .args(["merge", "-q", "side"])
+                    .args([
+                        "-c",
+                        "user.name=Fixture",
+                        "-c",
+                        "user.email=fixture@example.invalid",
+                        "merge",
+                        "-q",
+                        "side",
+                    ])
                     .current_dir(d)
                     .env("GIT_CONFIG_GLOBAL", "/dev/null")
                     .env("GIT_CONFIG_NOSYSTEM", "1")
                     .stdout(std::process::Stdio::null())
                     .stderr(std::process::Stdio::null())
                     .status();
+                let unmerged = std::process::Command::new("git")
+                    .args(["ls-files", "-u"])
+                    .current_dir(d)
+                    .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                    .env("GIT_CONFIG_NOSYSTEM", "1")
+                    .output()
+                    .unwrap();
+                assert!(
+                    !unmerged.stdout.is_empty(),
+                    "fixture: the merge must leave unmerged entries"
+                );
             },
             "REPO_CONFLICTS",
         ),
