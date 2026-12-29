@@ -310,6 +310,21 @@ impl Scheduler {
         self.reconcile_intents(now).await;
         self.settle_finished(now).await;
         self.settle_manual(now).await;
+        self.redeliver_recruitment_wakes().await;
+    }
+
+    /// A recruitment decision commits its "tell the recruiter's scheduler" intent with the decision. If the process
+    /// stopped before the wake was delivered, deliver it now (one coalesced evaluation, never an Engine call) and
+    /// clear the intent.
+    async fn redeliver_recruitment_wakes(&self) {
+        use crewbit_store::repo::recruitment::RecruitmentRepository as R;
+        let Ok(r) = R::reconcile(&self.pool).await else {
+            return;
+        };
+        for (id, recruiter) in r.wakes {
+            self.request(Some(&recruiter), "recruitment_decision");
+            let _ = R::wake_done(&self.pool, &id).await;
+        }
     }
 
     /// A pending intent is a crash between the claim and the answer of the Execution Manager. If an execution exists

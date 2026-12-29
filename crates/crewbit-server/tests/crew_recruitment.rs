@@ -380,10 +380,13 @@ async fn a_pending_request_is_not_a_crew_member_survives_restart_and_reading_a_n
             .await,
         0
     );
-    // the owner's pending notification; reading/dismissing it never changes the request
-    sqlx::query("INSERT INTO notifications(id,kind,severity,entity_id,summary,created_at,last_at) VALUES('n1','crew.recruitment_requested','warning',?,'Chief proposes recruiting Tara. Your approval is required.',1,1)")
-        .bind(format!("recruitment:{id}")).execute(&h.pool).await.unwrap();
-    sqlx::query("UPDATE notifications SET read_at=5 WHERE id='n1'")
+    // the owner's pending notification was written with the proposal; reading it never changes the request
+    assert_eq!(
+        h.count("SELECT COUNT(*) FROM notifications WHERE kind='crew.recruitment_requested'")
+            .await,
+        1
+    );
+    sqlx::query("UPDATE notifications SET read_at=5 WHERE kind='crew.recruitment_requested'")
         .execute(&h.pool)
         .await
         .unwrap();
@@ -1185,6 +1188,540 @@ async fn the_list_is_bounded_keyset_paginated_and_filterable() {
         ))
         .await;
     assert_eq!(v["items"].as_array().unwrap().len(), 20);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Corrective: durable notifications, wake recovery, configuration contract, security regression
+// ---------------------------------------------------------------------------------------------------------------------
+
+async fn fail_notification_inserts(h: &H, on: bool) {
+    sqlx::query(if on {
+        "CREATE TRIGGER fail_notify BEFORE INSERT ON notifications BEGIN SELECT RAISE(ABORT,'notification store unavailable'); END"
+    } else {
+        "DROP TRIGGER IF EXISTS fail_notify"
+    })
+    .execute(&h.pool)
+    .await
+    .unwrap();
+}
+async fn configure(h: &H, id: &str) {
+    sqlx::query("UPDATE recruitment_requests SET owner_config_json='{\"engine_integration_id\":\"eng\"}' WHERE id=?")
+        .bind(id)
+        .execute(&h.pool)
+        .await
+        .unwrap();
+}
+fn scheduler_over(h: &H) -> std::sync::Arc<crewbit_server::scheduler::Scheduler> {
+    let hub = crewbit_server::crew_exec::Hub::new(
+        h.pool.clone(),
+        std::sync::Arc::new(crewbit_server::outbound::Client::new(None)),
+        h.config.master_key_file.clone(),
+        "http://127.0.0.1:9/gateway/v1".into(),
+    );
+    crewbit_server::scheduler::Scheduler::new(hub)
+}
+
+#[tokio::test]
+async fn the_owner_notification_commits_with_the_proposal_and_a_failure_never_leaves_an_invisible_request()
+ {
+    let h = harness().await;
+    let (_, ctx) = ready(&h).await;
+    // crash boundary: the notification cannot be stored => the whole proposal rolls back (nothing invisible persists)
+    fail_notification_inserts(&h, true).await;
+    let e = Repo::propose(&h.pool, &ctx, "k1", &input("Tara", "Own engineering")).await;
+    assert!(
+        e.is_err(),
+        "a proposal whose owner notice cannot be stored is not accepted"
+    );
+    assert_eq!(
+        h.count("SELECT COUNT(*) FROM recruitment_requests").await,
+        0
+    );
+    assert_eq!(
+        h.count("SELECT COUNT(*) FROM recruitment_request_tasks")
+            .await,
+        0
+    );
+    assert_eq!(
+        h.count("SELECT COUNT(*) FROM crew_operations WHERE op_key='k1' AND outcome='ok'")
+            .await,
+        0,
+        "the idempotency record rolled back too, so the Crew can safely retry"
+    );
+    fail_notification_inserts(&h, false).await;
+    // the retry with the same operation key succeeds exactly once
+    let v = Repo::propose(&h.pool, &ctx, "k1", &input("Tara", "Own engineering"))
+        .await
+        .unwrap();
+    let id = rid(&v);
+    assert_eq!(
+        h.count("SELECT COUNT(*) FROM recruitment_requests").await,
+        1
+    );
+    let n: (String, String, Option<i64>, Option<i64>, Option<String>) = sqlx::query_as("SELECT id,kind,read_at,resolved_at,entity_id FROM notifications WHERE kind='crew.recruitment_requested'")
+        .fetch_one(&h.pool).await.unwrap();
+    assert_eq!(
+        (n.0.as_str(), n.2, n.3),
+        (format!("ntf_{id}").as_str(), None, None)
+    );
+    assert_eq!(n.4.as_deref(), Some(format!("recruitment:{id}").as_str()));
+    // duplicates never add a second notification: same key, same profile under a new key, and a concurrent burst
+    Repo::propose(&h.pool, &ctx, "k1", &input("Tara", "Own engineering"))
+        .await
+        .unwrap();
+    let again = Repo::propose(&h.pool, &ctx, "k2", &input("Tara", "Own engineering"))
+        .await
+        .unwrap();
+    assert_eq!(again["deduplicated"], true);
+    let mut joins = Vec::new();
+    for _ in 0..8 {
+        let (pool, ctx) = (h.pool.clone(), ctx.clone());
+        joins.push(tokio::spawn(async move {
+            Repo::propose(&pool, &ctx, "k3", &input("Tara", "Own engineering")).await
+        }));
+    }
+    for j in joins {
+        let _ = j.await.unwrap();
+    }
+    assert_eq!(
+        h.count("SELECT COUNT(*) FROM recruitment_requests").await,
+        1
+    );
+    assert_eq!(
+        h.count("SELECT COUNT(*) FROM notifications WHERE kind='crew.recruitment_requested'")
+            .await,
+        1
+    );
+}
+
+#[tokio::test]
+async fn restart_restores_a_lost_pending_notification_once_and_reading_it_never_decides() {
+    let h = harness().await;
+    let (_, ctx) = ready(&h).await;
+    let id = rid(
+        &Repo::propose(&h.pool, &ctx, "k1", &input("Tara", "Own engineering"))
+            .await
+            .unwrap(),
+    );
+    // the notification row is lost (pruned, restored backup, manual cleanup)
+    sqlx::query("DELETE FROM notifications")
+        .execute(&h.pool)
+        .await
+        .unwrap();
+    let r = Repo::reconcile(&h.pool).await.unwrap();
+    assert_eq!(r.restored, 1);
+    assert_eq!(r.wakes.len(), 0);
+    let q = "SELECT COUNT(*) FROM notifications WHERE kind='crew.recruitment_requested' AND resolved_at IS NULL";
+    assert_eq!(h.count(q).await, 1);
+    // repeated recovery (restart loop) is idempotent and never resurrects a read notification as unread
+    sqlx::query("UPDATE notifications SET read_at=9")
+        .execute(&h.pool)
+        .await
+        .unwrap();
+    assert_eq!(Repo::reconcile(&h.pool).await.unwrap().restored, 0);
+    assert_eq!(h.count(q).await, 1);
+    assert_eq!(
+        h.count("SELECT COUNT(*) FROM notifications WHERE read_at=9")
+            .await,
+        1
+    );
+    // read state is independent: the request is still pending and revision untouched
+    let (_, d) = h.get(&format!("/api/v1/crew-recruitment/{id}")).await;
+    assert_eq!(
+        (
+            d["request"]["status"].as_str(),
+            d["request"]["revision"].as_i64()
+        ),
+        (Some("pending"), Some(1))
+    );
+    // a decided request is never "restored" as pending
+    configure(&h, &id).await;
+    Repo::reject(&h.pool, &id, 1, "owner", None).await.unwrap();
+    sqlx::query("DELETE FROM notifications")
+        .execute(&h.pool)
+        .await
+        .unwrap();
+    assert_eq!(Repo::reconcile(&h.pool).await.unwrap().restored, 0);
+    assert_eq!(h.count("SELECT COUNT(*) FROM notifications").await, 0);
+    assert_eq!(
+        h.count("SELECT COUNT(*) FROM crew_executions WHERE created_at<>1")
+            .await,
+        0,
+        "recovery never starts an Engine"
+    );
+}
+
+#[tokio::test]
+async fn decisions_record_resolve_and_wake_durably_and_a_crash_before_the_wake_is_redelivered_on_restart()
+ {
+    let h = harness().await;
+    let (ceo, ctx) = ready(&h).await;
+    let a = rid(
+        &Repo::propose(&h.pool, &ctx, "ka", &input("Tara", "Own engineering"))
+            .await
+            .unwrap(),
+    );
+    let b = rid(
+        &Repo::propose(&h.pool, &ctx, "kb", &input("Rina", "Own design systems"))
+            .await
+            .unwrap(),
+    );
+    let c = rid(
+        &Repo::propose(&h.pool, &ctx, "kc", &input("Lena", "Own release trains"))
+            .await
+            .unwrap(),
+    );
+    configure(&h, &a).await;
+    // "crash" after the commit and before anything else happens: only the repository ran (no HTTP layer, no wake call)
+    let ap = Repo::approve(&h.pool, &a, 1, "owner", None).await.unwrap();
+    assert!(!ap.replayed);
+    Repo::reject(&h.pool, &b, 1, "owner", Some("not now"))
+        .await
+        .unwrap();
+    Repo::cancel(&h.pool, &c, 1, "owner", None).await.unwrap();
+    // decision outcome and notification state were committed with each decision
+    for id in [&a, &b, &c] {
+        let (wake, res): (i64, Option<i64>) = sqlx::query_as("SELECT wake_pending,(SELECT resolved_at FROM notifications WHERE id='ntf_'||?1) FROM recruitment_requests WHERE id=?1")
+            .bind(id).fetch_one(&h.pool).await.unwrap();
+        assert_eq!(wake, 1, "the owed scheduler wake is durable");
+        assert!(
+            res.is_some(),
+            "pending-approval notification resolved with the decision"
+        );
+        assert_eq!(
+            h.count("SELECT COUNT(*) FROM notifications WHERE kind='crew.recruitment_requested' AND read_at IS NOT NULL").await,
+            0,
+            "resolving never marks it read: read state is independent"
+        );
+    }
+    assert_eq!(
+        h.count("SELECT COUNT(*) FROM notifications WHERE kind='crew.recruitment_decided'")
+            .await,
+        3
+    );
+    // replays (double click, retry after the crash) create nothing new
+    Repo::approve(&h.pool, &a, 1, "owner", None).await.unwrap();
+    Repo::reject(&h.pool, &b, 1, "owner", None).await.unwrap();
+    assert_eq!(
+        h.count("SELECT COUNT(*) FROM notifications WHERE kind='crew.recruitment_decided'")
+            .await,
+        3
+    );
+    assert_eq!(
+        h.count("SELECT COUNT(*) FROM crew_members WHERE name='Tara'")
+            .await,
+        1
+    );
+    // restart recovery: the scheduler delivers the owed wakes once and clears them (no Engine, no execution)
+    let rec = Repo::reconcile(&h.pool).await.unwrap();
+    assert_eq!(rec.wakes.len(), 3);
+    assert!(rec.wakes.iter().all(|w| w.1 == ceo));
+    scheduler_over(&h).startup(10_000).await;
+    assert_eq!(
+        h.count("SELECT COUNT(*) FROM recruitment_requests WHERE wake_pending=1")
+            .await,
+        0
+    );
+    assert_eq!(Repo::reconcile(&h.pool).await.unwrap().wakes.len(), 0);
+    assert_eq!(
+        h.count("SELECT COUNT(*) FROM crew_executions WHERE created_at<>1")
+            .await,
+        0,
+        "no execution was started by the approval or the recovery"
+    );
+}
+
+#[tokio::test]
+async fn a_decision_whose_notification_cannot_be_stored_changes_nothing_and_concurrent_approvals_notify_once()
+ {
+    let h = harness().await;
+    let (_, ctx) = ready(&h).await;
+    let id = rid(
+        &Repo::propose(&h.pool, &ctx, "k1", &input("Tara", "Own engineering"))
+            .await
+            .unwrap(),
+    );
+    configure(&h, &id).await;
+    fail_notification_inserts(&h, true).await;
+    assert!(Repo::approve(&h.pool, &id, 1, "owner", None).await.is_err());
+    assert_eq!(
+        h.count("SELECT COUNT(*) FROM crew_members WHERE name='Tara'")
+            .await,
+        0,
+        "no member without its recorded decision"
+    );
+    let (st, wake, res): (String, i64, Option<i64>) = sqlx::query_as("SELECT status,wake_pending,(SELECT resolved_at FROM notifications WHERE id='ntf_'||?1) FROM recruitment_requests WHERE id=?1")
+        .bind(&id).fetch_one(&h.pool).await.unwrap();
+    assert_eq!((st.as_str(), wake, res), ("pending", 0, None));
+    fail_notification_inserts(&h, false).await;
+    let mut joins = Vec::new();
+    for _ in 0..10 {
+        let (pool, id) = (h.pool.clone(), id.clone());
+        joins.push(tokio::spawn(async move {
+            Repo::approve(&pool, &id, 1, "owner", None).await
+        }));
+    }
+    let mut created = 0;
+    for j in joins {
+        if !j.await.unwrap().unwrap().replayed {
+            created += 1;
+        }
+    }
+    assert_eq!(created, 1);
+    assert_eq!(
+        h.count("SELECT COUNT(*) FROM crew_members WHERE name='Tara'")
+            .await,
+        1
+    );
+    assert_eq!(
+        h.count("SELECT COUNT(*) FROM notifications WHERE kind='crew.recruitment_decided'")
+            .await,
+        1
+    );
+}
+
+#[tokio::test]
+async fn the_owner_configuration_contract_is_applied_verified_or_stated_as_not_operational() {
+    let h = harness().await;
+    let (_, ctx) = ready(&h).await;
+    let skill = crewbit_store::SkillRepository::create_custom(
+        &h.pool,
+        "Engineering lead",
+        "Lead engineering",
+        "operations",
+        "Lead.",
+    )
+    .await
+    .unwrap();
+    let mut inp = input("Tara", "Own engineering and architecture");
+    inp.skill_ids = vec![skill.id.clone()];
+    inp.tools = vec!["shell".into()];
+    let id = rid(&Repo::propose(&h.pool, &ctx, "k1", &inp).await.unwrap());
+    let u = format!("/api/v1/crew-recruitment/{id}");
+    // before approval the contract states what WOULD be applied
+    let (_, d) = h.get(&u).await;
+    assert_eq!(d["request"]["configuration"]["state"], "pending_approval");
+    // the owner may not smuggle in configuration the approval cannot apply: it is rejected, never ignored
+    for bad in [
+        json!({"working_schedule": {"cron": "* * * * *"}}),
+        json!({"token_budget": 1000}),
+        json!({"operating_mode": "autonomous"}),
+        json!({"max_requests": 5}),
+    ] {
+        let (s, _) = h
+            .ok(
+                "PATCH",
+                &u,
+                Some(json!({"expected_revision": 1, "config": bad})),
+            )
+            .await;
+        assert!(
+            s.is_client_error(),
+            "unknown owner configuration must be refused, got {s}"
+        );
+    }
+    let (_, d) = h.get(&u).await;
+    assert_eq!(d["request"]["revision"], 1);
+    // a complete valid owner configuration
+    let (s, v) = h.ok("PATCH", &u, Some(json!({"expected_revision": 1, "config": {
+        "engine_integration_id": "eng", "brain_integration_id": "b1", "brain_model": "m1", "fallback_enabled": false,
+        "skill_ids": [skill.id], "tools": ["shell", "browser"], "knowledge_note_ids": [],
+        "grants": {"report": true}}}))).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let (s, v) = h
+        .ok(
+            "POST",
+            &format!("{u}/approve"),
+            Some(json!({"expected_revision": 2, "confirm": true})),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let cfg = &v["request"]["configuration"];
+    let crew = &v["crew"];
+    assert_eq!(cfg["state"], "applied");
+    // every applied value is what was actually persisted on the Crew Member
+    assert_eq!(
+        cfg["applied"]["engine_integration_id"],
+        crew["engine_integration_id"]
+    );
+    assert_eq!(cfg["applied"]["engine_integration_id"], "eng");
+    assert_eq!(
+        (
+            cfg["applied"]["brain_integration_id"].as_str(),
+            cfg["applied"]["brain_model"].as_str()
+        ),
+        (Some("b1"), Some("m1"))
+    );
+    assert_eq!(cfg["applied"]["fallback_enabled"], false);
+    assert_eq!(cfg["applied"]["reports_to"], crew["manager_id"]);
+    assert_eq!(cfg["applied"]["skill_ids"].as_array().unwrap().len(), 1);
+    assert_eq!(cfg["applied"]["permissions"]["report"], true);
+    assert_eq!(cfg["applied"]["permissions"]["recruit"], false);
+    // Tools and Knowledge are recorded but NOT claimed to be operational
+    assert_eq!(cfg["recorded_not_operational"]["operational"], false);
+    assert_eq!(
+        cfg["recorded_not_operational"]["tools"],
+        json!(["shell", "browser"])
+    );
+    let fields: Vec<&str> = cfg["not_configured"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["field"].as_str().unwrap())
+        .collect();
+    assert!(fields.contains(&"working_schedule") && fields.contains(&"operating_mode"));
+    assert_eq!(
+        (
+            cfg["execution"]["mode"].as_str(),
+            cfg["execution"]["automatic_dispatch"].as_bool(),
+            cfg["execution"]["starts_on_approval"].as_bool()
+        ),
+        (Some("manual"), Some(false), Some(false))
+    );
+    // and that is the truth in storage: Manual, no schedule, no authorization policy, grants exactly as set
+    let cid = crew["id"].as_str().unwrap();
+    for q in [
+        "SELECT COUNT(*) FROM crew_schedules WHERE crew_id=?",
+        "SELECT COUNT(*) FROM crew_auto_policy WHERE crew_id=?",
+    ] {
+        let n: i64 = sqlx::query_scalar(q)
+            .bind(cid)
+            .fetch_one(&h.pool)
+            .await
+            .unwrap();
+        assert_eq!(n, 0, "{q}");
+    }
+    let sk: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM crew_member_skills WHERE crew_id=?")
+        .bind(cid)
+        .fetch_one(&h.pool)
+        .await
+        .unwrap();
+    assert_eq!(sk, 1);
+    // the persisted contract is what a later read returns (the UI must consume this, not recompute it)
+    let (_, d) = h.get(&u).await;
+    assert_eq!(d["request"]["configuration"], *cfg);
+    assert_eq!(
+        h.count("SELECT COUNT(*) FROM crew_executions WHERE created_at<>1")
+            .await,
+        0
+    );
+}
+
+#[tokio::test]
+async fn security_regression_no_agent_path_creates_or_decides_and_a_rejection_is_not_resubmitted() {
+    let h = harness().await;
+    let (ceo, ctx) = ready(&h).await;
+    // 1. no legacy agent-callable creation anywhere in the source
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    for f in [
+        "crewbit-store/src/repo/crew_auto.rs",
+        "crewbit-store/src/repo/crew.rs",
+        "crewbit-server/src/crew_exec/tools.rs",
+    ] {
+        let src = std::fs::read_to_string(root.join(f)).unwrap();
+        assert!(
+            !src.contains("insert_recruited("),
+            "{f}: legacy direct creation must not exist"
+        );
+        assert!(
+            !src.contains("pub async fn recruit("),
+            "{f}: legacy recruit service must not exist"
+        );
+        assert!(
+            !src.contains("\"crewbit_crew_recruit\" =>"),
+            "{f}: legacy tool must not be dispatched"
+        );
+    }
+    // 2. a Crew (execution identity) cannot approve, reject, cancel or edit: the owner API refuses any non-owner caller
+    let id = rid(
+        &Repo::propose(&h.pool, &ctx, "k1", &input("Tara", "Own engineering"))
+            .await
+            .unwrap(),
+    );
+    configure(&h, &id).await;
+    for (m, path, body) in [
+        (
+            "POST",
+            "approve",
+            json!({"expected_revision": 1, "confirm": true}),
+        ),
+        ("POST", "reject", json!({"expected_revision": 1})),
+        ("POST", "cancel", json!({"expected_revision": 1})),
+        (
+            "PATCH",
+            "",
+            json!({"expected_revision": 1, "config": {"engine_integration_id": "eng"}}),
+        ),
+    ] {
+        let uri = format!(
+            "/api/v1/crew-recruitment/{id}{}",
+            if path.is_empty() {
+                String::new()
+            } else {
+                format!("/{path}")
+            }
+        );
+        let r = h
+            .app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(m)
+                    .uri(&uri)
+                    .header("content-type", "application/json")
+                    .header("authorization", format!("Bearer {}", ctx.execution_id))
+                    .body(Body::from(body.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            r.status(),
+            StatusCode::UNAUTHORIZED,
+            "{m} {uri} with an execution credential"
+        );
+    }
+    assert_eq!(
+        h.count("SELECT COUNT(*) FROM recruitment_requests WHERE status='pending'")
+            .await,
+        1
+    );
+    // 3. rollback safety: the migration revokes every legacy recruit grant (an older binary would otherwise create
+    //    Crew Members directly for a granted Crew); the owner must re-grant deliberately for proposals
+    h.grant_recruit(&ceo, true).await;
+    let mig = include_str!("../../crewbit-store/migrations/0032_recruitment_requests.sql");
+    let tail = &mig[mig
+        .find("UPDATE crew_grants SET recruit = 0")
+        .expect("rollback-safety statement")..];
+    sqlx::query(tail.trim().trim_end_matches(';'))
+        .execute(&h.pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        h.count("SELECT COUNT(*) FROM crew_grants WHERE recruit=1")
+            .await,
+        0
+    );
+    h.grant_recruit(&ceo, true).await;
+    // 4. a rejected request is never resubmitted automatically: repeated heartbeats/evaluations create nothing
+    Repo::reject(&h.pool, &id, 1, "owner", None).await.unwrap();
+    scheduler_over(&h).startup(20_000).await;
+    scheduler_over(&h).startup(30_000).await;
+    assert_eq!(
+        h.count("SELECT COUNT(*) FROM recruitment_requests").await,
+        1
+    );
+    let again = Repo::propose(&h.pool, &ctx, "k9", &input("Tara", "Own engineering")).await;
+    assert!(
+        again.is_err(),
+        "the same proposal is refused after a rejection (PREVIOUSLY_REJECTED)"
+    );
+    assert_eq!(
+        h.count("SELECT COUNT(*) FROM crew_members WHERE name='Tara'")
+            .await,
+        0
+    );
+    let _ = ceo;
 }
 
 /// Release measurement (`cargo test --release -p crewbit-server --test crew_recruitment -- --include-ignored recruitment_measurements --nocapture`).

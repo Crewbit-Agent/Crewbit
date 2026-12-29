@@ -268,6 +268,13 @@ pub struct Summary {
     pub created_at: i64,
     pub decided_at: Option<i64>,
 }
+/// Result of [`RecruitmentRepository::reconcile`].
+#[derive(Debug, Default)]
+pub struct Reconciled {
+    pub restored: u64,
+    /// `(request id, recruiter Crew id)` of decisions whose scheduler wake is still owed.
+    pub wakes: Vec<(String, String)>,
+}
 #[derive(Debug, Clone, Serialize)]
 pub struct Detail {
     #[serde(flatten)]
@@ -278,6 +285,8 @@ pub struct Detail {
     pub proposed: Value,
     pub evidence: Value,
     pub owner_config: Value,
+    /// The configuration contract (see `configuration_report`): applied / recorded-only / still to configure.
+    pub configuration: Value,
     pub failure_at: Option<i64>,
     pub decision_reason: Option<String>,
     pub decided_by: Option<String>,
@@ -394,6 +403,22 @@ async fn recruiter_name(c: &mut SqliteConnection, id: &str) -> String {
         .flatten()
         .unwrap_or_default()
 }
+/// What approval persisted when it ran; before approval, what it would apply.
+async fn stored_configuration(c: &mut SqliteConnection, r: &Row) -> Value {
+    if r.status == "approved" {
+        let j: Option<Option<String>> =
+            sqlx::query_scalar("SELECT applied_config_json FROM recruitment_requests WHERE id=?")
+                .bind(&r.id)
+                .fetch_optional(&mut *c)
+                .await
+                .ok();
+        if let Some(v) = j.flatten().and_then(|t| serde_json::from_str(&t).ok()) {
+            return v;
+        }
+    }
+    configuration_report(r, None)
+}
+
 async fn detail_of(c: &mut SqliteConnection, r: Row) -> RR<Detail> {
     let p = r.profile();
     let cfg = r.config();
@@ -423,12 +448,66 @@ async fn detail_of(c: &mut SqliteConnection, r: Row) -> RR<Detail> {
             "knowledge_note_ids": parse::<Vec<String>>(&r.proposed_knowledge_json), "manager_id": r.proposed_manager_id}),
         evidence: serde_json::from_str(&r.evidence_json).unwrap_or(Value::Null),
         owner_config: serde_json::to_value(&cfg).unwrap_or(Value::Null),
+        configuration: stored_configuration(c, &r).await,
         failure_at: r.failure_at,
         decision_reason: r.decision_reason.clone(),
         decided_by: r.decided_by.clone(),
         correlation_id: r.correlation_id.clone(),
         updated_at: r.updated_at,
         untrusted: true,
+    })
+}
+
+/// The configuration contract of one request, derived from persisted state only: what the approval applied (or will
+/// apply), what is recorded but has no operational effect, and what the owner still has to configure through the
+/// existing APIs. The new member is Manual with no authorization policy, so nothing can run automatically.
+fn configuration_report(r: &Row, crew: Option<&CrewMember>) -> Value {
+    let cfg = r.config();
+    let g = cfg.grants.unwrap_or_default();
+    let tools: Vec<String> = cfg
+        .tools
+        .clone()
+        .unwrap_or_else(|| parse(&r.proposed_tools_json));
+    let notes: Vec<String> = cfg
+        .knowledge_note_ids
+        .clone()
+        .unwrap_or_else(|| parse(&r.proposed_knowledge_json));
+    let pick = |own: &Option<String>, got: Option<&Option<String>>| {
+        got.map_or_else(|| own.clone(), Clone::clone)
+    };
+    let c = crew;
+    json!({
+        "state": if c.is_some() { "applied" } else { "pending_approval" },
+        "applied": {
+            "engine_integration_id": pick(&cfg.engine_integration_id, c.map(|m| &m.engine_integration_id)),
+            "brain_integration_id": pick(&cfg.brain_integration_id, c.map(|m| &m.brain_integration_id)),
+            "brain_model": pick(&cfg.brain_model, c.map(|m| &m.brain_model)),
+            "fallback_enabled": c.map_or(cfg.fallback_enabled, |m| Some(m.fallback_enabled)),
+            "fallback_brain_integration_id": pick(&cfg.fallback_brain_integration_id, c.map(|m| &m.fallback_brain_integration_id)),
+            "fallback_model": pick(&cfg.fallback_model, c.map(|m| &m.fallback_model)),
+            "send_reports_via": pick(&cfg.report_channel_integration_id, c.map(|m| &m.report_channel_integration_id)),
+            "reports_to": c.map_or_else(|| cfg.manager_id.clone().or_else(|| r.proposed_manager_id.clone()), |m| m.manager_id.clone()),
+            "skill_ids": r.effective_skills(),
+            "permissions": {"recruit": g.recruit, "knowledge_write": g.knowledge_write, "skill_write": g.skill_write, "report": g.report},
+        },
+        "recorded_not_operational": {
+            "tools": tools,
+            "knowledge_note_ids": notes,
+            "operational": false,
+            "reason": "Crewbit has no per-Crew Tool or Knowledge assignment entity yet: these lists are recorded for the owner and are not enforced or granted. Tool access is decided per execution by grants and the execution token; Knowledge is reached through project scope.",
+        },
+        "not_configured": [
+            {"field": "working_schedule", "api": "PUT /api/v1/crew-schedule/{crew_id}", "default": "no schedule (Manual)"},
+            {"field": "operating_mode", "api": "PUT /api/v1/crew-schedule/{crew_id}", "default": "manual"},
+            {"field": "execution_authorization_resource_limits_token_and_cost_budgets", "api": "PUT /api/v1/crew-scheduler/policy/{crew_id}", "default": "none: no policy means no automatic dispatch"},
+        ],
+        "execution": {
+            "mode": "manual",
+            "automatic_dispatch": false,
+            "inherits_authorization_from_recruiter": false,
+            "starts_on_approval": false,
+            "note": "Approval creates the member only. It runs when the owner starts a run with explicit limits, or after the owner sets a schedule and an authorization policy through the APIs above.",
+        },
     })
 }
 
@@ -452,6 +531,57 @@ async fn event(
     sqlx::query("INSERT INTO recruitment_request_events(request_id,revision,event,actor_kind,actor_id,detail_json,created_at) VALUES(?,?,?,?,?,?,?)")
         .bind(id).bind(revision).bind(ev).bind(actor.0).bind(actor.1).bind(detail.to_string()).bind(now())
         .execute(&mut *c).await?;
+    Ok(())
+}
+/// A notification written in the caller's transaction under a deterministic id, so it commits or rolls back together
+/// with the state it announces and a repeat can never create a second row. Reading a notification only sets `read_at`;
+/// nothing here reads it back to decide anything.
+async fn notice(
+    c: &mut SqliteConnection,
+    id: &str,
+    kind: &str,
+    severity: &str,
+    entity: &str,
+    summary: &str,
+) -> RR<()> {
+    let text: String = summary
+        .chars()
+        .filter(|ch| !ch.is_control())
+        .take(300)
+        .collect();
+    let t = now();
+    sqlx::query("INSERT OR IGNORE INTO notifications(id,kind,severity,entity_id,summary,created_at,last_at) VALUES(?,?,?,?,?,?,?)")
+        .bind(id).bind(kind).bind(severity).bind(entity).bind(text).bind(t).bind(t)
+        .execute(&mut *c).await?;
+    Ok(())
+}
+fn request_notice_id(id: &str) -> String {
+    format!("ntf_{id}")
+}
+fn decision_notice_id(id: &str) -> String {
+    format!("ntf_dec_{id}")
+}
+/// The decision, in the decision transaction: resolve the pending-approval notification, record the outcome for the
+/// owner and flag the scheduler wake as owed.
+async fn decided(c: &mut SqliteConnection, id: &str, outcome: &str, name: &str) -> RR<()> {
+    sqlx::query("UPDATE notifications SET resolved_at=? WHERE id=? AND resolved_at IS NULL")
+        .bind(now())
+        .bind(request_notice_id(id))
+        .execute(&mut *c)
+        .await?;
+    notice(
+        c,
+        &decision_notice_id(id),
+        "crew.recruitment_decided",
+        "info",
+        &format!("recruitment:{id}"),
+        &format!("Recruitment of {name} was {outcome}."),
+    )
+    .await?;
+    sqlx::query("UPDATE recruitment_requests SET wake_pending=1 WHERE id=?")
+        .bind(id)
+        .execute(&mut *c)
+        .await?;
     Ok(())
 }
 async fn audit(
@@ -761,6 +891,20 @@ impl RecruitmentRepository {
             &json!({"execution_id": ctx.execution_id, "justification_digest": sha_hex(&justification)}), &corr)
             .await
             .map_err(|e| AutoError::Db(format!("{e:?}")))?;
+        let recruiter = recruiter_name(&mut tx, &ctx.crew_id).await;
+        notice(
+            &mut tx,
+            &request_notice_id(&id),
+            "crew.recruitment_requested",
+            "warning",
+            &format!("recruitment:{id}"),
+            &format!(
+                "{recruiter} proposes recruiting {}. Your approval is required.",
+                profile.name
+            ),
+        )
+        .await
+        .map_err(|e| AutoError::Db(format!("{e:?}")))?;
         let result = json!({"request_id": id, "status": "pending", "revision": 1, "owner_approval_required": true, "crew_created": false,
             "name": profile.name, "project_id": ctx.project_id, "task_ids": tasks, "deduplicated": false,
             "note": "This is a proposal. No Crew Member exists until the owner approves and configures it."});
@@ -1103,6 +1247,38 @@ impl RecruitmentRepository {
             sqlx::query("INSERT OR IGNORE INTO crew_member_skills(crew_id,skill_id,pinned_revision,pinned_digest,assigned_by_kind,assigned_by_id,assigned_at) VALUES (?,?,?,?, 'owner', ?, ?)")
                 .bind(&m.id).bind(&s).bind(rev).bind(dig).bind(approver).bind(now()).execute(&mut *tx).await?;
         }
+        // Nothing the owner configured may be silently ignored: read back what was actually persisted and refuse the
+        // approval (nothing is created) if any of it differs from what the owner approved.
+        let pinned: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM crew_member_skills WHERE crew_id=?")
+                .bind(&m.id)
+                .fetch_one(&mut *tx)
+                .await?;
+        let want: std::collections::BTreeSet<String> = r.effective_skills().into_iter().collect();
+        let set = |v: &Option<String>| v.as_deref().filter(|x| !x.is_empty()).map(str::to_owned);
+        let differs = |want: &Option<String>, got: &Option<String>| {
+            set(want).is_some() && set(want) != set(got)
+        };
+        if usize::try_from(pinned).unwrap_or(usize::MAX) != want.len()
+            || m.engine_integration_id.as_deref() != fields.engine_integration_id.as_deref()
+            || differs(&cfg.brain_integration_id, &m.brain_integration_id)
+            || differs(&cfg.brain_model, &m.brain_model)
+            || differs(
+                &cfg.report_channel_integration_id,
+                &m.report_channel_integration_id,
+            )
+            || differs(
+                &cfg.fallback_brain_integration_id,
+                &m.fallback_brain_integration_id,
+            )
+            || differs(&cfg.fallback_model, &m.fallback_model)
+            || cfg
+                .fallback_enabled
+                .is_some_and(|f| f != m.fallback_enabled)
+            || m.manager_id.as_deref() != fields.manager_id.as_deref()
+        {
+            return Err(RecError::Conflict("CONFIG_NOT_APPLIED"));
+        }
         // Nothing is inherited from the recruiter: the new member starts with exactly what the owner set (default none)
         let g = cfg.grants.unwrap_or_default();
         sqlx::query("INSERT INTO crew_grants(crew_id,recruit,knowledge_write,skill_write,report,updated_at) VALUES(?,?,?,?,?,?)")
@@ -1181,9 +1357,11 @@ impl RecruitmentRepository {
             }
         };
         let t = now();
-        sqlx::query("UPDATE recruitment_requests SET status='approved',resulting_crew_id=?,decided_at=?,decided_by=?,decision_reason=?,failure_code=NULL,failure_at=NULL,updated_at=? WHERE id=? AND status='pending' AND revision=?")
-            .bind(&m.id).bind(t).bind(approver).bind(&reason).bind(t).bind(id).bind(r.revision)
+        let report = configuration_report(&r, Some(&m));
+        sqlx::query("UPDATE recruitment_requests SET status='approved',resulting_crew_id=?,decided_at=?,decided_by=?,decision_reason=?,failure_code=NULL,failure_at=NULL,applied_config_json=?,updated_at=? WHERE id=? AND status='pending' AND revision=?")
+            .bind(&m.id).bind(t).bind(approver).bind(&reason).bind(report.to_string()).bind(t).bind(id).bind(r.revision)
             .execute(&mut *tx).await?;
+        decided(&mut tx, id, "approved", &r.profile().name).await?;
         event(
             &mut tx,
             id,
@@ -1213,6 +1391,39 @@ impl RecruitmentRepository {
             crew: m,
             replayed: false,
         })
+    }
+
+    /// Startup recovery (no Engine, no polling): restore the owner's pending-approval notification of every request
+    /// that is still pending (a deterministic id makes this idempotent and dedupes against the original), and return
+    /// the decisions whose scheduler wake was owed when the process stopped. Bounded.
+    ///
+    /// # Errors
+    /// Database failures.
+    pub async fn reconcile(pool: &SqlitePool) -> RR<Reconciled> {
+        let restored = sqlx::query("INSERT OR IGNORE INTO notifications(id,kind,severity,entity_id,summary,created_at,last_at)
+             SELECT 'ntf_'||r.id,'crew.recruitment_requested','warning','recruitment:'||r.id,
+                    substr(COALESCE((SELECT name FROM crew_members WHERE id=r.recruiter_crew_id),'A Crew Member')||' proposes recruiting '||COALESCE(json_extract(r.profile_json,'$.name'),'a Crew Member')||'. Your approval is required.',1,300),
+                    r.created_at, r.created_at
+             FROM recruitment_requests r WHERE r.status='pending'")
+            .execute(pool).await?.rows_affected();
+        let wakes: Vec<(String, String)> = sqlx::query_as(
+            "SELECT id,recruiter_crew_id FROM recruitment_requests WHERE wake_pending=1 ORDER BY decided_at LIMIT 200",
+        )
+        .fetch_all(pool)
+        .await?;
+        Ok(Reconciled { restored, wakes })
+    }
+
+    /// The recruiter's scheduler has been told about this decision.
+    ///
+    /// # Errors
+    /// Database failures.
+    pub async fn wake_done(pool: &SqlitePool, id: &str) -> RR<()> {
+        sqlx::query("UPDATE recruitment_requests SET wake_pending=0 WHERE id=?")
+            .bind(id)
+            .execute(pool)
+            .await?;
+        Ok(())
     }
 
     async fn record_failure(pool: &SqlitePool, id: &str, revision: i64, code: &str) {
@@ -1280,6 +1491,7 @@ impl RecruitmentRepository {
         sqlx::query("UPDATE recruitment_requests SET status=?,decided_at=?,decided_by=?,decision_reason=?,updated_at=? WHERE id=? AND status='pending' AND revision=?")
             .bind(to).bind(t).bind(approver).bind(&reason).bind(t).bind(id).bind(r.revision)
             .execute(&mut *tx).await?;
+        decided(&mut tx, id, to, &r.profile().name).await?;
         event(
             &mut tx,
             id,

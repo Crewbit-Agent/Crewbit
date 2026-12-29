@@ -13,7 +13,7 @@ use super::{
     Router, State, owner,
 };
 use crate::auth::routes::problem_response;
-use crate::auth::service::{AuthProblem, now_ms};
+use crate::auth::service::AuthProblem;
 use crewbit_core::{ErrorCode, FieldError};
 use crewbit_store::CrewError;
 use crewbit_store::repo::recruitment::{Filter, RecError, RecruitmentRepository as Repo, UpdateIn};
@@ -192,19 +192,13 @@ struct DecisionBody {
     reason: Option<String>,
 }
 
-/// After a decision: tell the recruiter's scheduler to look again (one coalesced evaluation, no inference) and
-/// resolve the owner's pending notification. Reading or dismissing a notification never decides anything.
+/// After a decision: tell the recruiter's scheduler to look again (one coalesced evaluation, no inference), then clear
+/// the durable wake intent that was committed with the decision. If the process stops in between, the scheduler's
+/// startup re-delivers the wake. The owner's notification was already resolved and the outcome recorded in the decision
+/// transaction; reading or dismissing a notification never decides anything.
 async fn after_decision(s: &DocumentRouteState, request_id: &str, recruiter: &str) {
-    if let Ok(mut c) = s.auth.pool().acquire().await {
-        let _ = sqlx::query(
-            "UPDATE notifications SET resolved_at=?1 WHERE kind='crew.recruitment_requested' AND entity_id=?2 AND resolved_at IS NULL",
-        )
-        .bind(now_ms())
-        .bind(format!("recruitment:{request_id}"))
-        .execute(&mut *c)
-        .await;
-    }
     s.scheduler.request(Some(recruiter), "recruitment_decision");
+    let _ = Repo::wake_done(s.auth.pool(), request_id).await;
 }
 
 async fn approve(

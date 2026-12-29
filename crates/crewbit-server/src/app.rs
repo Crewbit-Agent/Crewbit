@@ -69,6 +69,13 @@ pub async fn build_app_runtime(
     config: &Config,
 ) -> Result<(Router, Arc<crate::scheduler::Scheduler>), crewbit_store::StoreError> {
     let store = crewbit_store::Store::open(&config.database_path).await?;
+    // Restart recovery (no Engine, no polling): every still-pending recruitment request is visible to the owner again
+    // even if its notification was lost or pruned. Failure never blocks startup; the request rows stay authoritative.
+    if let Err(error) =
+        crewbit_store::repo::recruitment::RecruitmentRepository::reconcile(&store.pool).await
+    {
+        tracing::warn!(error = ?error, "recruitment notification recovery failed; will retry on next start");
+    }
     Ok(build_parts(
         config,
         store.pool,

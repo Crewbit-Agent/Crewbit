@@ -796,25 +796,6 @@ async fn deny(hub: &Hub, ctx: &Ctx, tool: &str, code: &str) {
 
 async fn announce(hub: &Hub, name: &str, who: &str, v: &Value) {
     let (kind, text, entity) = match name {
-        "crewbit_recruitment_propose" => {
-            // a repeated identical proposal is not a new decision for the owner
-            if v["deduplicated"].as_bool().unwrap_or(false) {
-                return;
-            }
-            let id = v["request_id"].as_str().unwrap_or_default();
-            notify(
-                hub,
-                "crew.recruitment_requested",
-                "warning",
-                &format!("recruitment:{id}"),
-                format!(
-                    "{who} proposes recruiting {}. Your approval is required.",
-                    v["name"].as_str().unwrap_or("a Crew Member")
-                ),
-            )
-            .await;
-            return;
-        }
         "crewbit_knowledge_create" => (
             "knowledge.created",
             format!("{who} created a Knowledge note."),
@@ -840,6 +821,8 @@ async fn announce(hub: &Hub, name: &str, who: &str, v: &Value) {
             format!("{who} updated a Skill (new revision)."),
             v["skill_id"].as_str().unwrap_or_default().to_owned(),
         ),
+        // `crewbit_recruitment_propose` is deliberately absent: its owner notification is written in the proposal's
+        // own transaction (durable, deduplicated), never here.
         _ => return,
     };
     notify(hub, kind, "info", &entity, text).await;

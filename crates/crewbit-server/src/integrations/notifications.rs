@@ -65,7 +65,7 @@ pub async fn raise(c: &mut SqliteConnection, a: &Alert, now: i64) -> Option<Stri
     .ok()?;
     // Keep the table bounded: the newest 500 (by last occurrence) survive.
     let _ = sqlx::query(
-        "DELETE FROM notifications WHERE id IN (SELECT id FROM notifications ORDER BY COALESCE(last_at, created_at) DESC, id DESC LIMIT -1 OFFSET 500)",
+        "DELETE FROM notifications WHERE id IN (SELECT id FROM notifications WHERE NOT (kind = 'crew.recruitment_requested' AND resolved_at IS NULL) ORDER BY COALESCE(last_at, created_at) DESC, id DESC LIMIT -1 OFFSET 500)",
     )
     .execute(&mut *c)
     .await;
