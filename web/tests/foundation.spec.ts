@@ -299,7 +299,9 @@ test('owner setup, session persistence and sign-in on mobile', async ({ page }) 
   }
   await page.locator('.task-title').filter({hasText:'Map blocked'}).click();
   await expect(modal.locator('.task-summary .pill.warning')).toBeVisible();
-  await modal.locator('.dialog-foot button').click();
+  await expect(modal.locator('[data-tc-summary]')).toBeVisible(); // the lazy panel (and its closed confirm dialog) is mounted: this is the case CI hit
+  // only the visible footer button: the lazy Task panel mounts its own closed confirmation <dialog> inside this modal
+  await modal.locator('.dialog-foot button:visible').click();
   await page.reload();
   const newTask = page.locator('.page-heading [data-action=newTask]');
   await newTask.click();
