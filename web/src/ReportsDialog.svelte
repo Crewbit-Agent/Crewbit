@@ -77,10 +77,10 @@
   <div class="dialog-head"><h2 id="rp-title">{heading}</h2><DialogClose {en}/></div>
   <div class="dialog-body"><div class="od-stack g12">
     {#if report}
-      <button type="button" class="btn quiet compact" data-rp-back on:click={back}>{t('Back','Kembali')}</button>
+      <button type="button" class="btn quiet compact rr-back" data-rp-back on:click={back}>{t('Back','Kembali')}</button>
     {:else if tabs.length}
-      <div class="nt-tablist" role="tablist" aria-label={t('Report view','Tampilan laporan')}>
-        {#each tabs as [k,a,b] (k)}<button type="button" role="tab" aria-selected={tab===k} data-rp-tab={k} on:click={()=>pick(k)}>{en?a:b}</button>{/each}</div>
+      <div class="nt-tabs"><div class="nt-tablist" role="tablist" aria-label={t('Report view','Tampilan laporan')}>
+        {#each tabs as [k,a,b] (k)}<button type="button" role="tab" aria-selected={tab===k} data-rp-tab={k} on:click={()=>pick(k)}>{en?a:b}</button>{/each}</div></div>
     {/if}
     {#if loading}<p role="status">{t('Loading…','Memuat…')}</p>
     {:else if error}<div class="empty" role="alert"><p>{error}</p><button type="button" class="btn secondary compact" on:click={back}>{t('Try again','Coba lagi')}</button></div>
