@@ -33,10 +33,18 @@ async fn json_of(r: axum::response::Response) -> Value {
     serde_json::from_slice(&b).unwrap_or(Value::Null)
 }
 fn build(config: &Config, pool: sqlx::SqlitePool, bin: &std::path::Path) -> axum::Router {
+    build_with_backoff(config, pool, bin, (150, 1200))
+}
+fn build_with_backoff(
+    config: &Config,
+    pool: sqlx::SqlitePool,
+    bin: &std::path::Path,
+    backoff_ms: (i64, i64),
+) -> axum::Router {
     let mut o = IntegrationOptions::new(config.master_key_file.clone());
     // An empty directory: no runtime CLI is found, exactly like a host without them.
     o.search_path = Some(bin.as_os_str().to_owned());
-    o.backoff_ms = (150, 1200);
+    o.backoff_ms = backoff_ms;
     build_app_with_integration_options(config, pool, o).layer(
         axum::extract::connect_info::MockConnectInfo(std::net::SocketAddr::from((
             [127, 0, 0, 1],
@@ -461,7 +469,15 @@ async fn missing_key_fails_closed_and_is_never_regenerated() {
 
 #[tokio::test]
 async fn failures_back_off_and_stale_config_cannot_overwrite() {
-    let h = harness().await;
+    let mut h = harness().await;
+    // A window that cannot lapse by itself: a slow machine must not turn "still backing off" into "expired" (#214). The
+    // test expires it explicitly instead of sleeping.
+    h.app = build_with_backoff(
+        &h.config,
+        h.pool.clone(),
+        &h.dir.join("bin"),
+        (60_000, 600_000),
+    );
     let (_, v) = h.ok("POST", "/api/v1/integrations", Some(json!({"kind":"webhooks","config":{"url":"http://127.0.0.1:1/hook","allow_local":true},"secret":SECRET}))).await;
     let id = v["id"].as_str().unwrap().to_owned();
     let (_, v) = h
@@ -477,7 +493,15 @@ async fn failures_back_off_and_stale_config_cannot_overwrite() {
         assert_eq!(s, StatusCode::TOO_MANY_REQUESTS, "{a}");
         assert!(v["retry_after_ms"].as_u64().unwrap() > 0);
     }
-    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    assert_eq!(
+        sqlx::query("UPDATE integrations SET next_retry_at = 0 WHERE id = ?1")
+            .bind(&id)
+            .execute(&h.pool)
+            .await
+            .unwrap()
+            .rows_affected(),
+        1
+    );
     let (s, v) = h
         .ok(
             "POST",
@@ -487,7 +511,7 @@ async fn failures_back_off_and_stale_config_cannot_overwrite() {
         .await;
     assert_eq!(s, StatusCode::OK);
     assert!(
-        v["retry_after_ms"].as_i64().unwrap() > 150,
+        v["retry_after_ms"].as_i64().unwrap() > 60_000,
         "second failure waits longer (exponential)"
     );
     // config edit: stale revision loses, fresh one resets state
