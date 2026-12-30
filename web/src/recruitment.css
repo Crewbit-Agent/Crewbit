@@ -28,3 +28,5 @@
 .rr-back{align-self:flex-start}
 
 @media (max-width:520px){.rr-facts{grid-template-columns:minmax(0,1fr)}.rr-facts dt{margin-block-start:6px}}
+.rr-tech>summary{cursor:pointer;color:var(--secondary);padding-block:8px}
+.rr-tech code{overflow-wrap:anywhere}

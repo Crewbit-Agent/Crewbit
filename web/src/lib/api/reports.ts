@@ -1,6 +1,7 @@
 // Crew report client (#216 Slice C). Reports are built by the backend from persisted records (or submitted by a Crew Member as
 // a claim); the owner reads, acknowledges and sets delivery preferences. Nothing here creates, edits or approves anything.
 import { apiRequest } from './auth';
+import { execStateLabel } from './crew';
 
 export type ReportType = 'progress' | 'completion' | 'shift_end' | 'blocker' | 'approval_request';
 export interface ReportSummary {
@@ -74,3 +75,47 @@ export const ROUTING: Record<ReportSummary['routing'], L> = {
 export const DELIVERY: Record<Delivery['state'], L> = {
   pending: ['Sending', 'Mengirim'], delivered: ['Delivered', 'Terkirim'], failed: ['Delivery failed', 'Pengiriman gagal'], unavailable: ['Channel unavailable', 'Saluran tidak tersedia'],
 };
+export const EVIDENCE: Record<string, L> = {
+  owner: ['Owner verification', 'Verifikasi pemilik'], artifact: ['File', 'Berkas'], commit: ['Commit', 'Commit'], test: ['Test', 'Pengujian'], note: ['Note', 'Catatan'],
+};
+const DELIVERY_ERRORS: Record<string, L> = {
+  CHANNEL_REMOVED: ['The channel was removed', 'Saluran sudah dihapus'],
+  CHANNEL_UNSUPPORTED: ['This channel cannot send reports', 'Saluran ini tidak dapat mengirim laporan'],
+  CHANNEL_NOT_CONNECTED: ['The channel is not connected', 'Saluran tidak terhubung'],
+  CREDENTIAL_REQUIRED: ['The channel needs a credential', 'Saluran memerlukan kredensial'],
+  VAULT_UNAVAILABLE: ['The secret store is unavailable', 'Penyimpanan rahasia tidak tersedia'],
+  DELIVERY_INTERRUPTED: ['Sending was interrupted by a restart and is not repeated', 'Pengiriman terputus karena restart dan tidak diulang'],
+  AUTH_FAILED: ['The channel rejected the credential', 'Saluran menolak kredensial'],
+  FORBIDDEN: ['The channel refused the request', 'Saluran menolak permintaan'],
+  RATE_LIMITED: ['The channel is limiting requests', 'Saluran membatasi permintaan'],
+  NOT_FOUND: ['The channel address was not found', 'Alamat saluran tidak ditemukan'],
+  SERVER_ERROR: ['The channel’s server reported an error', 'Server saluran melaporkan galat'],
+  ENDPOINT_UNREACHABLE: ['The channel could not be reached', 'Saluran tidak dapat dihubungi'],
+  ENDPOINT_BLOCKED: ['The channel address is not allowed', 'Alamat saluran tidak diizinkan'],
+  ENDPOINT_CONNECT_TIMEOUT: ['The channel did not respond in time', 'Saluran tidak merespons tepat waktu'],
+  ENDPOINT_TLS_TIMEOUT: ['The channel did not respond in time', 'Saluran tidak merespons tepat waktu'],
+  ENDPOINT_RESPONSE_TIMEOUT: ['The channel did not respond in time', 'Saluran tidak merespons tepat waktu'],
+  ENDPOINT_BODY_TIMEOUT: ['The channel did not respond in time', 'Saluran tidak merespons tepat waktu'],
+  TLS_CERTIFICATE_INVALID: ['The channel’s certificate is not trusted', 'Sertifikat saluran tidak tepercaya'],
+  TLS_HANDSHAKE_FAILED: ['A secure connection could not be established', 'Koneksi aman tidak dapat dibuat'],
+};
+/** Human text for a delivery error; the code itself stays available under the technical details. */
+export const deliveryError = (code: string, en: boolean) => DELIVERY_ERRORS[code]?.[en ? 0 : 1] ?? (en ? 'The channel reported an error' : 'Saluran melaporkan galat');
+/** Titles Crewbit generates are translated. Titles written by a Crew Member or taken from a Task are shown as stored. */
+export function reportTitle(title: string, en: boolean, source?: ReportSummary['source']): string {
+  if (en || source === 'submitted') return title;
+  const state = /^Execution (queued|running|completed|failed|cancelled|interrupted)$/.exec(title)?.[1];
+  if (state) return `Eksekusi ${execStateLabel(state, false).toLowerCase()}`;
+  if (title === 'End of working period') return 'Akhir periode kerja';
+  if (title === 'Task completed') return 'Task selesai';
+  if (source === 'recruitment' && title.startsWith('Recruitment approval: ')) return 'Persetujuan rekrutmen: ' + title.slice('Recruitment approval: '.length);
+  return title;
+}
+/** The two manager-availability notices are sentences Crewbit writes; anything else is returned unchanged. */
+export function reportNotice(summary: string, en: boolean): string {
+  if (en) return summary;
+  const held = /^(.*) is unavailable\. Reports sent to them are kept; nothing was rerouted\.$/.exec(summary)?.[1];
+  if (held !== undefined) return `${held === 'A manager' ? 'Seorang manajer' : held} tidak tersedia. Laporan yang dikirim kepadanya disimpan; tidak ada yang dialihkan.`;
+  const sent = /^(.*)'s manager is unavailable, so its reports come to you as configured\.$/.exec(summary)?.[1];
+  return sent === undefined ? summary : `Manajer ${sent} tidak tersedia, jadi laporannya dikirim kepada Anda sesuai konfigurasi.`;
+}

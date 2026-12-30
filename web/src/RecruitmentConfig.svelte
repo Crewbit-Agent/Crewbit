@@ -2,7 +2,7 @@
   // The backend's persisted configuration contract (#216): what was applied, what is only recorded, what is still to be
   // configured. Rendered verbatim from the response; nothing here is computed from the owner's selections.
   import Icon from './Icon.svelte';
-  import {postFieldLabel,type RConfiguration} from './lib/api/recruitment';
+  import {advisoryNote,postFieldLabel,type RConfiguration} from './lib/api/recruitment';
   export let c:RConfiguration;
   export let en=true;
   /** Display names for ids (integrations, Crew Members, Skills); the id itself is shown when a name is unknown. */
@@ -27,7 +27,7 @@
     </dl></div>
   {#if c.recorded_not_operational.tools.length||c.recorded_not_operational.knowledge_note_ids.length}
     <div data-rr-recorded><b>{en?'Recorded, not enforced':'Dicatat, tidak ditegakkan'}</b>
-      <p class="muted">{c.recorded_not_operational.reason}</p>
+      <p class="muted">{advisoryNote(c.recorded_not_operational.reason,en)}</p>
       <ul class="rr-list">{#if c.recorded_not_operational.tools.length}<li>Tools: {c.recorded_not_operational.tools.join(', ')}</li>{/if}{#if c.recorded_not_operational.knowledge_note_ids.length}<li>Knowledge: {c.recorded_not_operational.knowledge_note_ids.join(', ')}</li>{/if}</ul></div>
   {/if}
   <div data-rr-remaining><b>{en?'Still to configure':'Masih perlu diatur'}</b>
