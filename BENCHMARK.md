@@ -90,3 +90,16 @@ Baseline `d8c08e6` (Slice A merged). Apple M3 Pro, `npm run build`, `python3 scr
 | Release binary | 9,994,288 B | 9,994,288 B (the SPA is served from `web/dist`, not embedded) | — |
 
 New code is lazy (gzip): `RecruitmentReview` 15,540 B, shared `recruitment` client 3,201 B, `RecruitmentList` 2,758 B, `TaskRecruitment` 1,965 B, `RecruitmentGrant` 1,403 B plus one small `recruitment` stylesheet; none is in the initial bundle. No new dependency. Runtime cost: the Crew page issues one `GET /crew-recruitment?status=pending&limit=11` on mount; the Notification Modal issues one bounded `limit=100` list plus the project list only while a recruitment notice is on the page; the review loads one detail (+ integrations/Skills/Crew lists it already needed elsewhere) on open. There are no timers or polling for pending approvals; an idle page costs zero requests and zero tokens. Not measured: the 2 vCPU / 4 GB reference host and interaction latency at 100 pending requests (the list is keyset-paginated at ≤100 and was measured server-side in Slice A).
+
+## Hierarchical reporting, Slice C (#216)
+
+Apple M3 Pro (11 cores, 18 GiB), release build, macOS. The 2 vCPU / 4 GB reference host was **not** tested (#215). Times in ms; 10 reports per Crew Member.
+
+| Crew / reports | build total (per report) | idle pass | list | get | executive | manager | context | bytes/report |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 / 10 | 3.7 (0.37) | 0.26 | 0.14 | 0.04 | 0.3 | 0.2 | 0.3 | 819 |
+| 10 / 100 | 18.2 (0.18) | 0.29 | 0.23 | 0.04 | 0.9 | 0.9 | 0.3 | 1433 |
+| 50 / 500 | 103.4 (0.21) | 0.37 | 0.23 | 0.05 | 3.8 | 4.1 | 0.4 | 1572 |
+| 100 / 1000 | 226.7 (0.23) | 0.47 | 0.24 | 0.05 | 7.1 | 8.1 | 0.4 | 1695 |
+
+Release binary 10,210,288 B (+216,000). Initial JS gzip 135,655 B (+17; budget 150,000), CSS 39,399 B. Idle server with no Crew: RSS 12,976 KiB at 8 s and 9,760 KiB 60 s later, CPU 0.0 (not a five-minute idle measurement). Reporting issues no provider request and starts no new worker. The retention pass added after these measurements is one indexed delete per pass and was not re-measured separately.
