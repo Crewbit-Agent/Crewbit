@@ -8,6 +8,8 @@
 //!   Engine, Brain and Model attribution.
 //! * Everything fails closed: an Engine without a runner or without a usable scoped-provider mechanism never runs.
 pub mod context;
+pub mod discovery;
+pub mod ledger;
 
 /// Raise (or group) an in-app notification. In-app only: external routing is a separate, owner-configured step.
 pub async fn notify_pool(
@@ -112,6 +114,10 @@ pub(crate) struct Flow {
 
 pub struct Grant {
     pub exec_id: String,
+    /// Where this run is accounted: a Project execution or a Project Discovery turn (#226).
+    pub ledger: ledger::Ledger,
+    /// The Engine's final text, handed back by the runner.
+    reply: Mutex<Option<String>>,
     pub primary: Target,
     pub fallback: Option<Target>,
     pub deadline: Instant,
@@ -126,6 +132,38 @@ pub struct Grant {
     pub(crate) tool_calls: std::sync::atomic::AtomicUsize,
 }
 impl Grant {
+    #[allow(clippy::too_many_arguments)]
+    fn new(
+        exec_id: String,
+        ledger: ledger::Ledger,
+        primary: Target,
+        fallback: Option<Target>,
+        seconds: i64,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            exec_id,
+            ledger,
+            reply: Mutex::default(),
+            primary,
+            fallback,
+            deadline: Instant::now() + Duration::from_secs(u64::try_from(seconds).unwrap_or(600)),
+            cancelled: AtomicBool::new(false),
+            wake: Notify::new(),
+            flow: Mutex::default(),
+            settling: std::sync::atomic::AtomicUsize::new(0),
+            finishing: std::sync::atomic::AtomicUsize::new(0),
+            tool_calls: std::sync::atomic::AtomicUsize::new(0),
+        })
+    }
+    /// A runner reports the Engine's final answer here.
+    pub fn set_reply(&self, text: String) {
+        if let Ok(mut r) = self.reply.lock() {
+            *r = Some(text);
+        }
+    }
+    fn take_reply(&self) -> Option<String> {
+        self.reply.lock().ok().and_then(|mut r| r.take())
+    }
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::SeqCst);
         self.wake.notify_waiters();
@@ -192,6 +230,15 @@ fn digest(token: &str) -> String {
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Refusal(pub &'static str);
+
+pub(crate) struct Prepared {
+    pub crew: crewbit_store::repo::crew::CrewDetail,
+    pub engine_id: String,
+    pub engine_kind: String,
+    pub primary: Target,
+    pub fallback: Option<Target>,
+    pub compat: String,
+}
 
 pub struct StartRequest {
     pub crew_id: String,
@@ -346,54 +393,13 @@ impl Hub {
         })
     }
 
-    /// Validate everything an execution depends on, create it, and run it in the background.
+    /// Everything about a Crew Member that must hold before any Engine is started for it: enabled, configured, an
+    /// Engine that can be pinned to the Gateway, a connected Brain with the exact Model and a valid fallback.
     ///
     /// # Errors
-    /// A stable refusal code; nothing is created and nothing runs when any check fails.
-    pub async fn start(self: &Arc<Self>, r: StartRequest) -> Result<CrewExecution, Refusal> {
-        self.start_with(r, None).await
-    }
-
-    /// Owner-confirmed retry of a failed or interrupted execution: a **new** execution linked to the original through
-    /// `retry_of`, validated exactly like a fresh start (Crew, Engine, Brain, exact Model, project, limits) plus the
-    /// store's retry gate (same Crew and project, no possible side effects, no duplicate or runaway retries).
-    ///
-    /// # Errors
-    /// A stable refusal code; nothing is created and nothing runs when any check fails.
-    pub async fn retry(
-        self: &Arc<Self>,
-        original: &str,
-        r: StartRequest,
-    ) -> Result<CrewExecution, Refusal> {
-        self.start_with(r, Some(original.to_owned())).await
-    }
-
-    #[allow(clippy::too_many_lines)]
-    async fn start_with(
-        self: &Arc<Self>,
-        r: StartRequest,
-        retry_of: Option<String>,
-    ) -> Result<CrewExecution, Refusal> {
-        let limits = &r.limits;
-        if r.task.trim().is_empty() || r.task.len() > 8_000 {
-            return Err(Refusal("TASK_INVALID"));
-        }
-        if !(1..=86_400).contains(&limits.max_duration_s)
-            || !(1..=1000).contains(&limits.max_requests)
-            || !(1..=100_000_000).contains(&limits.max_tokens)
-            || !(0..=3).contains(&limits.max_fallbacks)
-        {
-            return Err(Refusal("LIMIT_INVALID"));
-        }
-        let project: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM projects WHERE id=?")
-            .bind(&r.project_id)
-            .fetch_one(&self.pool)
-            .await
-            .map_err(|_| Refusal("INTERNAL"))?;
-        if project == 0 {
-            return Err(Refusal("PROJECT_NOT_FOUND"));
-        }
-        let crew = CrewRepository::get(&self.pool, &r.crew_id)
+    /// A stable refusal code; nothing is created and nothing runs.
+    pub(crate) async fn prepare(&self, crew_id: &str) -> Result<Prepared, Refusal> {
+        let crew = CrewRepository::get(&self.pool, crew_id)
             .await
             .map_err(|_| Refusal("CREW_NOT_FOUND"))?;
         let m = &crew.member;
@@ -448,13 +454,96 @@ impl Hub {
             .compatibility
             .as_ref()
             .map_or_else(|| "unverified".to_owned(), |c| c.state.to_owned());
+        let engine_id = engine_id.clone();
+        Ok(Prepared {
+            engine_id,
+            engine_kind: engine.0,
+            primary,
+            fallback,
+            compat,
+            crew,
+        })
+    }
+
+    /// A fresh execution-scoped Gateway token for `grant`.
+    fn issue_token(&self, grant: &Arc<Grant>) -> String {
+        let token = format!(
+            "cbx_{}{}",
+            uuid::Uuid::new_v4().simple(),
+            uuid::Uuid::new_v4().simple()
+        );
+        if let Ok(mut g) = self.grants.lock() {
+            g.insert(digest(&token), grant.clone());
+        }
+        token
+    }
+
+    /// Validate everything an execution depends on, create it, and run it in the background.
+    ///
+    /// # Errors
+    /// A stable refusal code; nothing is created and nothing runs when any check fails.
+    pub async fn start(self: &Arc<Self>, r: StartRequest) -> Result<CrewExecution, Refusal> {
+        self.start_with(r, None).await
+    }
+
+    /// Owner-confirmed retry of a failed or interrupted execution: a **new** execution linked to the original through
+    /// `retry_of`, validated exactly like a fresh start (Crew, Engine, Brain, exact Model, project, limits) plus the
+    /// store's retry gate (same Crew and project, no possible side effects, no duplicate or runaway retries).
+    ///
+    /// # Errors
+    /// A stable refusal code; nothing is created and nothing runs when any check fails.
+    pub async fn retry(
+        self: &Arc<Self>,
+        original: &str,
+        r: StartRequest,
+    ) -> Result<CrewExecution, Refusal> {
+        self.start_with(r, Some(original.to_owned())).await
+    }
+
+    #[allow(clippy::too_many_lines)]
+    async fn start_with(
+        self: &Arc<Self>,
+        r: StartRequest,
+        retry_of: Option<String>,
+    ) -> Result<CrewExecution, Refusal> {
+        let limits = &r.limits;
+        if r.task.trim().is_empty() || r.task.len() > 8_000 {
+            return Err(Refusal("TASK_INVALID"));
+        }
+        if !(1..=86_400).contains(&limits.max_duration_s)
+            || !(1..=1000).contains(&limits.max_requests)
+            || !(1..=100_000_000).contains(&limits.max_tokens)
+            || !(0..=3).contains(&limits.max_fallbacks)
+        {
+            return Err(Refusal("LIMIT_INVALID"));
+        }
+        let project: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM projects WHERE id=?")
+            .bind(&r.project_id)
+            .fetch_one(&self.pool)
+            .await
+            .map_err(|_| Refusal("INTERNAL"))?;
+        if project == 0 {
+            return Err(Refusal("PROJECT_NOT_FOUND"));
+        }
+        let Prepared {
+            crew,
+            engine_id,
+            engine_kind,
+            primary,
+            fallback,
+            compat,
+        } = self.prepare(&r.crew_id).await?;
+        let m = &crew.member;
+        let (Some(brain_id), Some(model)) = (&m.brain_integration_id, &m.brain_model) else {
+            return Err(Refusal("CREW_NOT_CONFIGURED"));
+        };
         let new = NewExecution {
             crew_id: m.id.clone(),
             crew_name: m.name.clone(),
             project_id: r.project_id.clone(),
             task_ref: r.task_ref.clone(),
             engine_integration_id: engine_id.clone(),
-            engine_kind: engine.0.clone(),
+            engine_kind: engine_kind.clone(),
             brain_integration_id: brain_id.clone(),
             model: model.clone(),
             fallback_enabled: fallback.is_some(),
@@ -490,38 +579,25 @@ impl Hub {
             &self.pool,
             &exec.id,
             "engine_selected",
-            &serde_json::json!({"engine_integration_id":engine_id,"engine_kind":engine.0}),
+            &serde_json::json!({"engine_integration_id":engine_id,"engine_kind":engine_kind}),
         )
         .await;
         let _ = CrewExecRepository::event(&self.pool, &exec.id, "brain_model_selected", &serde_json::json!({"brain_integration_id":brain_id,"model":model,
             "fallback": fallback.as_ref().map(|t| serde_json::json!({"brain_integration_id":t.integration_id,"model":t.model}))})).await;
-        let Some(runner) = self.runner(&engine.0) else {
+        let Some(runner) = self.runner(&engine_kind) else {
             return Err(Refusal("ENGINE_RUNNER_UNAVAILABLE"));
         };
         let protocol = primary.protocol;
-        let grant = Arc::new(Grant {
-            exec_id: exec.id.clone(),
+        let grant = Grant::new(
+            exec.id.clone(),
+            ledger::Ledger::Execution,
             primary,
             fallback,
-            deadline: Instant::now()
-                + Duration::from_secs(u64::try_from(r.limits.max_duration_s).unwrap_or(600)),
-            cancelled: AtomicBool::new(false),
-            wake: Notify::new(),
-            flow: Mutex::default(),
-            settling: std::sync::atomic::AtomicUsize::new(0),
-            finishing: std::sync::atomic::AtomicUsize::new(0),
-            tool_calls: std::sync::atomic::AtomicUsize::new(0),
-        });
-        let token = format!(
-            "cbx_{}{}",
-            uuid::Uuid::new_v4().simple(),
-            uuid::Uuid::new_v4().simple()
+            r.limits.max_duration_s,
         );
-        if let Ok(mut g) = self.grants.lock() {
-            g.insert(digest(&token), grant.clone());
-        }
+        let token = self.issue_token(&grant);
         // Crew Context Assembly: identity, hierarchy, relevant assigned Skills/Knowledge, authorised tools; bounded.
-        let tool_names = tools::planned(&self.pool, &m.id, &engine.0).await;
+        let tool_names = tools::planned(&self.pool, &m.id, &engine_kind).await;
         let continuation = self.continuation_for(r.task_ref.as_deref()).await;
         let task = if let Ok(a) = context::assemble(
             &self.pool,
@@ -677,11 +753,11 @@ impl Hub {
     /// # Errors
     /// `NotFound` for an unknown id.
     pub async fn cancel(&self, id: &str) -> Result<String, Refusal> {
-        let running = self
-            .grants
-            .lock()
-            .ok()
-            .and_then(|g| g.values().find(|x| x.exec_id == id).cloned());
+        let running = self.grants.lock().ok().and_then(|g| {
+            g.values()
+                .find(|x| x.ledger == ledger::Ledger::Execution && x.exec_id == id)
+                .cloned()
+        });
         if let Some(g) = running {
             g.cancel();
             return Ok("cancelling".into());

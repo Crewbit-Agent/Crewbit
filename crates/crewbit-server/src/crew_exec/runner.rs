@@ -11,7 +11,8 @@
 //! The Engine runs in its own process group. Whenever the run future ends or is dropped (success, failure, cancel,
 //! timeout), the guard kills the whole group and deletes the runtime root. After a server crash, [`sweep_stale`]
 //! removes leftovers (and still-running orphans, when they can be positively identified) on the next start.
-use super::{RunCtx, RunFuture, RunOutcome, Runner};
+use super::ledger::Ledger;
+use super::{Grant, RunCtx, RunFuture, RunOutcome, Runner};
 use serde_json::{Value, json};
 use sqlx::SqlitePool;
 use std::ffi::{OsStr, OsString};
@@ -456,16 +457,15 @@ impl ProcessRunner {
         (dir.starts_with(&base) && dir.is_dir()).then_some(dir)
     }
 
-    async fn event(&self, id: &str, kind: &'static str, d: Value) {
-        let _ = crewbit_store::repo::crew_exec::CrewExecRepository::event(&self.pool, id, kind, &d)
-            .await;
+    async fn event(&self, g: &Grant, kind: &'static str, d: Value) {
+        let _ = g.ledger.event(&self.pool, &g.exec_id, kind, &d).await;
     }
 
     #[allow(clippy::too_many_lines)]
     async fn execute(&self, ctx: RunCtx) -> RunOutcome {
         let id = ctx.exec.id.clone();
         if self.kind == Kind::Codex && ctx.protocol != "openai" {
-            self.event(&id, "engine_start_refused", json!({"code":"ENGINE_BRAIN_PROTOCOL_UNSUPPORTED","reason":"Codex speaks the OpenAI Responses API; the assigned Brain uses another API."})).await;
+            self.event(&ctx.grant, "engine_start_refused", json!({"code":"ENGINE_BRAIN_PROTOCOL_UNSUPPORTED","reason":"Codex speaks the OpenAI Responses API; the assigned Brain uses another API."})).await;
             return RunOutcome::Failed("ENGINE_BRAIN_PROTOCOL_UNSUPPORTED");
         }
         let Some(bin) = self
@@ -474,24 +474,32 @@ impl ProcessRunner {
             .or_else(|| find_binary(self.kind.binary(), self.search_path.as_deref()))
         else {
             self.event(
-                &id,
+                &ctx.grant,
                 "engine_start_refused",
                 json!({"code":"ENGINE_BINARY_NOT_FOUND"}),
             )
             .await;
             return RunOutcome::Failed("ENGINE_BINARY_NOT_FOUND");
         };
-        let Some(workdir) = self.workdir(&ctx.exec.project_id).await else {
+        let layout = Layout {
+            root: exec_root(&self.data_dir).join(&id),
+        };
+        // A discovery turn has no Project: the Engine works in an empty private directory of its own.
+        let discovery = ctx.grant.ledger == Ledger::Discovery;
+        let workdir = if discovery {
+            let empty = layout.root.join("work");
+            private_dir(&empty).ok().map(|()| empty)
+        } else {
+            self.workdir(&ctx.exec.project_id).await
+        };
+        let Some(workdir) = workdir else {
             self.event(
-                &id,
+                &ctx.grant,
                 "engine_start_refused",
                 json!({"code":"PROJECT_DIR_UNAVAILABLE"}),
             )
             .await;
             return RunOutcome::Failed("PROJECT_DIR_UNAVAILABLE");
-        };
-        let layout = Layout {
-            root: exec_root(&self.data_dir).join(&id),
         };
         let mut cleanup = Cleanup {
             pgid: None,
@@ -525,7 +533,7 @@ impl ProcessRunner {
             .process_group(0);
         let Ok(mut child) = cmd.spawn() else {
             self.event(
-                &id,
+                &ctx.grant,
                 "engine_start_failed",
                 json!({"code":"ENGINE_START_FAILED"}),
             )
@@ -536,7 +544,7 @@ impl ProcessRunner {
         if let Some(p) = cleanup.pgid {
             record_group(&layout.root, p);
         }
-        self.event(&id, "engine_started", json!({"engine_kind":self.kind.engine_kind(),"working_dir":"project","process_group":true})).await;
+        self.event(&ctx.grant, "engine_started", json!({"engine_kind":self.kind.engine_kind(),"working_dir":"project","process_group":true})).await;
         let (Some(so), Some(se)) = (child.stdout.take(), child.stderr.take()) else {
             return RunOutcome::Failed("ENGINE_START_FAILED");
         };
@@ -570,19 +578,28 @@ impl ProcessRunner {
         }
         let (out, err) = (out.await.unwrap_or_default(), err.await.unwrap_or_default());
         let ok = status.as_ref().is_ok_and(std::process::ExitStatus::success);
+        // Discovery text is the conversation itself: it is handed back to be stored as a message, never logged.
+        if discovery && ok && out.parsed {
+            ctx.grant.set_reply(redact(&out.text, &token));
+        }
+        let excerpt = if discovery {
+            String::new()
+        } else {
+            redact(&out.text, &token)
+        };
         self.event(
-            &id,
+            &ctx.grant,
             "engine_output",
-            json!({"excerpt": redact(&out.text, &token), "truncated": out.overflowed}),
+            json!({"excerpt": excerpt, "truncated": out.overflowed}),
         )
         .await;
         if ok {
-            self.event(&id, "engine_exited", json!({"success":true}))
+            self.event(&ctx.grant, "engine_exited", json!({"success":true}))
                 .await;
             RunOutcome::Completed
         } else {
             let code = status.ok().and_then(|s| s.code());
-            self.event(&id, "engine_exited", json!({"success":false,"exit_code":code,"stderr_tail":redact(err.trim_end(), &token)})).await;
+            self.event(&ctx.grant, "engine_exited", json!({"success":false,"exit_code":code,"stderr_tail": if discovery { String::new() } else { redact(err.trim_end(), &token) }})).await;
             RunOutcome::Failed("ENGINE_EXIT_NONZERO")
         }
     }

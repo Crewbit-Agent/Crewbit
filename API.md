@@ -325,3 +325,22 @@ Owner session required; the two writes also require CSRF.
 - `GET|PUT /api/v1/crew/{id}/report-policy`: delivery switches and `manager_unavailable` (`hold`|`owner`), optimistic `row_version`. Switches never disable approval requests or safety escalations.
 
 No endpoint creates, edits or deletes a report. Engine tool `crewbit_report_submit` accepts `report_type` `progress`|`blocker` plus title, severity and summary; identity, Project, Task and recipient come from the execution, and unknown fields are refused (`REPORT_FIELD_NOT_ALLOWED`). Schemas: `contracts/openapi.json`.
+
+### Project Discovery (#226, Slice A)
+Owner session on every route, CSRF on every change. Base `/api/v1/discovery`; shapes in `contracts/openapi.json`.
+
+| Route | Purpose |
+|---|---|
+| `GET /crew` | Crew Members with eligibility, reason code, busy flag and relevant Skills |
+| `GET, POST /sessions` | list drafts; create (starts nothing) |
+| `GET, PATCH, DELETE /sessions/{id}` | state and budget; edit or mark ready; delete content |
+| `PUT /sessions/{id}/budget` | cumulative turns, requests, tokens |
+| `GET, POST /sessions/{id}/messages` | paged history; send (`client_id` de-duplicates, `conversation_revision` must match) |
+| `POST /sessions/{id}/cancel` | cancel the active turn |
+| `POST /sessions/{id}/turns/{turn}/retry` | answer an unanswered latest message again (at most 3) |
+| `GET /sessions/{id}/turns/{turn}/events` | turn audit trail |
+| `GET, PUT /sessions/{id}/brief` | current brief and proposal; owner save (`expected_revision`) |
+| `GET /sessions/{id}/brief/revisions` | history |
+| `POST /sessions/{id}/brief/accept`, `/reject` | apply named sections (`overwrite_owner_edits` to replace owner-written ones) or discard |
+
+A refusal carries its stable code in `field_errors[0].code` (for example `ENGINE_PLANNING_BOUNDARY_UNVERIFIED`, `CREW_BUSY`, `DISCOVERY_BUDGET_EXHAUSTED`, `OWNER_EDIT_CONFLICT`).

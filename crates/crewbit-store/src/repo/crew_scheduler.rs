@@ -373,7 +373,8 @@ impl CrewSchedulerRepository {
         .fetch_one(&mut *tx)
         .await?;
         let crew_exec: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM crew_executions WHERE crew_id=? AND state IN ('queued','running')",
+            "SELECT (SELECT COUNT(*) FROM crew_executions WHERE crew_id=?1 AND state IN ('queued','running'))
+                  + (SELECT COUNT(*) FROM discovery_turns WHERE crew_id=?1 AND state IN ('queued','running'))",
         )
         .bind(r.crew_id)
         .fetch_one(&mut *tx)

@@ -77,3 +77,14 @@ New routes are owner-only reads (`GET …/progress/revisions/{revision}`; `execu
 - A Model cannot choose author, recipient, Project or Task, and cannot set approval or completion types.
 - Reports, escalations and acknowledgement grant no permission and approve nothing.
 - The report API is owner-only with CSRF on writes. External sends reuse the existing outbound client and encrypted vault; a disabled, removed or unconnected channel is recorded as unavailable and no other channel is substituted. Reports are kept whatever the transport does.
+
+## Project Discovery boundary (#226)
+Enforced by the backend, not by the prompt:
+- Only Engines with a verified planning boundary start: OpenCode (every native tool denied, verified with the installed binary). Codex and others are refused (`ENGINE_PLANNING_BOUNDARY_UNVERIFIED`).
+- The Engine works in an empty private directory; no repository or Project files.
+- The only Crewbit tool is `crewbit_brief_propose`, which stores a strictly validated proposal. All other tool names are refused and logged.
+- A proposal never changes the current brief and cannot confirm a decision.
+- Messages, titles and brief text that look like credentials are refused; a reply that does is withheld. Conversation text is not written to event logs.
+- Repository configuration is stored as intent (`owner/name`, no URLs); nothing contacts GitHub.
+
+Limits: the Engine process runs with the server's OS user; isolation is by configuration and environment, not an OS sandbox. The prompt is passed to the Engine as a process argument, as for executions, so it is visible to other processes of the same user.

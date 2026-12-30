@@ -9,6 +9,8 @@
     clippy::too_many_lines,
     clippy::needless_pass_by_value
 )]
+use super::discovery;
+use super::ledger::Ledger;
 use super::{Grant, Hub};
 use crewbit_core::agent::engine_caps;
 use crewbit_store::KnowledgeRepository;
@@ -409,6 +411,10 @@ async fn context(hub: &Hub, g: &Grant) -> Option<(Ctx, String, String)> {
 
 /// Names of the tools this execution may use right now (listing == permission; unlisted tools are refused).
 pub async fn visible(hub: &Hub, g: &Grant) -> Vec<&'static str> {
+    // Planning only (#226): a discovery turn can propose a brief and nothing else.
+    if g.ledger == Ledger::Discovery {
+        return vec![discovery::BRIEF_TOOL];
+    }
     let Some((ctx, kind, _)) = context(hub, g).await else {
         return Vec::new();
     };
@@ -459,6 +465,9 @@ pub async fn planned(
 }
 
 pub async fn list(hub: &Hub, g: &Grant) -> Value {
+    if g.ledger == Ledger::Discovery {
+        return json!({"tools": [discovery::brief_tool()]});
+    }
     let names = visible(hub, g).await;
     let tools: Vec<Value> = catalogue()
         .into_iter()
@@ -494,6 +503,9 @@ async fn notify(
 /// Outcome of a tool call: `(is_error, json)`.
 pub async fn call(hub: &Hub, g: &Grant, name: &str, args: &Value) -> (bool, Value) {
     let started = g.tool_calls.fetch_add(1, SeqCst);
+    if g.ledger == Ledger::Discovery {
+        return discovery::propose_brief(hub, g, args, started).await;
+    }
     let (is_err, value, target) = run(hub, g, name, args, started).await;
     let mut text = value.to_string();
     if text.len() > MAX_RESULT {
@@ -849,6 +861,9 @@ async fn announce(hub: &Hub, name: &str, who: &str, v: &Value) {
 /// A tool that is not on the caller's authorised list: refused (and recorded) without being executed. A tool that
 /// exists but is not authorised is indistinguishable from an unknown one to the Engine.
 pub async fn call_refused(hub: &Hub, g: &Grant, name: &str) -> (bool, Value) {
+    if g.ledger == Ledger::Discovery {
+        return discovery::refuse(hub, g, name).await;
+    }
     g.tool_calls.fetch_add(1, SeqCst);
     if let Some((ctx, _, _)) = context(hub, g).await {
         let known = catalogue().iter().any(|t| t.name == name);

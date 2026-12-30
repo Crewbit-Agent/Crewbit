@@ -4,6 +4,819 @@
  */
 
 export interface paths {
+    "/api/v1/discovery/crew": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Owner-only: Crew Members with discovery eligibility; none is preselected */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Crew */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items: components["schemas"]["DiscoveryCrew"][];
+                        };
+                    };
+                };
+                /** @description Problem; field_errors[0].code carries the stable discovery code */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/discovery/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Owner-only: list discovery drafts, newest first */
+        get: {
+            parameters: {
+                query?: {
+                    offset?: number;
+                    limit?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Page */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items: components["schemas"]["DiscoverySession"][];
+                        };
+                    };
+                };
+                /** @description Problem; field_errors[0].code carries the stable discovery code */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /** Owner-only: create a draft (starts nothing) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["DiscoveryConfig"];
+                };
+            };
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DiscoverySession"];
+                    };
+                };
+                /** @description Problem; field_errors[0].code carries the stable discovery code */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/discovery/sessions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Owner-only: draft state, latest turn and budget */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Draft */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DiscoverySessionView"];
+                    };
+                };
+                /** @description Problem; field_errors[0].code carries the stable discovery code */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        /** Owner-only: delete draft content; execution records stay */
+        delete: {
+            parameters: {
+                query: {
+                    row_version: number;
+                };
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Deleted */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Problem; field_errors[0].code carries the stable discovery code */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        /** Owner-only: edit configuration or mark ready for review */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        row_version: number;
+                        review_ready?: boolean;
+                        config: components["schemas"]["DiscoveryConfig"];
+                    };
+                };
+            };
+            responses: {
+                /** @description Draft */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DiscoverySessionView"];
+                    };
+                };
+                /** @description Problem; field_errors[0].code carries the stable discovery code */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        trace?: never;
+    };
+    "/api/v1/discovery/sessions/{id}/budget": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Owner-only: set the cumulative discovery budget */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        row_version: number;
+                        max_turns: number;
+                        max_requests: number;
+                        max_tokens: number;
+                    };
+                };
+            };
+            responses: {
+                /** @description Draft */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DiscoverySessionView"];
+                    };
+                };
+                /** @description Problem; field_errors[0].code carries the stable discovery code */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/discovery/sessions/{id}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Owner-only: conversation page, oldest first */
+        get: {
+            parameters: {
+                query?: {
+                    before?: number;
+                    limit?: number;
+                };
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Messages */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items: components["schemas"]["DiscoveryMessage"][];
+                        };
+                    };
+                };
+                /** @description Problem; field_errors[0].code carries the stable discovery code */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /** Owner-only: send a message and have the Crew answer; a repeated client_id returns the same turn (200) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        content: string;
+                        client_id: string;
+                        conversation_revision: number;
+                        /** @enum {string} */
+                        intent?: "chat" | "brief";
+                    };
+                };
+            };
+            responses: {
+                /** @description Duplicate submission */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            turn: components["schemas"]["DiscoveryTurn"];
+                            duplicate: boolean;
+                        };
+                    };
+                };
+                /** @description Accepted */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            turn: components["schemas"]["DiscoveryTurn"];
+                            duplicate: boolean;
+                        };
+                    };
+                };
+                /** @description Problem; field_errors[0].code carries the stable discovery code */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/discovery/sessions/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Owner-only: cancel the active turn */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Cancelling */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            turn_id: string;
+                        };
+                    };
+                };
+                /** @description Problem; field_errors[0].code carries the stable discovery code */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/discovery/sessions/{id}/turns/{turn}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Owner-only: retry an unanswered message */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    turn: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Accepted */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            turn: components["schemas"]["DiscoveryTurn"];
+                            duplicate: boolean;
+                        };
+                    };
+                };
+                /** @description Problem; field_errors[0].code carries the stable discovery code */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/discovery/sessions/{id}/turns/{turn}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Owner-only: append-only turn events */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    turn: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Events */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items: {
+                                sequence: number;
+                                execution_id: string;
+                                crew_id: string;
+                                kind: string;
+                                detail: string;
+                                occurred_at: number;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Problem; field_errors[0].code carries the stable discovery code */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/discovery/sessions/{id}/brief": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Owner-only: current brief and pending proposal */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Brief */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProjectBriefView"];
+                    };
+                };
+                /** @description Problem; field_errors[0].code carries the stable discovery code */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        /** Owner-only: save the owner's brief */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        expected_revision: number;
+                        brief: components["schemas"]["ProjectBrief"];
+                    };
+                };
+            };
+            responses: {
+                /** @description Brief */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProjectBriefView"];
+                    };
+                };
+                /** @description Problem; field_errors[0].code carries the stable discovery code */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/discovery/sessions/{id}/brief/revisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Owner-only: earlier brief revisions */
+        get: {
+            parameters: {
+                query?: {
+                    before?: number;
+                };
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Revisions */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items: components["schemas"]["ProjectBriefRevision"][];
+                        };
+                    };
+                };
+                /** @description Problem; field_errors[0].code carries the stable discovery code */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/discovery/sessions/{id}/brief/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Owner-only: apply named sections of the proposal */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        proposal_revision: number;
+                        expected_revision: number;
+                        sections: ("overview" | "objectives" | "requirements" | "features" | "technical" | "planning" | "decisions")[];
+                        overwrite_owner_edits?: boolean;
+                    };
+                };
+            };
+            responses: {
+                /** @description Brief */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProjectBriefView"];
+                    };
+                };
+                /** @description Problem; field_errors[0].code carries the stable discovery code */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/discovery/sessions/{id}/brief/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Owner-only: reject the proposal */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        proposal_revision: number;
+                    };
+                };
+            };
+            responses: {
+                /** @description Brief */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProjectBriefView"];
+                    };
+                };
+                /** @description Problem; field_errors[0].code carries the stable discovery code */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/crew-reports": {
         parameters: {
             query?: never;
@@ -6781,6 +7594,168 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        DiscoveryStartingPoint: {
+            /** @enum {string} */
+            kind: "blank" | "template" | "project";
+            id?: string;
+            name?: string;
+        };
+        DiscoveryRepositoryIntent: {
+            /** @enum {string} */
+            kind: "none" | "existing" | "new";
+            name?: string;
+        };
+        DiscoverySession: {
+            id: string;
+            crew_id: string;
+            title: string;
+            skill_ids: string[];
+            starting_point: components["schemas"]["DiscoveryStartingPoint"];
+            repository_intent: components["schemas"]["DiscoveryRepositoryIntent"];
+            review_ready: boolean;
+            conversation_revision: number;
+            brief_revision: number;
+            row_version: number;
+            created_at: number;
+            updated_at: number;
+        };
+        DiscoveryTurn: {
+            id: string;
+            session_id: string;
+            message_seq: number;
+            /** @enum {string} */
+            intent: "chat" | "brief";
+            crew_id: string;
+            crew_name: string;
+            engine_integration_id: string;
+            engine_kind: string;
+            brain_integration_id: string;
+            model: string;
+            fallback_brain_integration_id: string | null;
+            fallback_model: string | null;
+            fallback_used: boolean;
+            /** @enum {string} */
+            state: "queued" | "running" | "completed" | "failed" | "cancelled" | "interrupted";
+            outcome_code: string | null;
+            max_duration_s: number;
+            max_requests: number;
+            max_tokens: number;
+            provider_requests: number;
+            input_tokens: number;
+            output_tokens: number;
+            /** @enum {string} */
+            usage_basis: "measured" | "partial" | "unavailable";
+            created_at: number;
+            started_at: number | null;
+            finished_at: number | null;
+            retry_of: string | null;
+        };
+        DiscoveryBudget: {
+            max_turns: number;
+            max_requests: number;
+            max_tokens: number;
+            used_turns: number;
+            used_requests: number;
+            used_tokens: number;
+        };
+        DiscoverySessionView: {
+            /** @enum {string} */
+            state: "draft" | "processing" | "ready" | "failed" | "cancelled" | "interrupted" | "ready_for_review";
+            session: components["schemas"]["DiscoverySession"];
+            latest_turn: components["schemas"]["DiscoveryTurn"] | null;
+            budget: components["schemas"]["DiscoveryBudget"];
+        };
+        DiscoveryMessage: {
+            seq: number;
+            /** @enum {string} */
+            role: "owner" | "crew";
+            content: string;
+            turn_id: string | null;
+            created_at: number;
+        };
+        DiscoveryCrew: {
+            id: string;
+            name: string;
+            role: string;
+            model: string | null;
+            engine_integration_id: string | null;
+            brain_integration_id: string | null;
+            eligible: boolean;
+            reason: string | null;
+            busy: boolean;
+            relevant_skills: string[];
+        };
+        ProjectBrief: {
+            overview?: {
+                name?: string;
+                description?: string;
+                problem?: string;
+                vision?: string;
+                target_users?: string[];
+            };
+            objectives?: {
+                business?: string[];
+                user?: string[];
+                success_criteria?: string[];
+            };
+            requirements?: {
+                functional?: string[];
+                non_functional?: string[];
+                constraints?: string[];
+                exclusions?: string[];
+            };
+            features?: {
+                title?: string;
+                /** @enum {string} */
+                priority?: "" | "must" | "should" | "could";
+                behaviour?: string;
+            }[];
+            technical?: {
+                architecture?: string;
+                technology?: string[];
+                platforms?: string[];
+                deployment?: string;
+                integrations?: string[];
+            };
+            planning?: {
+                milestones?: string[];
+                risks?: string[];
+                assumptions?: string[];
+                dependencies?: string[];
+                open_questions?: string[];
+                next_steps?: string[];
+            };
+            decisions?: {
+                text?: string;
+                /** @enum {string} */
+                status?: "confirmed" | "recommended" | "unresolved";
+            }[];
+        };
+        ProjectBriefRevision: {
+            revision: number;
+            /** @enum {string} */
+            source: "owner" | "crew";
+            /** @enum {string} */
+            status: "current" | "superseded" | "proposed" | "accepted" | "rejected";
+            base_revision: number;
+            brief: components["schemas"]["ProjectBrief"];
+            owner_sections: string[];
+            turn_id: string | null;
+            created_at: number;
+        };
+        ProjectBriefView: {
+            current: components["schemas"]["ProjectBriefRevision"] | null;
+            proposal: components["schemas"]["ProjectBriefRevision"] | null;
+            changed_sections: string[];
+            owner_edit_conflicts: string[];
+        };
+        DiscoveryConfig: {
+            crew_id: string;
+            title?: string;
+            skill_ids?: string[];
+            starting_point?: components["schemas"]["DiscoveryStartingPoint"];
+            repository_intent?: components["schemas"]["DiscoveryRepositoryIntent"];
+        };
         CrewReport: {
             id: string;
             /** @enum {string} */

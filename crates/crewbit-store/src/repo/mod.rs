@@ -14,6 +14,8 @@ pub mod crew_recovery;
 pub mod crew_reports;
 pub mod crew_schedule;
 pub mod crew_scheduler;
+pub mod discovery;
+pub mod discovery_brief;
 pub mod events;
 pub mod execution;
 pub mod integrations;

@@ -76,6 +76,12 @@ pub async fn build_app_runtime(
     {
         tracing::warn!(error = ?error, "recruitment notification recovery failed; will retry on next start");
     }
+    // A discovery turn cannot survive the process that ran it: it is interrupted, never re-run.
+    if let Err(error) =
+        crewbit_store::repo::discovery::DiscoveryRepository::interrupt_open(&store.pool).await
+    {
+        tracing::warn!(error = ?error, "discovery turn recovery failed; will retry on next start");
+    }
     Ok(build_parts(
         config,
         store.pool,
