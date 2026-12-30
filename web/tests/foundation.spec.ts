@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import {execFileSync} from 'node:child_process';
 import AxeBuilder from '@axe-core/playwright';
 import {registerUiRegressionTests, openProjects} from './ui-regressions';
@@ -73,6 +73,14 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
 
 // One disposable owner per Rust test server, including replacement workers.
 const ownerSecret=process.env.CREWBIT_E2E_OWNER!;
+// The mobile bottom bar hides while a field has focus and fades back in 350 ms after focus leaves. A colour-contrast scan
+// that lands inside that fade measures half-transparent colours, so wait for the bar to leave the keyboard state and for
+// its transition to finish before scanning (#219).
+async function navAtRest(page: Page) {
+  await expect(page.locator('.bottom-nav')).toHaveAttribute('data-keyboard', 'false');
+  await settled(page);
+}
+
 test('owner setup, session persistence and sign-in on mobile', async ({ page }) => {
   // This single test walks owner setup, the project wizard, board, studio and wiki flows (~550 lines). Measured duration: 17.2 s
   // locally (20 runs, +/-0.1 s) and 22 s on CI, against the 30 s default; one CI run reached 32 s on a slow runner and was cut
@@ -179,6 +187,7 @@ test('owner setup, session persistence and sign-in on mobile', async ({ page }) 
   await expect(page.locator('.pop-project')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.locator('.project-card .ib')).toBeFocused();
+  await navAtRest(page);
   expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
   if (shell || matrix) {
     await (await import('./compare-shell')).compareShell(page,true,'projects');
@@ -188,6 +197,7 @@ test('owner setup, session persistence and sign-in on mobile', async ({ page }) 
   await expect(page.locator('.metrics .stat-tile')).toHaveCount(4);
   await expect(page.locator('.attention .count')).toHaveText('0');
   await expect(page.locator('.overview .pill.success').first()).toContainText(/Active|Aktif/);
+  await navAtRest(page);
   expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
   if (shell || matrix) {
     await (await import('./compare-shell')).compareShell(page,true);
