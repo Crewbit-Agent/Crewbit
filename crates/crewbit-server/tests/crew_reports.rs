@@ -786,3 +786,161 @@ async fn external_delivery_records_only_transport_evidence_and_never_falls_back(
         "the report is kept whatever the transport did"
     );
 }
+
+#[tokio::test]
+async fn completion_shift_end_budget_and_interrupted_delivery_are_each_reported_once() {
+    let h = harness().await;
+    let c = h.crew("Ana", None).await;
+    h.task("t1", "p1", Some(&c)).await;
+    let ex = finished(&h, &c, "p1", Some("t1"), "completed", None, "none", 10).await;
+    let p = TaskProgressRepository::ensure(&h.pool, "t1", now())
+        .await
+        .unwrap();
+    let steps: Vec<String> = p.steps.iter().map(|s| s.id.clone()).collect();
+    let steps = if steps.is_empty() {
+        sqlx::query("UPDATE roadmap_tasks SET acceptance_json='[\"It works\"]' WHERE id='t1'")
+            .execute(&h.pool)
+            .await
+            .unwrap();
+        let p = TaskProgressRepository::ensure(&h.pool, "t1", now())
+            .await
+            .unwrap();
+        p.steps.iter().map(|s| s.id.clone()).collect()
+    } else {
+        steps
+    };
+    let p = TaskProgressRepository::verify(
+        &h.pool,
+        "t1",
+        &steps,
+        &[],
+        true,
+        None,
+        "owner",
+        None,
+        now(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(p.continuation, "complete");
+
+    // a working period that ended, with one settled automatic execution
+    let at = now() + 5;
+    sqlx::query("INSERT INTO crew_dispatch_intents(id,crew_id,project_id,task_id,trigger,eval_id,policy_revision,schedule_row_version,idempotency_key,state,execution_id,settled_at,created_at,updated_at) VALUES('i1',?,'p1','t1','heartbeat','e1',1,1,'k1','dispatched',?,?,?,?)")
+        .bind(&c).bind(&ex).bind(at).bind(at).bind(at).execute(&h.pool).await.unwrap();
+    sqlx::query("INSERT INTO crew_budget_ledger(crew_id,period_start,period_end,intent_id,state,requests,tokens,fallbacks,created_at) VALUES(?,?,?,'i1','settled',1,20,0,?)")
+        .bind(&c).bind(at - 1000).bind(at).bind(at).execute(&h.pool).await.unwrap();
+    finished(
+        &h,
+        &c,
+        "p1",
+        None,
+        "failed",
+        Some("TASK_BUDGET_TOKENS"),
+        "none",
+        0,
+    )
+    .await;
+
+    let hub = hub(&h);
+    Repo::sync(&h.pool, now() + 60_000).await.unwrap();
+    reports::process(&hub).await;
+    let rows = all(&h).await;
+    let kinds = |k: &str| rows.iter().filter(|r| r.report_type == k).count();
+    assert_eq!(kinds("completion"), 1);
+    assert_eq!(kinds("shift_end"), 1);
+    let done = rows.iter().find(|r| r.report_type == "completion").unwrap();
+    assert_eq!(done.body()["task_usage"]["input_tokens"], 10);
+    assert!(
+        rows.iter()
+            .any(|r| r.escalation.as_deref() == Some("budget_exhausted")),
+        "{:?}",
+        rows.iter()
+            .map(|r| (&r.report_type, &r.escalation))
+            .collect::<Vec<_>>()
+    );
+
+    // a delivery cut off by a restart is recorded as failed and never silently resent
+    sqlx::query("INSERT INTO crew_report_deliveries(report_id,integration_id,transport,state,updated_at) VALUES(?,'x','webhook','pending',1)")
+        .bind(&done.id)
+        .execute(&h.pool)
+        .await
+        .unwrap();
+    reports::startup(&hub).await;
+    let (state, code) = delivered(&h, &done.id).await;
+    assert_eq!(state, "failed");
+    assert!(code.is_some());
+    assert_eq!(all(&h).await.len(), rows.len());
+}
+
+/// Local measurements, not a test of behaviour: `cargo test --release ... -- --ignored --nocapture report_measurements`.
+#[tokio::test]
+#[ignore = "measurement, run explicitly"]
+#[allow(clippy::cast_precision_loss)]
+async fn report_measurements() {
+    fn ms(t: std::time::Instant) -> f64 {
+        t.elapsed().as_secs_f64() * 1000.0
+    }
+    for n in [1usize, 10, 50, 100] {
+        let h = harness().await;
+        let hub = hub(&h);
+        let root = h.crew("Chief", None).await;
+        let mut crew = vec![root.clone()];
+        for i in 1..n {
+            let manager = crew[(i - 1) / 5].clone();
+            crew.push(h.crew(&format!("M{i}"), Some(&manager)).await);
+        }
+        for c in &crew {
+            for _ in 0..10 {
+                finished(&h, c, "p1", None, "completed", None, "none", 10).await;
+            }
+        }
+        let pages = "SELECT page_count*page_size FROM pragma_page_count(), pragma_page_size()";
+        let before: i64 = sqlx::query_scalar(pages).fetch_one(&h.pool).await.unwrap();
+        let t = std::time::Instant::now();
+        while !Repo::sync(&h.pool, now()).await.unwrap().is_empty() {}
+        let build = ms(t);
+        let after: i64 = sqlx::query_scalar(pages).fetch_one(&h.pool).await.unwrap();
+        while !Repo::unrouted(&h.pool).await.unwrap().is_empty() {
+            reports::process(&hub).await;
+        }
+        let t = std::time::Instant::now();
+        reports::process(&hub).await;
+        let idle = ms(t);
+        let t = std::time::Instant::now();
+        let page = Repo::list(
+            &h.pool,
+            &ReportFilter {
+                limit: 25,
+                ..ReportFilter::default()
+            },
+        )
+        .await
+        .unwrap();
+        let list = ms(t);
+        let t = std::time::Instant::now();
+        Repo::get(&h.pool, &page[0].id).await.unwrap();
+        let get = ms(t);
+        let t = std::time::Instant::now();
+        let v = Repo::consolidated(&h.pool, None, None, 0).await.unwrap();
+        let executive = ms(t);
+        let t = std::time::Instant::now();
+        Repo::consolidated(&h.pool, Some(&root), None, 0)
+            .await
+            .unwrap();
+        let manager = ms(t);
+        let detail = CrewRepository::get(&h.pool, &root).await.unwrap();
+        let t = std::time::Instant::now();
+        context::assemble(&h.pool, &detail, "p1", "work", &[], None, None)
+            .await
+            .unwrap();
+        let ctx = ms(t);
+        assert_eq!(v["totals"]["executions"], n * 10);
+        println!(
+            "crew={n} reports={} build_total_ms={build:.1} per_report_ms={:.2} idle_pass_ms={idle:.2} list_ms={list:.2} get_ms={get:.2} executive_ms={executive:.1} manager_ms={manager:.1} context_ms={ctx:.1} bytes_per_report={}",
+            n * 10,
+            build / (n * 10) as f64,
+            (after - before) / i64::try_from(n * 10).unwrap()
+        );
+    }
+}

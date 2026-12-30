@@ -6,7 +6,7 @@ CREATE TABLE crew_reports (
     id TEXT PRIMARY KEY,
     -- one report per source event; rebuilding after a restart or a repeated call can never duplicate it
     dedupe_key TEXT NOT NULL UNIQUE,
-    source TEXT NOT NULL CHECK (source IN ('execution','period','submitted','recruitment')),
+    source TEXT NOT NULL CHECK (source IN ('execution','task','period','submitted','recruitment')),
     report_type TEXT NOT NULL CHECK (report_type IN ('progress','completion','shift_end','blocker','approval_request')),
     severity TEXT NOT NULL CHECK (severity IN ('info','warning','error')),
     author_crew_id TEXT NOT NULL,

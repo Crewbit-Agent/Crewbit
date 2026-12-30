@@ -100,8 +100,9 @@ pub(super) async fn insert(pool: &SqlitePool, d: Draft) -> Result<Option<String>
         body = json!({"truncated": true, "outcome": d.body["outcome"], "usage": d.body["usage"], "continuation": d.body["continuation"]}).to_string();
     }
     let done = sqlx::query(
-        "INSERT OR IGNORE INTO crew_reports(id,dedupe_key,source,report_type,severity,author_crew_id,author_name,recipient_kind,recipient_crew_id,recipient_name,routing,root_crew_id,project_id,task_id,execution_id,source_ref,progress_revision,period_start,period_end,title,body_json,escalation,created_at,updated_at)
-         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?23)",
+        "INSERT INTO crew_reports(id,dedupe_key,source,report_type,severity,author_crew_id,author_name,recipient_kind,recipient_crew_id,recipient_name,routing,root_crew_id,project_id,task_id,execution_id,source_ref,progress_revision,period_start,period_end,title,body_json,escalation,created_at,updated_at)
+         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?23)
+         ON CONFLICT(dedupe_key) DO NOTHING",
     )
     .bind(&id)
     .bind(&d.dedupe)
@@ -350,8 +351,10 @@ pub(super) async fn execution_reports(pool: &SqlitePool, since: i64) -> Result<V
 /// A Task whose every step is verified: one completion report per set of requirements, with the Task's own total usage.
 pub(super) async fn completion_reports(pool: &SqlitePool, since: i64) -> Result<Vec<String>> {
     let rows: Vec<(String, String, String, i64, String, i64, String)> = sqlx::query_as(
-        "SELECT p.task_id,p.project_id,p.crew_id,p.revision,p.requirements_digest,p.updated_at,m.name
-         FROM task_progress p JOIN crew_members m ON m.id = p.crew_id
+        "SELECT p.task_id,p.project_id,m.id,p.revision,p.requirements_digest,p.updated_at,m.name
+         FROM task_progress p JOIN crew_members m ON m.id = COALESCE(p.crew_id,
+             (SELECT crew_id FROM crew_executions WHERE task_ref = p.task_id ORDER BY created_at DESC LIMIT 1),
+             (SELECT assignee_crew_id FROM roadmap_tasks WHERE id = p.task_id))
          WHERE p.continuation = 'complete' AND p.updated_at >= ?1
            AND NOT EXISTS (SELECT 1 FROM crew_reports r WHERE r.dedupe_key = 'done:' || p.task_id || ':' || p.requirements_digest)
          ORDER BY p.updated_at LIMIT ?2",
