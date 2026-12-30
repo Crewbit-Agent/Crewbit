@@ -12,7 +12,7 @@
   export let en=true;
   export let locale:'en'|'id'='en';
   export let reauth:()=>void=()=>{};
-  type Scope={manager?:{id:string;name:string};taskId?:string};
+  type Scope={manager?:{id:string;name:string};taskId?:string;executionId?:string};
   type Tab='overview'|'reports'|'own'|'escalations';
   let dlg:HTMLDialogElement,opener:HTMLElement|null=null,scope:Scope={},tab:Tab='overview',days=7,
     view:Consolidated|undefined,items:ReportSummary[]=[],next:string|null=null,report:Report|undefined,
@@ -25,8 +25,8 @@
 
   export async function open(options:Scope&{reportId?:string}={}){
     opener=document.activeElement instanceof HTMLElement?document.activeElement:null;
-    scope={manager:options.manager,taskId:options.taskId};report=undefined;view=undefined;items=[];error='';
-    tab=options.taskId?'reports':'overview';
+    scope={manager:options.manager,taskId:options.taskId,executionId:options.executionId};report=undefined;view=undefined;items=[];error='';
+    tab=options.taskId||options.executionId?'reports':'overview';
     if(!dlg.open)dlg.showModal();
     if(options.reportId)await show(options.reportId);else await load();
   }
@@ -35,7 +35,7 @@
     error=e instanceof AuthApiError&&e.status===404?t('This report no longer exists.','Laporan ini sudah tidak ada.'):t('Reports could not be loaded.','Laporan tidak dapat dimuat.');
   }
   const query=(before:string|null)=>({
-    task_id:scope.taskId,escalated:tab==='escalations',before,
+    task_id:scope.taskId,execution_id:scope.executionId,escalated:tab==='escalations',before,
     recipient:scope.manager&&tab==='reports'?scope.manager.id:undefined,
     author:scope.manager&&tab==='own'?scope.manager.id:undefined,
   });
@@ -62,10 +62,10 @@
   }
   const pick=(v:Tab)=>{tab=v;report=undefined;void load();};
   function goto(kind:'execution'|'recruitment',id:string){dlg.close();requestOpen(kind,id);location.hash='#/agents';}
-  $: tabs=(scope.taskId?[]:scope.manager
+  $: tabs=(scope.taskId||scope.executionId?[]:scope.manager
     ?[['overview','Overview','Ringkasan'],['reports','From direct reports','Dari bawahan'],['own','Own reports','Laporan sendiri']]
     :[['overview','Overview','Ringkasan'],['reports','All reports','Semua laporan'],['escalations','Escalations','Eskalasi']]) as [Tab,string,string][];
-  $: heading=report?report.title:scope.taskId?t('Task reports','Laporan Task'):scope.manager?t(`Reports: ${scope.manager.name}`,`Laporan: ${scope.manager.name}`):t('Crew reports','Laporan Crew');
+  $: heading=report?report.title:scope.executionId?t('Execution reports','Laporan eksekusi'):scope.taskId?t('Task reports','Laporan Task'):scope.manager?t(`Reports: ${scope.manager.name}`,`Laporan: ${scope.manager.name}`):t('Crew reports','Laporan Crew');
   let sections:[string,Item[]][];
   $: sections=view?[[t('Blocked','Terblokir'),view.blocked],[t('Blockers','Hambatan'),view.blockers],[t('Recovery and failures','Pemulihan dan kegagalan'),view.recovery],
     [t('In progress','Sedang berjalan'),view.in_progress],[t('Unfinished','Belum selesai'),view.unfinished],[t('Completed','Selesai'),view.completed],[t('Unverified claims','Klaim belum diverifikasi'),view.claims]]:[];

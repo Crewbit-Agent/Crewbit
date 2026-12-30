@@ -19,6 +19,7 @@ export interface paths {
                     recipient?: string;
                     project_id?: string;
                     task_id?: string;
+                    execution_id?: string;
                     type?: string;
                     escalated?: boolean;
                     limit?: number;

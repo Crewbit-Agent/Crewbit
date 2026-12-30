@@ -873,6 +873,46 @@ async fn completion_shift_end_budget_and_interrupted_delivery_are_each_reported_
     assert_eq!(all(&h).await.len(), rows.len());
 }
 
+#[tokio::test]
+async fn old_routine_reports_are_pruned_but_escalations_and_open_tasks_are_kept() {
+    let h = harness().await;
+    let c = h.crew("Ana", None).await;
+    h.task("t1", "p1", Some(&c)).await;
+    finished(&h, &c, "p1", None, "completed", None, "none", 1).await;
+    let open_task = finished(&h, &c, "p1", Some("t1"), "completed", None, "none", 1).await;
+    finished(
+        &h,
+        &c,
+        "p1",
+        None,
+        "failed",
+        Some("TASK_BUDGET_TOKENS"),
+        "none",
+        0,
+    )
+    .await;
+    let hub = hub(&h);
+    reports::process(&hub).await;
+    assert_eq!(all(&h).await.len(), 3);
+    let later = now() + 366 * 86_400_000;
+    Repo::sync(&h.pool, later).await.unwrap();
+    // the routine report is gone and is not built again from its execution
+    assert_eq!(Repo::sync(&h.pool, later).await.unwrap().len(), 0);
+    let left = all(&h).await;
+    assert_eq!(left.len(), 2);
+    assert!(
+        left.iter()
+            .any(|r| r.execution_id.as_deref() == Some(open_task.as_str()))
+    );
+    assert!(left.iter().any(|r| r.escalation.is_some()));
+    // the Execution detail link reads exactly its own report
+    let (status, page) = h
+        .get(&format!("/api/v1/crew-reports?execution_id={open_task}"))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(page["items"].as_array().unwrap().len(), 1);
+}
+
 /// Local measurements, not a test of behaviour: `cargo test --release ... -- --ignored --nocapture report_measurements`.
 #[tokio::test]
 #[ignore = "measurement, run explicitly"]

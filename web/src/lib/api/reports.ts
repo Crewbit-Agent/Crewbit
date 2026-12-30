@@ -48,7 +48,7 @@ const query = (q: Record<string, string | number | boolean | null | undefined>) 
   const s = p.toString();
   return s ? '?' + s : '';
 };
-export interface ReportQuery { author?: string; recipient?: string; task_id?: string; escalated?: boolean; limit?: number; before?: string | null }
+export interface ReportQuery { author?: string; recipient?: string; task_id?: string; execution_id?: string; escalated?: boolean; limit?: number; before?: string | null }
 export const listReports = (q: ReportQuery) => apiRequest<ReportPage>(base + query({ ...q }));
 export const getReport = (id: string) => apiRequest<Report>(`${base}/${enc(id)}`);
 export const acknowledgeReport = (id: string) => apiRequest<ReportSummary>(`${base}/${enc(id)}/acknowledge`, { method: 'POST', body: '{}' });

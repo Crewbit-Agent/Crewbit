@@ -92,8 +92,8 @@
     await rlist?.open();
   }
   /** Reports (#216 Slice C): one lazy dialog for the executive view, a manager's view and a single report. */
-  let ReportsC:typeof import('./ReportsDialog.svelte').default|undefined,reports:{open:(o?:{manager?:{id:string;name:string};reportId?:string})=>Promise<void>}|undefined;
-  async function openReports(o?:{manager?:{id:string;name:string};reportId?:string}){
+  let ReportsC:typeof import('./ReportsDialog.svelte').default|undefined,reports:{open:(o?:{manager?:{id:string;name:string};reportId?:string;executionId?:string})=>Promise<void>}|undefined;
+  async function openReports(o?:{manager?:{id:string;name:string};reportId?:string;executionId?:string}){
     if(!ReportsC){ReportsC=(await import('./ReportsDialog.svelte')).default;await tick();}
     await reports?.open(o);
   }
@@ -439,4 +439,4 @@
 {#if ReviewC}<svelte:component this={ReviewC} bind:this={review} {en} {locale} {reauth} on:changed={()=>{void load();void loadPending();void loadWork();}} on:viewCrew={e=>void (async()=>{const m=rows.find(r=>r.id===e.detail)??await getCrew(e.detail).catch(()=>undefined);if(m)await inspect(m);})()}/>{/if}
 {#if ListC}<svelte:component this={ListC} bind:this={rlist} {en} {locale} {reauth} on:review={e=>void openReview(e.detail)}/>{/if}
 {#if ReportsC}<svelte:component this={ReportsC} bind:this={reports} {en} {locale} {reauth}/>{/if}
-<CrewRun {en} {locale} {integrations} {reauth} bind:this={run} on:changed={()=>{void load();void loadActive();void loadWork();}}/>
+<CrewRun {en} {locale} {integrations} {reauth} bind:this={run} on:reports={e=>void openReports({executionId:e.detail})} on:changed={()=>{void load();void loadActive();void loadWork();}}/>

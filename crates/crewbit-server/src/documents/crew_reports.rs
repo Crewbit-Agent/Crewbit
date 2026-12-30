@@ -62,6 +62,7 @@ struct ListQuery {
     recipient: Option<String>,
     project_id: Option<String>,
     task_id: Option<String>,
+    execution_id: Option<String>,
     #[serde(rename = "type")]
     report_type: Option<String>,
     escalated: Option<bool>,
@@ -106,6 +107,7 @@ async fn list(
         recipient: some(q.recipient),
         project: some(q.project_id),
         task: some(q.task_id),
+        execution: some(q.execution_id),
         report_type,
         escalated: q.escalated.unwrap_or(false),
         before,

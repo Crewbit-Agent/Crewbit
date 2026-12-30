@@ -27,6 +27,12 @@ Decide whether the workforce truly lacks a role or expertise and, if so, submit 
 6. While the proposal is pending, use `crewbit_recruitment_status`. Record the dependency on the affected Tasks through Task Continuity: those Tasks stay blocked, your progress is preserved, and no work is started, polled or billed until the owner decides. You are woken when the decision is made.
 7. After approval, the new Crew Member starts in Manual mode with no inherited grants, recruitment permission or credentials; collaborate through normal Task and report flows. After rejection, continue with the existing Crew, adjust scope or escalate; do not resubmit automatically.
 
+## Reporting and the reporting line
+- Routine progress goes to your direct manager, or to the owner when you have none. Crewbit builds Task, completion, end-of-shift and approval reports from persisted records; do not rewrite or repeat them.
+- Submit a report with `crewbit_report_submit` only for progress or a blocker that the records do not show. It is stored as your unverified claim, and the recipient is chosen by Crewbit, not by you.
+- A manager summarises what direct reports actually recorded, keeps claimed and verified work apart, and counts nothing twice.
+- A report or escalation asks for attention only. It approves nothing, grants no permission and never replaces the owner's decision.
+
 ## Expected deliverables
 - A recruitment proposal (request id, status pending) with a complete functional profile and justification.
 - A truthful status update to the owner and the dependent Tasks, and the outcome once decided.

@@ -139,6 +139,7 @@ pub struct ReportFilter {
     pub recipient: Option<String>,
     pub project: Option<String>,
     pub task: Option<String>,
+    pub execution: Option<String>,
     pub report_type: Option<String>,
     pub escalated: bool,
     /// Keyset cursor: `(created_at, id)` of the last row of the previous page.
@@ -157,6 +158,8 @@ pub struct Submission<'a> {
     pub title: &'a str,
     pub summary: &'a str,
 }
+
+const RETENTION_MS: i64 = 365 * 86_400_000;
 
 fn clip(s: &str, n: usize) -> String {
     s.chars().take(n).collect()
@@ -189,7 +192,35 @@ impl CrewReportRepository {
         out.extend(completion_reports(pool, since).await?);
         out.extend(period_reports(pool, since, now).await?);
         out.extend(approval_reports(pool, since).await?);
+        Self::prune(pool, now).await?;
         Ok(out)
+    }
+
+    /// Retention: a routine report older than a year is removed, with the build watermark moved past it so it is never
+    /// rebuilt. Blockers, approval requests, escalations, reports with delivery evidence and reports of unfinished Tasks
+    /// are kept. The Execution, Task and recruitment records themselves are untouched.
+    async fn prune(pool: &SqlitePool, now: i64) -> Result<()> {
+        let cutoff = now - RETENTION_MS;
+        let mut conn = pool.acquire().await?;
+        let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
+        let done = sqlx::query(
+            "DELETE FROM crew_reports WHERE id IN (SELECT r.id FROM crew_reports r
+               WHERE r.created_at < ?1 AND r.escalation IS NULL AND r.report_type IN ('progress','completion','shift_end')
+                 AND NOT EXISTS (SELECT 1 FROM crew_report_deliveries d WHERE d.report_id = r.id)
+                 AND NOT EXISTS (SELECT 1 FROM roadmap_tasks t WHERE t.id = r.task_id AND t.status <> 'completed')
+               ORDER BY r.created_at LIMIT 200)",
+        )
+        .bind(cutoff)
+        .execute(&mut *tx)
+        .await?;
+        if done.rows_affected() > 0 {
+            sqlx::query("UPDATE crew_report_state SET since=MAX(since,?) WHERE id=1")
+                .bind(cutoff)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        Ok(())
     }
 
     /// A claim from a running Crew Member. Repeating the same title in the same execution revises that report.
@@ -295,7 +326,7 @@ impl CrewReportRepository {
             "{SELECT} WHERE (?1 IS NULL OR author_crew_id=?1)
                AND (?2 IS NULL OR (?2='owner' AND recipient_kind='owner') OR recipient_crew_id=?2)
                AND (?3 IS NULL OR project_id=?3) AND (?4 IS NULL OR task_id=?4) AND (?5 IS NULL OR report_type=?5)
-               AND (?6=0 OR escalation IS NOT NULL)
+               AND (?6=0 OR escalation IS NOT NULL) AND (?10 IS NULL OR execution_id=?10)
                AND (?7 IS NULL OR created_at<?7 OR (created_at=?7 AND id<?8))
              ORDER BY created_at DESC, id DESC LIMIT ?9"
         );
@@ -309,6 +340,7 @@ impl CrewReportRepository {
             .bind(f.before.as_ref().map(|b| b.0))
             .bind(f.before.as_ref().map(|b| b.1.clone()))
             .bind(f.limit.clamp(1, 100))
+            .bind(f.execution.as_deref())
             .fetch_all(pool)
             .await?)
     }
