@@ -297,7 +297,7 @@ export function registerIntegrationRuntimeTests() {
     try {
       const origin = new URL(baseURL!).origin;
       await signIn(page, origin);
-      await project(page, origin, 'ig-provider');
+      await project(page, origin, `ig-provider-${crypto.randomUUID().slice(0, 8)}`); // unique, so the test can repeat on one server (#219)
       await freshLogin(page);
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.goto('/#/integrations');
@@ -343,6 +343,9 @@ export function registerIntegrationRuntimeTests() {
       await page.locator('#ig-form-allow-local').check();
       await page.locator('[data-action=igSave]').click();
       await expect(page.locator('dialog#ig-form[open], dialog[open]:has(#ig-form-title)')).toHaveCount(0);
+      // The saved configuration has no backend cooldown, so the card must show none at once (#219). Deliberately a one-shot
+      // read, not a retrying assertion: the defect was a phantom "Test (1)" that disabled the button for up to a second.
+      expect(await c.locator('[data-integration-cooldown]').count()).toBe(0);
       await closeInspect(page);
       await c.locator('[data-action=igTest]').click();
       // a real refused connection: never "Connected", never authenticated
@@ -492,7 +495,7 @@ export function registerIntegrationRuntimeTests() {
     test.setTimeout(90_000);
     const origin = new URL(baseURL!).origin;
     await signIn(page, origin);
-    await project(page, origin, 'ig-isolation');
+    await project(page, origin, `ig-isolation-${crypto.randomUUID().slice(0, 8)}`);
     const hits: Record<string, string[]> = { A: [], B: [], C: [] };
     const provider = (tag: string, delay: number) => createServer((req, res) => {
       hits[tag]!.push(`${req.method} ${req.url}`);
@@ -514,7 +517,14 @@ export function registerIntegrationRuntimeTests() {
       await page.goto('/#/integrations');
       const sw = (id: string) => page.locator(`[data-action=igToggle][data-value="${id}"]`);
       const test = (id: string) => page.locator(`[data-action=igTest][data-value="${id}"]`);
-      for (const id of ids) { await sw(id).click(); await expect(test(id)).toBeEnabled(); }
+      // Each switch also causes an event-driven re-read of that instance (debounced). Wait for it here, so that setup
+      // traffic cannot land inside the request window asserted below (#219).
+      for (const id of ids) {
+        const reread = page.waitForResponse((r) => r.request().method() === 'GET' && new URL(r.url()).pathname === `/api/v1/integrations/${id}`);
+        await sw(id).click();
+        await reread;
+        await expect(test(id)).toBeEnabled();
+      }
       const reqs: string[] = [];
       page.on('request', (r) => { if (r.url().includes('/api/v1/integrations')) reqs.push(`${r.method()} ${new URL(r.url()).pathname}`); });
       for (const t of Object.values(hits)) t.length = 0;

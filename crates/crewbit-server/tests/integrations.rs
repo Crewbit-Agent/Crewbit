@@ -33,10 +33,18 @@ async fn json_of(r: axum::response::Response) -> Value {
     serde_json::from_slice(&b).unwrap_or(Value::Null)
 }
 fn build(config: &Config, pool: sqlx::SqlitePool, bin: &std::path::Path) -> axum::Router {
+    build_with_backoff(config, pool, bin, (150, 1200))
+}
+fn build_with_backoff(
+    config: &Config,
+    pool: sqlx::SqlitePool,
+    bin: &std::path::Path,
+    backoff_ms: (i64, i64),
+) -> axum::Router {
     let mut o = IntegrationOptions::new(config.master_key_file.clone());
     // An empty directory: no runtime CLI is found, exactly like a host without them.
     o.search_path = Some(bin.as_os_str().to_owned());
-    o.backoff_ms = (150, 1200);
+    o.backoff_ms = backoff_ms;
     build_app_with_integration_options(config, pool, o).layer(
         axum::extract::connect_info::MockConnectInfo(std::net::SocketAddr::from((
             [127, 0, 0, 1],
@@ -461,7 +469,15 @@ async fn missing_key_fails_closed_and_is_never_regenerated() {
 
 #[tokio::test]
 async fn failures_back_off_and_stale_config_cannot_overwrite() {
-    let h = harness().await;
+    let mut h = harness().await;
+    // A window that cannot lapse by itself: a slow machine must not turn "still backing off" into "expired" (#214). The
+    // test expires it explicitly instead of sleeping.
+    h.app = build_with_backoff(
+        &h.config,
+        h.pool.clone(),
+        &h.dir.join("bin"),
+        (60_000, 600_000),
+    );
     let (_, v) = h.ok("POST", "/api/v1/integrations", Some(json!({"kind":"webhooks","config":{"url":"http://127.0.0.1:1/hook","allow_local":true},"secret":SECRET}))).await;
     let id = v["id"].as_str().unwrap().to_owned();
     let (_, v) = h
@@ -477,7 +493,15 @@ async fn failures_back_off_and_stale_config_cannot_overwrite() {
         assert_eq!(s, StatusCode::TOO_MANY_REQUESTS, "{a}");
         assert!(v["retry_after_ms"].as_u64().unwrap() > 0);
     }
-    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    assert_eq!(
+        sqlx::query("UPDATE integrations SET next_retry_at = 0 WHERE id = ?1")
+            .bind(&id)
+            .execute(&h.pool)
+            .await
+            .unwrap()
+            .rows_affected(),
+        1
+    );
     let (s, v) = h
         .ok(
             "POST",
@@ -487,7 +511,7 @@ async fn failures_back_off_and_stale_config_cannot_overwrite() {
         .await;
     assert_eq!(s, StatusCode::OK);
     assert!(
-        v["retry_after_ms"].as_i64().unwrap() > 150,
+        v["retry_after_ms"].as_i64().unwrap() > 60_000,
         "second failure waits longer (exponential)"
     );
     // config edit: stale revision loses, fresh one resets state
@@ -1865,4 +1889,74 @@ async fn verification_history_survives_failed_tests_rename_disable_enable_and_is
 
 async fn fetch(h: &Harness, id: &str) -> Value {
     h.get(&format!("/api/v1/integrations/{id}")).await
+}
+
+/// #219: credential rotation and configuration edits read before they write. A deferred SQLite transaction that reads and
+/// then upgrades to a write fails at once (`SQLITE_BUSY_SNAPSHOT`, the busy timeout does not apply) when any other writer
+/// committed in between, which surfaced as a spurious 500. Owner writes must wait for the writer lock instead.
+#[tokio::test]
+async fn owner_credential_and_config_writes_never_fail_when_another_writer_commits_concurrently() {
+    let h = harness().await;
+    let id = make(&h, gateway("http://127.0.0.1:1/v1", Some(SECRET))).await;
+    sqlx::query("CREATE TABLE zz_background_writer (n INTEGER)")
+        .execute(&h.pool)
+        .await
+        .unwrap();
+    let pool = h.pool.clone();
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let flag = stop.clone();
+    let writer = tokio::spawn(async move {
+        let mut n = 0_i64;
+        while !flag.load(std::sync::atomic::Ordering::Relaxed) {
+            n += 1;
+            let _ = sqlx::query("INSERT INTO zz_background_writer (n) VALUES (?1)")
+                .bind(n)
+                .execute(&pool)
+                .await;
+            tokio::task::yield_now().await;
+        }
+    });
+    let mut statuses = Vec::new();
+    for round in 0..60 {
+        let cur = h.get(&format!("/api/v1/integrations/{id}")).await;
+        let version = cur["secret_version"].as_i64().unwrap();
+        let revision = cur["config_revision"].as_i64().unwrap();
+        let (s, _) = h
+            .ok(
+                "POST",
+                &format!("/api/v1/integrations/{id}/rotate-secret"),
+                Some(json!({"secret": format!("credential-store-test-value-{round:04}"), "secret_version": version})),
+            )
+            .await;
+        statuses.push(s);
+        let (s, _) = h
+            .ok(
+                "PATCH",
+                &format!("/api/v1/integrations/{id}"),
+                Some(json!({"name": format!("Gateway {round}"), "config_revision": revision})),
+            )
+            .await;
+        statuses.push(s);
+        // verification actions too (429 is the documented retry cooldown after a refused connection, not an error)
+        for action in ["connect", "test", "disable"] {
+            let (s, _) = h
+                .ok("POST", &format!("/api/v1/integrations/{id}/{action}"), None)
+                .await;
+            statuses.push(s);
+        }
+    }
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    writer.await.unwrap();
+    let bad: Vec<_> = statuses
+        .iter()
+        .filter(|s| {
+            ![
+                StatusCode::OK,
+                StatusCode::CONFLICT,
+                StatusCode::TOO_MANY_REQUESTS,
+            ]
+            .contains(*s)
+        })
+        .collect();
+    assert!(bad.is_empty(), "unexpected statuses: {bad:?}");
 }
