@@ -317,6 +317,8 @@ with db:
     await page.reload(); await expect(page.locator('.sys-setting-card')).toBeVisible();
 
     // keyboard: arrows change the native value, aria-disabled "Unavailable" selects stay inert and use the muted glyph
+    // the select is disabled until the saved settings have loaded; focusing it earlier does nothing (#219)
+    await expect(page.locator('#field-st-language')).toBeEnabled();
     await page.locator('#field-st-language').focus();
     const first = await page.locator('#field-st-language').inputValue();
     await page.keyboard.type(first === 'en' ? 'B' : 'E');
