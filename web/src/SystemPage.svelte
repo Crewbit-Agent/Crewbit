@@ -140,7 +140,9 @@
   const deadlines=new WeakMap<object,number>();
   let nowMs=performance.now(), clock:ReturnType<typeof setInterval>|undefined;
   const deadlineOf=(i:Integration)=>{let d=deadlines.get(i);if(d===undefined){d=performance.now()+(i.retry_after_ms??0);deadlines.set(i,d);}return d;};
-  $: cooldown=Object.fromEntries(states.map(i=>[i.id,Math.max(0,Math.ceil((deadlineOf(i)-nowMs)/1000))]));
+  // `nowMs` re-runs this each second but is up to 1 s old, so the remaining time is measured against a fresh reading
+  // (taken after `deadlineOf`); the old sample turned "no cooldown" on a freshly received instance into a phantom 1 s (#219).
+  $: cooldown=Object.fromEntries(states.map(i=>[i.id,Math.max(0,Math.ceil((deadlineOf(i)-Math.max(nowMs,performance.now()))/1000))]));
   $: needClock=Object.values(cooldown).some(s=>s>0);
   function syncClock(need:boolean){
     if(need&&!clock){nowMs=performance.now();clock=setInterval(()=>{nowMs=performance.now();},1000);}

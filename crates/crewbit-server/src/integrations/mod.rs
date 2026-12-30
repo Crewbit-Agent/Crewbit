@@ -154,7 +154,9 @@ pub struct IntegrationView {
 /// Replaces the stored identifiers of an instance with the latest discovery (bounded by the probe).
 async fn store_models(c: &mut sqlx::sqlite::SqliteConnection, id: &str, list: &[Value]) {
     use sqlx::Connection;
-    let Ok(mut tx) = c.begin().await else { return };
+    let Ok(mut tx) = c.begin_with("BEGIN IMMEDIATE").await else {
+        return;
+    };
     let _ = sqlx::query("DELETE FROM integration_models WHERE integration_id = ?1")
         .bind(id)
         .execute(&mut *tx)
@@ -604,7 +606,7 @@ async fn create(
     let secret_id = secret_value
         .as_ref()
         .map(|_| format!("sec_{}", uuid::Uuid::new_v4().simple()));
-    let Ok(mut tx) = sqlx::Connection::begin(&mut *c).await else {
+    let Ok(mut tx) = sqlx::Connection::begin_with(&mut *c, "BEGIN IMMEDIATE").await else {
         return fail(ErrorCode::InternalError, &rid.0);
     };
     if let (Some(secret), Some(sid)) = (&secret_value, &secret_id) {
@@ -708,7 +710,7 @@ async fn remove(
     let Ok(mut c) = state.auth.pool().acquire().await else {
         return fail(ErrorCode::InternalError, &rid.0);
     };
-    let Ok(mut tx) = sqlx::Connection::begin(&mut *c).await else {
+    let Ok(mut tx) = sqlx::Connection::begin_with(&mut *c, "BEGIN IMMEDIATE").await else {
         return fail(ErrorCode::InternalError, &rid.0);
     };
     let row = match IntegrationRepository.get(&mut tx, &id).await {
@@ -750,7 +752,7 @@ async fn rotate_secret(
     let Ok(mut c) = state.auth.pool().acquire().await else {
         return fail(ErrorCode::InternalError, &rid.0);
     };
-    let Ok(mut tx) = sqlx::Connection::begin(&mut *c).await else {
+    let Ok(mut tx) = sqlx::Connection::begin_with(&mut *c, "BEGIN IMMEDIATE").await else {
         return fail(ErrorCode::InternalError, &rid.0);
     };
     let repo = IntegrationRepository;
@@ -841,7 +843,7 @@ async fn remove_secret(
     let Ok(mut c) = state.auth.pool().acquire().await else {
         return fail(ErrorCode::InternalError, &rid.0);
     };
-    let Ok(mut tx) = sqlx::Connection::begin(&mut *c).await else {
+    let Ok(mut tx) = sqlx::Connection::begin_with(&mut *c, "BEGIN IMMEDIATE").await else {
         return fail(ErrorCode::InternalError, &rid.0);
     };
     let row = match IntegrationRepository.get(&mut tx, &id).await {
@@ -1779,7 +1781,7 @@ async fn vault_apply(
     let known: std::collections::HashMap<&str, &(String, String, Option<String>, String)> =
         existing.iter().map(|e| (e.1.as_str(), e)).collect();
     let (mut added, mut updated, mut unchanged) = (0, 0, 0);
-    let mut tx = sqlx::Connection::begin(&mut *c).await?;
+    let mut tx = sqlx::Connection::begin_with(&mut *c, "BEGIN IMMEDIATE").await?;
     for f in &scan.files {
         match known.get(f.rel.as_str()) {
             Some((_, _, Some(h), status)) if *h == f.hash && status == "active" => unchanged += 1,
