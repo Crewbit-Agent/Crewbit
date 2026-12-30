@@ -495,7 +495,7 @@ export function registerIntegrationRuntimeTests() {
     test.setTimeout(90_000);
     const origin = new URL(baseURL!).origin;
     await signIn(page, origin);
-    await project(page, origin, 'ig-isolation');
+    await project(page, origin, `ig-isolation-${crypto.randomUUID().slice(0, 8)}`);
     const hits: Record<string, string[]> = { A: [], B: [], C: [] };
     const provider = (tag: string, delay: number) => createServer((req, res) => {
       hits[tag]!.push(`${req.method} ${req.url}`);
@@ -517,7 +517,14 @@ export function registerIntegrationRuntimeTests() {
       await page.goto('/#/integrations');
       const sw = (id: string) => page.locator(`[data-action=igToggle][data-value="${id}"]`);
       const test = (id: string) => page.locator(`[data-action=igTest][data-value="${id}"]`);
-      for (const id of ids) { await sw(id).click(); await expect(test(id)).toBeEnabled(); }
+      // Each switch also causes an event-driven re-read of that instance (debounced). Wait for it here, so that setup
+      // traffic cannot land inside the request window asserted below (#219).
+      for (const id of ids) {
+        const reread = page.waitForResponse((r) => r.request().method() === 'GET' && new URL(r.url()).pathname === `/api/v1/integrations/${id}`);
+        await sw(id).click();
+        await reread;
+        await expect(test(id)).toBeEnabled();
+      }
       const reqs: string[] = [];
       page.on('request', (r) => { if (r.url().includes('/api/v1/integrations')) reqs.push(`${r.method()} ${new URL(r.url()).pathname}`); });
       for (const t of Object.values(hits)) t.length = 0;
