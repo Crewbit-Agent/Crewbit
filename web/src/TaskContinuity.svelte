@@ -176,6 +176,7 @@
     </div>
 
     {#await import('./TaskRecruitment.svelte') then {default:TaskRecruitment}}<TaskRecruitment {taskId} {en} {locale} refreshKey={progress.revision+':'+(code??'')}/>{/await}
+    {#await import('./TaskReports.svelte') then {default:TaskReports}}<TaskReports {taskId} {en} {locale}/>{/await}
 
     <div class="tc-actions">
       <button type="button" class="btn primary" data-action="continueTask" disabled={busy||!manual?.eligible} aria-describedby="tc-why" on:click={()=>void startContinue()}><Icon name="play"/><span>{en?'Continue Task':'Lanjutkan Task'}</span></button>

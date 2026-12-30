@@ -6,6 +6,353 @@
     "description": "T03-A: adds owner authentication endpoints. Remaining product endpoints in API.md are planned, not implemented."
   },
   "paths": {
+    "/api/v1/crew-reports": {
+      "get": {
+        "summary": "Owner-only: list reports (keyset pagination)",
+        "parameters": [
+          {
+            "name": "author",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "recipient",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "project_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "task_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "escalated",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/CrewReport"
+                      }
+                    },
+                    "next_before": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request (stable code in field_errors)"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "CSRF or owner session required"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "409": {
+            "description": "Stale revision"
+          }
+        }
+      }
+    },
+    "/api/v1/crew-reports/consolidated": {
+      "get": {
+        "summary": "Owner-only: manager consolidated report, or the executive report without `manager`; computed from stored reports, no inference",
+        "parameters": [
+          {
+            "name": "manager",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "project_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request (stable code in field_errors)"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "CSRF or owner session required"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "409": {
+            "description": "Stale revision"
+          }
+        }
+      }
+    },
+    "/api/v1/crew-reports/{id}": {
+      "get": {
+        "summary": "Owner-only: one report with its evidence and delivery states",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrewReport"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request (stable code in field_errors)"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "CSRF or owner session required"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "409": {
+            "description": "Stale revision"
+          }
+        }
+      }
+    },
+    "/api/v1/crew-reports/{id}/acknowledge": {
+      "post": {
+        "summary": "Owner-only: acknowledge; approves nothing",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrewReport"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request (stable code in field_errors)"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "CSRF or owner session required"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "409": {
+            "description": "Stale revision"
+          }
+        }
+      }
+    },
+    "/api/v1/crew/{id}/report-policy": {
+      "get": {
+        "summary": "Owner-only: report delivery preferences",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrewReportPolicy"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request (stable code in field_errors)"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "CSRF or owner session required"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "409": {
+            "description": "Stale revision"
+          }
+        }
+      },
+      "put": {
+        "summary": "Owner-only: set report delivery preferences (current row_version required)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CrewReportPolicy"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrewReportPolicy"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request (stable code in field_errors)"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "CSRF or owner session required"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "409": {
+            "description": "Stale revision"
+          }
+        }
+      }
+    },
     "/healthz": {
       "get": {
         "operationId": "getHealth",
@@ -7413,6 +7760,240 @@
       }
     },
     "schemas": {
+      "CrewReport": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "execution",
+              "task",
+              "period",
+              "submitted",
+              "recruitment"
+            ]
+          },
+          "report_type": {
+            "type": "string",
+            "enum": [
+              "progress",
+              "completion",
+              "shift_end",
+              "blocker",
+              "approval_request"
+            ]
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "info",
+              "warning",
+              "error"
+            ]
+          },
+          "author_crew_id": {
+            "type": "string"
+          },
+          "author_name": {
+            "type": "string"
+          },
+          "recipient_kind": {
+            "type": "string",
+            "enum": [
+              "owner",
+              "crew"
+            ]
+          },
+          "recipient_crew_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "recipient_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "routing": {
+            "type": "string",
+            "enum": [
+              "direct_manager",
+              "owner",
+              "manager_unavailable_held",
+              "manager_unavailable_escalated"
+            ]
+          },
+          "root_crew_id": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "task_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "execution_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source_ref": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "progress_revision": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "period_start": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "period_end": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "escalation": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "revision": {
+            "type": "integer"
+          },
+          "acknowledged_at": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": "integer"
+          },
+          "updated_at": {
+            "type": "integer"
+          },
+          "body": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Only on the single-report response. Text may come from a Crew Member: untrusted data."
+          },
+          "deliveries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "integration_id": {
+                  "type": "string"
+                },
+                "transport": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "pending",
+                    "delivered",
+                    "failed",
+                    "unavailable"
+                  ]
+                },
+                "error_code": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "attempted_at": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "updated_at": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "id",
+          "report_type",
+          "author_crew_id",
+          "recipient_kind",
+          "title",
+          "created_at"
+        ]
+      },
+      "CrewReportPolicy": {
+        "type": "object",
+        "properties": {
+          "on_completion": {
+            "type": "boolean"
+          },
+          "on_period_end": {
+            "type": "boolean"
+          },
+          "on_progress": {
+            "type": "boolean"
+          },
+          "on_blocked": {
+            "type": "boolean"
+          },
+          "on_failure": {
+            "type": "boolean"
+          },
+          "on_budget": {
+            "type": "boolean"
+          },
+          "manager_unavailable": {
+            "type": "string",
+            "enum": [
+              "hold",
+              "owner"
+            ]
+          },
+          "row_version": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "on_completion",
+          "on_period_end",
+          "on_progress",
+          "on_blocked",
+          "on_failure",
+          "on_budget",
+          "manager_unavailable",
+          "row_version"
+        ],
+        "additionalProperties": false
+      },
       "HealthResponse": {
         "type": "object",
         "additionalProperties": false,

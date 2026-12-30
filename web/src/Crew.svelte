@@ -91,10 +91,17 @@
     if(!ListC){ListC=(await import('./RecruitmentList.svelte')).default;await tick();}
     await rlist?.open();
   }
+  /** Reports (#216 Slice C): one lazy dialog for the executive view, a manager's view and a single report. */
+  let ReportsC:typeof import('./ReportsDialog.svelte').default|undefined,reports:{open:(o?:{manager?:{id:string;name:string};reportId?:string})=>Promise<void>}|undefined;
+  async function openReports(o?:{manager?:{id:string;name:string};reportId?:string}){
+    if(!ReportsC){ReportsC=(await import('./ReportsDialog.svelte')).default;await tick();}
+    await reports?.open(o);
+  }
   /** A notification asked for a specific execution or Crew Member: open it once the page is ready. */
   async function consumeOpen(){
     const ex=takeOpen('execution');if(ex)await run?.openExecution(ex);
     const rr=takeOpen('recruitment');if(rr)await openReview(rr);
+    const rp=takeOpen('report');if(rp)await openReports({reportId:rp});
     const cm=takeOpen('crew');
     if(cm){const m=rows.find(r=>r.id===cm)??await getCrew(cm).catch(()=>undefined);if(m)await inspect(m);}
   }
@@ -260,7 +267,7 @@
   <div class="page-heading od-cluster between g12">
     <div class="od-field g4"><div class="od-row g12"><h1 tabindex="-1">Crew</h1><span class="count neutral k-total" data-crew-total>{rows.length}</span></div>
       <p class="muted">{en?'Your AI workforce. Each Crew Member has an identity, an Engine, a Brain, Skills and a place in the organisation. Assigning a Skill grants no permission.':'Tenaga kerja AI Anda. Setiap Crew Member punya identitas, Engine, Brain, Skill, dan posisi dalam organisasi. Menetapkan Skill tidak memberi izin.'}</p></div>
-    <div class="od-cluster g8"><button class="btn secondary" data-action="crRecruitment" on:click={()=>void openRecruitList()}><Icon name="users"/><span>{en?'Recruitment requests':'Permintaan rekrutmen'}</span>{#if pendingReq}<span class="count neutral rr-pending-count" data-rr-pending={pendingReq} aria-label={en?`${pendingReq>10?'More than 10':pendingReq} awaiting your decision`:`${pendingReq>10?'Lebih dari 10':pendingReq} menunggu keputusan Anda`}>{pendingReq>10?'10+':pendingReq}</span>{/if}</button><button class="btn primary" data-action="crNew" disabled={loading||busy} on:click={()=>openEditor()}><Icon name="plus"/><span>{en?'Create Crew Member':'Buat Crew Member'}</span></button></div>
+    <div class="od-cluster g8"><button class="btn secondary" data-action="crReports" on:click={()=>void openReports()}><Icon name="file-text"/><span>{en?'Reports':'Laporan'}</span></button><button class="btn secondary" data-action="crRecruitment" on:click={()=>void openRecruitList()}><Icon name="users"/><span>{en?'Recruitment requests':'Permintaan rekrutmen'}</span>{#if pendingReq}<span class="count neutral rr-pending-count" data-rr-pending={pendingReq} aria-label={en?`${pendingReq>10?'More than 10':pendingReq} awaiting your decision`:`${pendingReq>10?'Lebih dari 10':pendingReq} menunggu keputusan Anda`}>{pendingReq>10?'10+':pendingReq}</span>{/if}</button><button class="btn primary" data-action="crNew" disabled={loading||busy} on:click={()=>openEditor()}><Icon name="plus"/><span>{en?'Create Crew Member':'Buat Crew Member'}</span></button></div>
   </div>
   <slot name="tabs"/>
   <div class="toolbar k-toolbar od-cluster">
@@ -406,6 +413,8 @@
       <p>{en?'Reports to':'Melapor ke'}: {nameOf(detail.manager_id)||(en?'the owner':'pemilik')}</p>
       <p>{en?'Direct reports':'Bawahan langsung'}: {detail.direct_reports.length?detail.direct_reports.map(nameOf).join(', '):'—'}</p>
       <p>{en?'Reports via':'Laporan melalui'}: {channelLine(detail)}</p>
+      <div><button type="button" class="btn secondary compact" data-action="crMemberReports" on:click={()=>{if(detail)void openReports({manager:{id:detail.id,name:detail.name}});}}>{en?'View reports':'Lihat laporan'}</button></div>
+      {#await import('./ReportPolicy.svelte') then {default:ReportPolicy}}{#key detail.id}<ReportPolicy crewId={detail.id} {en} {reauth}/>{/key}{/await}
       <p>{source(detail.creation_source)} · {when(detail.created_at)}</p></section>
     <section class="od-stack g8" data-crew-work-detail><h3>{en?'Unfinished work':'Pekerjaan belum selesai'}</h3>
       {#if workBy[detail.id]?.length}
@@ -429,4 +438,5 @@
 <ConfirmDialog {en} bind:this={confirm}/>
 {#if ReviewC}<svelte:component this={ReviewC} bind:this={review} {en} {locale} {reauth} on:changed={()=>{void load();void loadPending();void loadWork();}} on:viewCrew={e=>void (async()=>{const m=rows.find(r=>r.id===e.detail)??await getCrew(e.detail).catch(()=>undefined);if(m)await inspect(m);})()}/>{/if}
 {#if ListC}<svelte:component this={ListC} bind:this={rlist} {en} {locale} {reauth} on:review={e=>void openReview(e.detail)}/>{/if}
+{#if ReportsC}<svelte:component this={ReportsC} bind:this={reports} {en} {locale} {reauth}/>{/if}
 <CrewRun {en} {locale} {integrations} {reauth} bind:this={run} on:changed={()=>{void load();void loadActive();void loadWork();}}/>
