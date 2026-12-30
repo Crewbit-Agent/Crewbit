@@ -99,8 +99,8 @@ pub const BUILTINS: [BuiltinDef; 26] = [
         "knowledge",
         []
     ),
-    // v2: recruitment is a proposal that requires explicit owner approval.
-    skill!("crew-recruitment", "Crew Recruitment", "workforce", 2, []),
+    // v2: recruitment is a proposal that requires explicit owner approval. v3: reporting line and report rules.
+    skill!("crew-recruitment", "Crew Recruitment", "workforce", 3, []),
     skill!("skill-management", "Skill Management", "workforce", []),
     skill!(
         "skill-quality-control",

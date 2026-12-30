@@ -14,7 +14,7 @@
   export let locale:'en'|'id'='en';
   export let integrations:Integration[]=[];
   export let reauth:()=>void=()=>{};
-  const dispatch=createEventDispatcher<{changed:void}>();
+  const dispatch=createEventDispatcher<{changed:void;reports:string}>();
   const intName=(id:string|null|undefined)=>{const i=integrations.find(x=>x.id===id);return i?(i.name||i.kind):(id?'—':'');};
   const when=(t?:number|null)=>t?new Intl.DateTimeFormat(locale,{dateStyle:'medium',timeStyle:'medium'}).format(t):'—';
   const dur=(ms:number)=>{const s=Math.max(0,Math.round(ms/1000));return s<60?`${s}s`:`${Math.floor(s/60)}m ${s%60}s`;};
@@ -185,6 +185,7 @@
     {/if}
   </div></div>
   <div class="dialog-foot"><button type="button" class="btn quiet" on:click={()=>dlg.close()}>{en?'Close':'Tutup'}</button>
+    {#if exec&&!active}<button type="button" class="btn secondary" data-action="execReports" on:click={()=>{const id=exec?.id??'';dlg.close();dispatch('reports',id);}}>{en?'View reports':'Lihat laporan'}</button>{/if}
     {#if active}<button type="button" class="btn secondary danger" data-action="execCancel" disabled={cancelling} on:click={()=>void cancel()}>{cancelling?(en?'Cancelling…':'Membatalkan…'):(en?'Cancel execution':'Batalkan eksekusi')}</button>{/if}</div>
 </dialog>
 <ConfirmDialog {en} bind:this={confirm}/>

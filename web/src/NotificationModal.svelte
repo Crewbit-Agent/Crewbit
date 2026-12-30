@@ -9,11 +9,12 @@
   import {getIncident} from './lib/api/crewHealth';
   import {getProgress} from './lib/api/taskContinuity';
   import {getSkill} from './lib/api/skills';
+  import {getReport} from './lib/api/reports';
   import {listRequests,getRequest,requestIdOf,statusLabel,statusTone,type RSummary} from './lib/api/recruitment';
   export let en=true;
   export let locale:'en'|'id'='en';
   export let unread=0;
-  const dispatch=createEventDispatcher<{reauth:void;unread:number;go:{route:string;open?:{kind:'execution'|'crew'|'incident'|'task'|'recruitment';id:string}}}>();
+  const dispatch=createEventDispatcher<{reauth:void;unread:number;go:{route:string;open?:{kind:'execution'|'crew'|'incident'|'task'|'recruitment'|'report';id:string}}}>();
   const PAGE=20;
   let dlg:HTMLDialogElement,tab:'unread'|'read'=(('unread')),items:Alert[]=[],more=false,loading=false,loadingMore=false,error='',actionError='',busy:Record<string,boolean>={},markingAll=false,seq=0,needLogin=false;
   export async function open(){
@@ -68,7 +69,7 @@
     finally{markingAll=false;}
   }
   // ---- contextual destinations: only persisted ids, verified before navigating ----
-  type Dest={route:string;open?:{kind:'execution'|'crew'|'incident'|'task'|'recruitment';id:string};check:()=>Promise<unknown>};
+  type Dest={route:string;open?:{kind:'execution'|'crew'|'incident'|'task'|'recruitment'|'report';id:string};check:()=>Promise<unknown>};
   function dest(a:Alert):Dest|undefined{
     const e=a.entity_id??'';
     // Recovery (#205): failures, interruptions, limit hits and owner-action notices open the matching incident (or the Recovery tab)
@@ -83,6 +84,9 @@
     if((a.kind.startsWith('crew.schedule_')||a.kind.startsWith('crew.scheduler_'))&&(e.startsWith('crew-sched:')||e.startsWith('scheduler:')))return {route:'agents/schedule',check:async()=>true};
     // Recruitment (#216 Slice B): opens the review/decision of the persisted request; reading the notice decides nothing.
     if(a.kind.startsWith('crew.recruitment_')){const id=requestIdOf(e);if(id)return {route:'agents',open:{kind:'recruitment',id},check:async()=>{if(!reqs[id])await getRequest(id);}};}
+    // Reports (#216 Slice C): a Crew claim opens its report; a manager-availability notice opens the Crew Member concerned.
+    if(a.kind==='crew.report'&&e.startsWith('rpt_'))return {route:'agents',open:{kind:'report',id:e},check:()=>getReport(e)};
+    if(a.kind==='crew.report_escalation'&&e.includes(':')){const id=e.split(':')[1]??'';if(id)return {route:'agents',open:{kind:'crew',id},check:()=>getCrew(id)};}
     if(a.kind==='crew.recruited'&&e)return {route:'agents',open:{kind:'crew',id:e},check:()=>getCrew(e)};
     if((a.kind==='skill.created'||a.kind==='skill.updated')&&e)return {route:'skills',check:()=>getSkill(e)};
     if(a.kind.startsWith('knowledge.')&&e)return {route:'knowledge',check:async()=>true};
@@ -109,7 +113,7 @@
     'crew.task_completed':['Task complete','Task selesai'],'crew.task_partial':['Task partly done','Task sebagian selesai'],'crew.task_blocked':['Task blocked','Task terblokir'],'crew.task_review':['Task needs your review','Task perlu tinjauan Anda'],
     'crew.task_continued':['Task continued','Task dilanjutkan'],'crew.task_continuation_refused':['Continuation refused','Kelanjutan ditolak'],'crew.task_budget_exhausted':['Task budget used up','Anggaran Task habis'],
     'crew.recruit_rejected':['Recruitment rejected','Rekrutmen ditolak'],'crew.recruitment_requested':['Recruitment needs your approval','Rekrutmen menunggu persetujuan Anda'],'crew.recruitment_decided':['Recruitment decision recorded','Keputusan rekrutmen tercatat'],'crew.unauthorized':['Request refused','Permintaan ditolak'],'crew.operation_failed':['Operation failed','Operasi gagal'],
-    'crew.redundant_skills':['Possible redundant Skills','Kemungkinan Skill redundan'],'crew.redundant_knowledge':['Possible redundant Knowledge','Kemungkinan Knowledge redundan'],'crew.report':['Crew report','Laporan Crew'],
+    'crew.redundant_skills':['Possible redundant Skills','Kemungkinan Skill redundan'],'crew.redundant_knowledge':['Possible redundant Knowledge','Kemungkinan Knowledge redundan'],'crew.report':['Crew report','Laporan Crew'],'crew.report_escalation':['Report needs attention','Laporan perlu perhatian'],
     'knowledge.created':['Knowledge created','Knowledge dibuat'],'knowledge.imported':['Knowledge imported','Knowledge diimpor'],'knowledge.updated':['Knowledge updated','Knowledge diperbarui'],
     'skill.created':['Skill created','Skill dibuat'],'skill.updated':['Skill updated','Skill diperbarui'],'integration.unavailable':['Integration unavailable','Integrasi tidak tersedia'],'integration.recovered':['Integration available','Integrasi tersedia lagi']};
   const title=(a:Alert)=>TITLES[a.kind]?.[en?0:1]??(en?'Notification':'Notifikasi');

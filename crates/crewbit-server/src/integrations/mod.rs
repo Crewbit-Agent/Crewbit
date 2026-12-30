@@ -13,6 +13,7 @@ mod mcp;
 pub(crate) mod notifications;
 mod notify;
 mod probe;
+pub(crate) mod report_channel;
 mod vault;
 
 use crate::app::RequestId;

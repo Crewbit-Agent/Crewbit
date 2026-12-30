@@ -3,6 +3,7 @@
   // requests (bounded keyset pages), so a pending request is always retrievable, whatever happened to its notification.
   import {createEventDispatcher} from 'svelte';
   import './recruitment.css';
+  import './notification-modal.css';
   import Icon from './Icon.svelte';
   import DialogClose from './DialogClose.svelte';
   import {AuthApiError} from './lib/api/auth';
@@ -36,8 +37,8 @@
   <div class="dialog-head"><h2 id="rl-title">{en?'Recruitment requests':'Permintaan rekrutmen'}</h2><DialogClose {en}/></div>
   <div class="dialog-body"><div class="od-stack g12">
     <p class="muted" data-rl-note>{en?'A Crew Member can only propose a colleague; nothing is created until you approve it. Recruitment permissions that existed before this version were all revoked; authorize a Crew Member again under its details (“Recruitment proposals”). Keep every recruitment permission off before downgrading to a version that still creates Crew Members directly.':'Crew Member hanya dapat mengusulkan rekan; tidak ada yang dibuat sampai Anda menyetujuinya. Izin rekrutmen yang ada sebelum versi ini semuanya dicabut; otorisasi ulang Crew Member di detailnya (“Usulan rekrutmen”). Biarkan semua izin rekrutmen nonaktif sebelum turun ke versi yang masih membuat Crew Member secara langsung.'}</p>
-    <div class="nt-tablist" role="tablist" aria-label={en?'Request status':'Status permintaan'}>
-      {#each TABS as [k,le,li] (k)}<button type="button" role="tab" aria-selected={filter===k} data-rl-tab={k||'all'} on:click={()=>pick(k)}>{en?le:li}</button>{/each}</div>
+    <div class="nt-tabs"><div class="nt-tablist" role="tablist" aria-label={en?'Request status':'Status permintaan'}>
+      {#each TABS as [k,le,li] (k)}<button type="button" role="tab" aria-selected={filter===k} data-rl-tab={k||'all'} on:click={()=>pick(k)}>{en?le:li}</button>{/each}</div></div>
     <div role="tabpanel" aria-live="polite">
       {#if loading}<p role="status">{en?'Loading…':'Memuat…'}</p>
       {:else if error}<div class="empty" role="alert"><p>{error}</p><button type="button" class="btn secondary compact" on:click={()=>void load(true)}>{en?'Try again':'Coba lagi'}</button></div>

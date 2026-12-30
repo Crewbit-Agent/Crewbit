@@ -279,7 +279,7 @@ Vocabulary — **Impl**: production implementation complete. **Auto**: automated
 | Cross-cutting | Native Engine Resume | — | — | — | **Unsupported** (`RESUME_UNSUPPORTED`) |
 | Cross-cutting | Engines without a runner (Claude Code, Hermes, HTTP adapter, …) | — | — | — | **Unsupported** (`ENGINE_RUNNER_UNAVAILABLE`) |
 | Cross-cutting | Per-Engine resource measurement; provider pricing/cost | — | — | — | **Unsupported** — shown as unavailable, never zero |
-| Cross-cutting | Mandatory recruitment approval | no | deterministic backend tests only (#216 Slice A) | pending | Live Model-driven proposal and owner approval **not yet executed** (see runbook below); hierarchical reporting = Slice C |
+| Cross-cutting | Mandatory recruitment approval | no | deterministic backend tests only (#216 Slice A) | pending | Live Model-driven proposal and owner approval **not yet executed** (see runbook below); hierarchical reporting (Slice C) is automated-tested only, live pending |
 | #186 | Live Engine/Brain/fallback acceptance | — | — | — | **Deferred by owner** (unchanged; not extended to #207) |
 | #207 | Live acceptance of every "pending" item above | — | — | pending | **Proposed deferral for owner review:** the 16 scenarios in the runbook above. Until the owner runs or explicitly defers them, #207 is *not* reported fully accepted. |
 
@@ -287,3 +287,8 @@ Vocabulary — **Impl**: production implementation complete. **Auto**: automated
 
 ### Recruitment approval live runbook (#216; not yet executed)
 Owner-authorized, with isolated Project and a tiny budget: (1) enable autonomy and grant `recruit` to one Crew Member; (2) ask it in a Task to propose one specific role; (3) confirm a `pending` request exists, **no** Crew Member was created, the Task shows `RECRUITMENT_PENDING` and no tokens are used while pending; (4) via the owner API choose Engine/Brain/Model, approve with `confirm:true`; (5) confirm exactly one Manual Crew Member with no grants and that nothing executed; (6) repeat with reject and confirm Task progress is intact. Also: stop the server right after an approval and restart it, then confirm exactly one decision notice, the pending notice resolved but unread, and no execution. Record request id, Crew id, execution id and timings; do not claim this passed until run.
+
+### Hierarchical reporting live runbook (#216 Slice C; not yet executed)
+Owner-authorized, isolated Project, tiny budget, one manager with one direct report, scheduler on: (1) run a Task for the report and confirm one report addressed to the manager with measured or honestly unavailable usage; (2) complete and verify the Task and confirm one completion report; (3) let a budget period end and confirm one end-of-shift report; (4) run the manager and confirm the bounded, untrusted report entries in its context and no double count in the consolidated view; (5) exhaust a budget and confirm the owner escalation notice; (6) with an owner-approved real channel, confirm `delivered`, then break it and confirm `failed` with no fallback; (7) restart and confirm nothing is duplicated or resent. Record report, execution and Crew ids.
+
+Unexecuted live scenarios: all seven above, plus a live Model-submitted claim and a live recruitment approval report. Current evidence is automated and fixture-based only.
