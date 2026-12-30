@@ -28,12 +28,20 @@ for r in spec['rows']:
       (r['id'],r['id'],r['source'],r['type'],r['severity'],r['author'],r['author_name'],'crew' if r.get('to') else 'owner',r.get('to'),r.get('to_name'),'direct_manager' if r.get('to') else 'owner',r['root'],r.get('execution'),r['title'],json.dumps(r['body']),r.get('escalation'),now,now-r['age'],now-r['age']))
     for m in r.get('audience',[]): c.execute("insert into crew_report_audience(report_id,crew_id,created_at) values(?,?,?)",(r['id'],m,now-r['age']))
     if r.get('delivery'): c.execute("insert into crew_report_deliveries(report_id,integration_id,transport,state,error_code,attempted_at,updated_at) values(?,'gone','webhooks','failed','AUTH_FAILED',?,?)",(r['id'],now,now))
+if spec.get('execution'):
+    e=spec['execution']
+    c.execute("insert into projects(id,slug,name,description,status,local_storage_state,storage_relpath,scm_state,created_at,updated_at) values('prj_rpt_ui','prj-rpt-ui','Report fixture','','active','ready','projects/prj_rpt_ui','not_configured',?,?)",(now,now))
+    c.execute("insert into execution_jobs(id,idempotency_key,kind,payload_json,status,max_attempts,created_at,updated_at) values(?,?,'crew','{}','succeeded',1,?,?)",(e['id'],e['id'],now,now))
+    c.execute("insert into crew_executions(id,job_id,crew_id,crew_name,project_id,engine_integration_id,engine_kind,brain_integration_id,model,compat_state,state,max_duration_s,max_requests,max_tokens,max_fallbacks,requested_by,created_at,finished_at) values(?,?,?,?,'prj_rpt_ui','eng','open_code','b','m','compatible','completed',30,5,1000,0,'owner',?,?)",(e['id'],e['id'],e['crew'],e['name'],now,now))
 if spec.get('notify'):
     n=spec['notify']
     c.execute("insert into notifications(id,kind,severity,entity_id,summary,created_at,last_at,read_at,occurrences) values('ntf_rpt_ui','crew.report','warning',?,?,?,?,NULL,1)",(n['id'],n['summary'],now,now))
 `;
 const CLEAN = `
 c.execute("delete from crew_reports where id like 'rpt_ui_%'")
+c.execute("delete from crew_executions where id like 'ex_ui_%'")
+c.execute("delete from execution_jobs where id like 'ex_ui_%'")
+c.execute("delete from projects where id='prj_rpt_ui'")
 c.execute("delete from notifications where id='ntf_rpt_ui'")
 `;
 
@@ -51,12 +59,13 @@ async function fixture(page: Page, origin: string, tag: string) {
   py(SEED, {
     now: Date.now(),
     rows: [
-      { id: `rpt_ui_${tag}_w`, source: 'execution', type: 'blocker', severity: 'error', author: worker, author_name: `Worker ${tag}`, to: lead, to_name: `Lead ${tag}`, root: lead, audience: [lead], execution: null, age: 60_000, delivery: true,
+      { id: `rpt_ui_${tag}_w`, source: 'execution', type: 'blocker', severity: 'error', author: worker, author_name: `Worker ${tag}`, to: lead, to_name: `Lead ${tag}`, root: lead, audience: [lead], execution: `ex_ui_${tag}`, age: 60_000, delivery: true,
         title: `Migrate the billing exports ${tag}`, escalation: 'ambiguous_side_effects',
         body: { outcome: { state: 'failed', code: 'ENGINE_EXIT_NONZERO', side_effects: 'possible', fallback_used: false }, usage, cost: null, unverified_claims: ['Exports rewritten'], remaining: ['Verify totals against the ledger'], blockers: ['Ledger access is missing'], next_action: 'Review the failure before continuing' } },
       { id: `rpt_ui_${tag}_l`, source: 'execution', type: 'shift_end', severity: 'info', author: lead, author_name: `Lead ${tag}`, root: lead, age: 30_000,
         title: 'Execution completed', body: { outcome: { state: 'completed', code: null, side_effects: 'none', fallback_used: false }, usage, cost: null } },
     ],
+    execution: { id: `ex_ui_${tag}`, crew: worker, name: `Worker ${tag}` },
     notify: { id: `rpt_ui_${tag}_w`, summary: `Worker ${tag}: blocked` },
   });
   return { lead, worker, headers };
@@ -122,6 +131,15 @@ export function registerReportUiTests() {
         await expect(d.locator('[data-rp-id="rpt_ui_a_w"]')).toContainText('Worker a → Lead a');
         await d.locator('[data-rp-tab="own"]').click();
         await expect(d.locator('[data-rp-id="rpt_ui_a_l"]')).toBeVisible();
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('Escape');
+
+        // ---- Execution detail links to exactly that execution's report
+        await page.locator('[data-action="crOpen"]').filter({ hasText: 'Worker a profile.' }).click();
+        await page.locator('dialog[open] [data-exec-open="ex_ui_a"]').click();
+        await page.locator('dialog[open][data-crew-exec] [data-action="execReports"]').click();
+        await expect(d.locator('[data-rp-list] li')).toHaveCount(1);
+        await expect(d.locator('[data-rp-id="rpt_ui_a_w"]')).toBeVisible();
         await page.keyboard.press('Escape');
         await page.keyboard.press('Escape');
 
