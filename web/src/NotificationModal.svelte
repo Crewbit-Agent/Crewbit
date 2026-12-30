@@ -9,7 +9,7 @@
   import {getIncident} from './lib/api/crewHealth';
   import {getProgress} from './lib/api/taskContinuity';
   import {getSkill} from './lib/api/skills';
-  import {getReport} from './lib/api/reports';
+  import {getReport,reportNotice} from './lib/api/reports';
   import {listRequests,getRequest,requestIdOf,statusLabel,statusTone,type RSummary} from './lib/api/recruitment';
   export let en=true;
   export let locale:'en'|'id'='en';
@@ -148,11 +148,11 @@
           <li class="nt-row" class:unread={!a.read} data-nt-id={a.id} data-nt-kind={a.kind}>
             <button type="button" class="nt-item" disabled={!!busy[a.id]} on:click={()=>void activate(a)}>
               <span class="nt-icon" aria-hidden="true"><Icon name={icon(a)} size={18}/></span>
-              <span class="nt-text"><b>{title(a)}</b>{#if !(isRecruit(a)&&reqs[requestIdOf(a.entity_id)])}<span class="nt-desc">{a.summary}</span>{/if}
+              <span class="nt-text"><b>{title(a)}</b>{#if !(isRecruit(a)&&reqs[requestIdOf(a.entity_id)])}<span class="nt-desc">{a.kind==='crew.report_escalation'?reportNotice(a.summary,en):a.summary}</span>{/if}
                 {#if isRecruit(a)}{@const rq=reqs[requestIdOf(a.entity_id)]}{#if rq}<span class="nt-recruit" data-nt-recruit={rq.id} data-nt-recruit-status={rq.status}>
                 <span class="rr-line"><span class={'pill '+statusTone(rq.status)}>{statusLabel(rq.status,en)}</span></span>
                 <span class="rr-line">{en?'Requested by':'Diminta oleh'} <b>{rq.recruiter_name}</b> · {en?'proposed':'diusulkan'}: <b>{rq.name}</b>{rq.role?` (${rq.role})`:''}</span>
-                <span class="rr-line">{en?'Project':'Proyek'}: {projects[rq.project_id]??rq.project_id}{rq.task_ids.length?` · ${rq.task_ids.length} ${en?'related Task(s)':'Task terkait'}`:''}</span>
+                <span class="rr-line">{en?'Project':'Proyek'}: {projects[rq.project_id]??rq.project_id}{rq.task_ids.length?` · ${rq.task_ids.length} ${en?(rq.task_ids.length===1?'related Task':'related Tasks'):'Task terkait'}`:''}</span>
                 <span class="rr-line">{rq.justification.length>180?rq.justification.slice(0,180)+'…':rq.justification}</span>
                 <span class="rr-line muted">{en?'Requested':'Diminta'} <time datetime={new Date(rq.created_at).toISOString()}>{ago(rq.created_at)}</time>{#if rq.decided_at} · {en?'decided':'diputuskan'} <time datetime={new Date(rq.decided_at).toISOString()}>{ago(rq.decided_at)}</time>{/if}</span></span>{/if}{/if}
                 <small class="muted"><time datetime={new Date(a.last_at).toISOString()}>{ago(a.last_at)}</time>{#if a.occurrences>1} · ×{a.occurrences}{/if}{#if gone[a.id]} · <span data-nt-gone>{en?'No longer available':'Tidak tersedia lagi'}</span>{/if}</small></span>

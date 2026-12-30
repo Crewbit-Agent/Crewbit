@@ -31,6 +31,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // gave it a schedule; `CREWBIT_SCHEDULER=off` keeps the loop from starting at all (kill switch).
     if std::env::var("CREWBIT_SCHEDULER").is_ok_and(|v| v.eq_ignore_ascii_case("off")) {
         tracing::warn!("scheduler disabled by CREWBIT_SCHEDULER=off");
+        scheduler.disabled().await;
     } else {
         scheduler.start();
     }

@@ -874,12 +874,10 @@ async fn completion_shift_end_budget_and_interrupted_delivery_are_each_reported_
 }
 
 #[tokio::test]
-async fn old_routine_reports_are_pruned_but_escalations_and_open_tasks_are_kept() {
+async fn reports_are_kept_indefinitely_and_never_rebuilt() {
     let h = harness().await;
     let c = h.crew("Ana", None).await;
-    h.task("t1", "p1", Some(&c)).await;
-    finished(&h, &c, "p1", None, "completed", None, "none", 1).await;
-    let open_task = finished(&h, &c, "p1", Some("t1"), "completed", None, "none", 1).await;
+    let first = finished(&h, &c, "p1", None, "completed", None, "none", 1).await;
     finished(
         &h,
         &c,
@@ -893,24 +891,67 @@ async fn old_routine_reports_are_pruned_but_escalations_and_open_tasks_are_kept(
     .await;
     let hub = hub(&h);
     reports::process(&hub).await;
-    assert_eq!(all(&h).await.len(), 3);
-    let later = now() + 366 * 86_400_000;
-    Repo::sync(&h.pool, later).await.unwrap();
-    // the routine report is gone and is not built again from its execution
-    assert_eq!(Repo::sync(&h.pool, later).await.unwrap().len(), 0);
-    let left = all(&h).await;
-    assert_eq!(left.len(), 2);
-    assert!(
-        left.iter()
-            .any(|r| r.execution_id.as_deref() == Some(open_task.as_str()))
-    );
-    assert!(left.iter().any(|r| r.escalation.is_some()));
+    let before = all(&h).await;
+    assert_eq!(before.len(), 2);
+    let years_later = now() + 10 * 366 * 86_400_000;
+    assert_eq!(Repo::sync(&h.pool, years_later).await.unwrap().len(), 0);
+    assert_eq!(all(&h).await.len(), before.len());
     // the Execution detail link reads exactly its own report
     let (status, page) = h
-        .get(&format!("/api/v1/crew-reports?execution_id={open_task}"))
+        .get(&format!("/api/v1/crew-reports?execution_id={first}"))
         .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(page["items"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn without_a_scheduler_task_failures_and_owner_verified_completion_are_still_reported() {
+    let h = harness().await;
+    let c = h.crew("Ana", None).await;
+    h.task("t1", "p1", Some(&c)).await;
+    sqlx::query("UPDATE roadmap_tasks SET acceptance_json='[\"It works\"]' WHERE id='t1'")
+        .execute(&h.pool)
+        .await
+        .unwrap();
+    // a Task execution that no scheduler has settled
+    let ex = h.running(&c, "p1", Some("t1")).await.execution_id;
+    sqlx::query("UPDATE crew_executions SET state='failed',outcome_code='TASK_BUDGET_TOKENS',finished_at=? WHERE id=?")
+        .bind(now() + 5)
+        .bind(&ex)
+        .execute(&h.pool)
+        .await
+        .unwrap();
+    let hub = hub(&h);
+    reports::process(&hub).await;
+    assert_eq!(all(&h).await.len(), 0, "a running scheduler settles first");
+    crewbit_server::scheduler::Scheduler::new(hub.clone())
+        .disabled()
+        .await;
+    let rows = all(&h).await;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].escalation.as_deref(), Some("budget_exhausted"));
+
+    // the owner verifies the last step through the API: the completion report exists without any execution or tick
+    let p = TaskProgressRepository::ensure(&h.pool, "t1", now())
+        .await
+        .unwrap();
+    let steps: Vec<String> = p.steps.iter().map(|s| s.id.clone()).collect();
+    let (status, body) = h
+        .ok(
+            "POST",
+            "/api/v1/crew-scheduler/tasks/t1/progress/verify",
+            Some(json!({"step_ids": steps, "expected_revision": p.revision})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        all(&h)
+            .await
+            .iter()
+            .filter(|r| r.report_type == "completion")
+            .count(),
+        1
+    );
 }
 
 /// Local measurements, not a test of behaviour: `cargo test --release ... -- --ignored --nocapture report_measurements`.

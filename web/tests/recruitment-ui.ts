@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { signIn } from './ui-regressions';
 import { cleanup, relogin, shot } from './crew-schedule';
 import { settled } from './settle';
+import { footerAtBottom } from './reports-ui';
 
 // Crew recruitment approval UI (#216 Slice B). Registered from foundation.spec.ts (shared disposable server).
 // Real owner session, real database, real Rust-hosted SPA. A *proposal* can only come from a running Engine execution, so the
@@ -473,7 +474,8 @@ export function registerRecruitmentVisualTests() {
           const tag = `${width}-${theme}-${locale}`;
           // notification modal with the recruitment notice
           await page.locator('#shell .bell').click();
-          await expect(note(page).locator('[data-nt-recruit="rr-v1"]')).toBeVisible();
+          await expect(note(page).locator('[data-nt-recruit="rr-v1"]')).toContainText(locale === 'en' ? '1 related Task' : '1 Task terkait');
+          await expect(note(page).locator('[data-nt-recruit="rr-v1"]')).not.toContainText('Task(s)');
           expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `no page overflow (notification) ${tag}`).toBe(true);
           expect(await page.evaluate(() => { const d = document.querySelector('dialog[open] .dialog-body'); return !d || d.scrollWidth <= d.clientWidth + 1; }), `no clipped notification ${tag}`).toBe(true);
           await settled(page);
@@ -486,14 +488,19 @@ export function registerRecruitmentVisualTests() {
           await expect(list.locator('[data-rl-id="rr-v1"]')).toBeVisible();
           expect(await page.evaluate(() => { const d = document.querySelector('dialog[open] .dialog-body'); return !d || d.scrollWidth <= d.clientWidth + 1; }), `no clipped list ${tag}`).toBe(true);
           await settled(page);
+          expect(await page.evaluate(() => [...document.querySelectorAll('dialog[open] .rr-row > :first-child')].filter((e) => e.clientWidth < 150).length), `readable list rows ${tag}`).toBe(0);
+          await footerAtBottom(page, `recruitment list ${tag}`);
           await shot(page, `recruit-list-${tag}`);
           await list.locator('[data-rl-id="rr-v1"] [data-action="rlReview"]').click();
           // review (evidence open, advisory open)
           const dlg = review(page);
           await expect(dlg.locator('#rr-name')).toHaveValue('Vera Visual');
+          await expect(dlg).toContainText(locale === 'en' ? '1 pending request.' : '1 permintaan menunggu.');
+          await footerAtBottom(page, `recruitment review ${tag}`);
           await settled(page);
           await shot(page, `recruit-review-top-${tag}`);
           await dlg.locator('[data-rr-advisory] summary').click();
+          await expect(dlg.locator('[data-rr-advisory-note]')).toContainText(locale === 'en' ? 'has no per-Crew Tool' : 'belum memiliki entitas penetapan');
           await settled(page);
           expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `no page overflow (review) ${tag}`).toBe(true);
           expect(await page.evaluate(() => { const d = document.querySelector('dialog[open] .dialog-body'); return !d || d.scrollWidth <= d.clientWidth + 1; }), `no clipped review ${tag}`).toBe(true);

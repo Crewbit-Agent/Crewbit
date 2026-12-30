@@ -12,7 +12,13 @@ use crewbit_store::repo::crew_reports::{CrewReportRepository as Repo, Report};
 
 /// Builds due reports and routes every unrouted one. Safe to call repeatedly and concurrently.
 pub async fn process(hub: &Hub) {
-    if let Err(e) = Repo::sync(&hub.pool, now_ms()).await {
+    if let Err(e) = Repo::sync_with(
+        &hub.pool,
+        now_ms(),
+        !hub.settlement_off.load(std::sync::atomic::Ordering::SeqCst),
+    )
+    .await
+    {
         // the source rows stay; the next pass builds what is missing
         tracing::warn!(error = %e, "crew report build failed");
     }

@@ -102,4 +102,4 @@ Apple M3 Pro (11 cores, 18 GiB), release build, macOS. The 2 vCPU / 4 GB referen
 | 50 / 500 | 103.4 (0.21) | 0.37 | 0.23 | 0.05 | 3.8 | 4.1 | 0.4 | 1572 |
 | 100 / 1000 | 226.7 (0.23) | 0.47 | 0.24 | 0.05 | 7.1 | 8.1 | 0.4 | 1695 |
 
-Release binary 10,210,288 B (+216,000). Initial JS gzip 135,655 B (+17; budget 150,000), CSS 39,399 B. Idle server with no Crew: RSS 12,976 KiB at 8 s and 9,760 KiB 60 s later, CPU 0.0 (not a five-minute idle measurement). Reporting issues no provider request and starts no new worker. The retention pass added after these measurements is one indexed delete per pass and was not re-measured separately.
+Release binary 10,210,288 B (+216,000). Initial JS gzip 135,655 B (+17; budget 150,000), CSS 39,399 B. Idle server with no Crew: RSS 12,976 KiB at 8 s and 9,760 KiB 60 s later, CPU 0.0 (not a five-minute idle measurement). Reporting issues no provider request and starts no new worker.

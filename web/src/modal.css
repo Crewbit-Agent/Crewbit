@@ -22,3 +22,9 @@ dialog::backdrop{
 /* A <form> wrapping body+footer must stay inside the dialog's height so only .dialog-body scrolls
  * (otherwise the overflow:hidden dialog clips long content and the footer). */
 dialog>form{display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
+/* Full-height dialogs on narrow screens (#216): the body takes the remaining height, so the footer sits at the bottom
+ * edge (its safe-area padding is unchanged). `position` keeps hidden absolute children inside the scrolling body, so
+ * the dialog itself (and its header) can never be scrolled by focus. */
+@media(max-width:767px){
+  dialog:is(.full-mobile,.drawer)>.dialog-body,dialog:is(.full-mobile,.drawer)>form>.dialog-body{flex:1 1 auto;max-height:none;position:relative}
+}

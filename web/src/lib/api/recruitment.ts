@@ -154,3 +154,8 @@ const POST_FIELDS: Record<string, [string, string]> = {
   execution_authorization_resource_limits_token_and_cost_budgets: ['Execution authorization, resource limits, token and cost budgets', 'Otorisasi eksekusi, batas sumber daya, anggaran token dan biaya'],
 };
 export const postFieldLabel = (f: string, en: boolean) => POST_FIELDS[f]?.[en ? 0 : 1] ?? f;
+/** Crewbit's own explanation of the advisory Tool and Knowledge lists, sent by the backend in English. */
+export const advisoryNote = (reason: string, en: boolean) =>
+  en || !reason.startsWith('Crewbit has no per-Crew Tool or Knowledge assignment')
+    ? reason
+    : 'Crewbit belum memiliki entitas penetapan Tool atau Knowledge per Crew: daftar ini dicatat untuk pemilik dan tidak ditegakkan maupun diberikan. Akses Tool diputuskan per eksekusi melalui grant dan token eksekusi; Knowledge dijangkau melalui cakupan proyek.';

@@ -36,13 +36,14 @@ if spec.get('execution'):
 if spec.get('notify'):
     n=spec['notify']
     c.execute("insert into notifications(id,kind,severity,entity_id,summary,created_at,last_at,read_at,occurrences) values('ntf_rpt_ui','crew.report','warning',?,?,?,?,NULL,1)",(n['id'],n['summary'],now,now))
+    c.execute("insert into notifications(id,kind,severity,entity_id,summary,created_at,last_at,read_at,occurrences) values('ntf_rpt_esc_ui','crew.report_escalation','warning',?,?,?,?,NULL,1)",('report-escalated:'+n['author'],n['escalation'],now,now))
 `;
 const CLEAN = `
 c.execute("delete from crew_reports where id like 'rpt_ui_%'")
 c.execute("delete from crew_executions where id like 'ex_ui_%'")
 c.execute("delete from execution_jobs where id like 'ex_ui_%'")
 c.execute("delete from projects where id='prj_rpt_ui'")
-c.execute("delete from notifications where id='ntf_rpt_ui'")
+c.execute("delete from notifications where id in ('ntf_rpt_ui','ntf_rpt_esc_ui')")
 `;
 
 async function fixture(page: Page, origin: string, tag: string) {
@@ -66,10 +67,16 @@ async function fixture(page: Page, origin: string, tag: string) {
         title: 'Execution completed', body: { outcome: { state: 'completed', code: null, side_effects: 'none', fallback_used: false }, usage, cost: null } },
     ],
     execution: { id: `ex_ui_${tag}`, crew: worker, name: `Worker ${tag}` },
-    notify: { id: `rpt_ui_${tag}_w`, summary: `Worker ${tag}: blocked` },
+    notify: { id: `rpt_ui_${tag}_w`, summary: `Worker ${tag}: Ledger access — I cannot reach the ledger`, escalation: `Worker ${tag}'s manager is unavailable, so its reports come to you as configured.`, author: worker },
   });
   return { lead, worker, headers };
 }
+/** On narrow screens a full-height dialog ends with its footer: no unused space below it. */
+export const footerAtBottom = async (page: Page, label: string) => {
+  await settled(page);
+  expect(await page.evaluate(() => innerWidth > 767 ? [] : [...document.querySelectorAll('dialog[open].full-mobile .dialog-foot')]
+    .map((f) => Math.round(f.closest('dialog')!.getBoundingClientRect().bottom - f.getBoundingClientRect().bottom)).filter((gap) => gap > 1)), `footer at bottom ${label}`).toEqual([]);
+};
 const dlg = (page: Page) => page.locator('dialog[open][data-reports]');
 const axe = async (page: Page, label: string) => {
   await settled(page);
@@ -78,6 +85,9 @@ const axe = async (page: Page, label: string) => {
 const fits = async (page: Page, label: string) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `no page overflow ${label}`).toBe(true);
   expect(await page.evaluate(() => { const d = document.querySelector('dialog[open] .dialog-body'); return !d || d.scrollWidth <= d.clientWidth + 1; }), `no clipped dialog ${label}`).toBe(true);
+  // overflow checks miss a title squeezed to a letter per line: every row's text keeps a readable width
+  expect(await page.evaluate(() => [...document.querySelectorAll('dialog[open] .rr-row > :first-child')].filter((e) => e.clientWidth < 150).length), `readable rows ${label}`).toBe(0);
+  await footerAtBottom(page, label);
 };
 
 export function registerReportUiTests() {
@@ -107,7 +117,11 @@ export function registerReportUiTests() {
         await expect(detail.locator('[data-rp-recipient]')).toContainText('Lead a · Direct manager');
         await expect(detail).toContainText('Claimed, not verified');
         await expect(detail).toContainText('Ledger access is missing');
-        await expect(detail.locator('[data-rp-delivery="failed"]')).toContainText('AUTH_FAILED');
+        const failed = detail.locator('[data-rp-delivery="failed"]');
+        await expect(failed).toContainText('The channel rejected the credential');
+        await expect(failed.locator('code')).toBeHidden();
+        await failed.locator('summary').click();
+        await expect(failed.locator('code')).toHaveText('AUTH_FAILED');
         await axe(page, 'report detail');
         await detail.locator('[data-action="rpAcknowledge"]').click();
         await expect(detail.locator('[data-rp-ack]')).toBeVisible();
@@ -154,7 +168,7 @@ export function registerReportUiTests() {
     });
 
     test('reports across widths, themes and locales', async ({ page, baseURL }) => {
-      test.setTimeout(240_000);
+      test.setTimeout(600_000);
       const origin = new URL(baseURL!).origin;
       let made: string[] = [];
       try {
@@ -179,12 +193,53 @@ export function registerReportUiTests() {
           await d.locator('[data-rp-tab="reports"]').click();
           await expect(d.locator('[data-rp-id="rpt_ui_v_w"]')).toBeVisible();
           await fits(page, `list ${tag}`);
+          await settled(page);
+          await shot(page, `reports-list-${tag}`);
+          await d.locator('[data-rp-tab="escalations"]').click();
+          await expect(d.locator('[data-rp-list] li')).toHaveCount(1);
+          await fits(page, `escalations ${tag}`);
+          await settled(page);
+          await shot(page, `reports-escalations-${tag}`);
+          if (width === 1440 || width === 320) await axe(page, `escalations ${tag}`);
           await d.locator('[data-rp-id="rpt_ui_v_w"] [data-action="rpOpen"]').click();
           await expect(d.locator('[data-rp-detail]')).toBeVisible();
           await fits(page, `detail ${tag}`);
+          await expect(d.locator('[data-rp-detail] dl')).toContainText(locale === 'en' ? 'Failed · The Engine exited with an error' : 'Gagal · Engine berhenti dengan galat');
+          // the codes stay available, closed until asked for
+          await expect(d.locator('[data-rp-detail] .rr-tech code').first()).toBeHidden();
           await settled(page);
           await shot(page, `reports-detail-${tag}`);
           if (width === 1440 || width === 320) await axe(page, `detail ${tag}`);
+          await page.keyboard.press('Escape');
+          await expect(d).toHaveCount(0);
+          // manager consolidation and the manager's direct reports
+          await page.locator('[data-action="crOpen"]').filter({ hasText: 'Lead v profile.' }).click();
+          await page.locator('dialog[open] [data-action="crMemberReports"]').click();
+          await expect(d.locator('[data-rp-totals]')).toBeVisible();
+          await fits(page, `manager ${tag}`);
+          await settled(page);
+          await shot(page, `reports-manager-${tag}`);
+          await expect(d.locator('[data-rp-members]')).toContainText(locale === 'en' ? '1 execution ·' : '1 eksekusi ·');
+          if (width === 1440 || width === 320) await axe(page, `manager ${tag}`);
+          await d.locator('[data-rp-tab="reports"]').click();
+          await expect(d.locator('[data-rp-list] li')).toHaveCount(1);
+          await fits(page, `manager direct ${tag}`);
+          await settled(page);
+          await shot(page, `reports-manager-direct-${tag}`);
+          await page.keyboard.press('Escape');
+          await expect(d).toHaveCount(0);
+          await page.keyboard.press('Escape');
+          // the report and escalation notices
+          await page.locator('#shell .bell').click();
+          const notices = page.locator('dialog[open][data-notifications]');
+          await expect(notices.locator('[data-nt-kind="crew.report"]').first()).toBeVisible();
+          await expect(notices.locator('[data-nt-kind="crew.report_escalation"]').first()).toContainText(locale === 'en' ? 'manager is unavailable' : 'Manajer Worker v tidak tersedia');
+          // words a Crew Member wrote are never translated
+          await expect(notices.locator('[data-nt-kind="crew.report"]').first()).toContainText('I cannot reach the ledger');
+          await fits(page, `notification ${tag}`);
+          await settled(page);
+          await shot(page, `reports-notification-${tag}`);
+          if (width === 1440 || width === 320) await axe(page, `notification ${tag}`);
           await page.keyboard.press('Escape');
         }
       } finally {

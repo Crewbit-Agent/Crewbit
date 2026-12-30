@@ -159,8 +159,6 @@ pub struct Submission<'a> {
     pub summary: &'a str,
 }
 
-const RETENTION_MS: i64 = 365 * 86_400_000;
-
 fn clip(s: &str, n: usize) -> String {
     s.chars().take(n).collect()
 }
@@ -185,42 +183,29 @@ impl CrewReportRepository {
     /// # Errors
     /// Query errors.
     pub async fn sync(pool: &SqlitePool, now: i64) -> Result<Vec<String>> {
+        Self::sync_with(pool, now, true).await
+    }
+
+    /// As [`Self::sync`]. With `await_settlement` off (no scheduler runs, so nothing settles Task progress) a Task
+    /// execution is reported as soon as it finished, without a progress checkpoint.
+    ///
+    /// Reports are never removed automatically.
+    ///
+    /// # Errors
+    /// Query errors.
+    pub async fn sync_with(
+        pool: &SqlitePool,
+        now: i64,
+        await_settlement: bool,
+    ) -> Result<Vec<String>> {
         let since: i64 = sqlx::query_scalar("SELECT since FROM crew_report_state WHERE id=1")
             .fetch_one(pool)
             .await?;
-        let mut out = execution_reports(pool, since).await?;
+        let mut out = execution_reports(pool, since, await_settlement).await?;
         out.extend(completion_reports(pool, since).await?);
         out.extend(period_reports(pool, since, now).await?);
         out.extend(approval_reports(pool, since).await?);
-        Self::prune(pool, now).await?;
         Ok(out)
-    }
-
-    /// Retention: a routine report older than a year is removed, with the build watermark moved past it so it is never
-    /// rebuilt. Blockers, approval requests, escalations, reports with delivery evidence and reports of unfinished Tasks
-    /// are kept. The Execution, Task and recruitment records themselves are untouched.
-    async fn prune(pool: &SqlitePool, now: i64) -> Result<()> {
-        let cutoff = now - RETENTION_MS;
-        let mut conn = pool.acquire().await?;
-        let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
-        let done = sqlx::query(
-            "DELETE FROM crew_reports WHERE id IN (SELECT r.id FROM crew_reports r
-               WHERE r.created_at < ?1 AND r.escalation IS NULL AND r.report_type IN ('progress','completion','shift_end')
-                 AND NOT EXISTS (SELECT 1 FROM crew_report_deliveries d WHERE d.report_id = r.id)
-                 AND NOT EXISTS (SELECT 1 FROM roadmap_tasks t WHERE t.id = r.task_id AND t.status <> 'completed')
-               ORDER BY r.created_at LIMIT 200)",
-        )
-        .bind(cutoff)
-        .execute(&mut *tx)
-        .await?;
-        if done.rows_affected() > 0 {
-            sqlx::query("UPDATE crew_report_state SET since=MAX(since,?) WHERE id=1")
-                .bind(cutoff)
-                .execute(&mut *tx)
-                .await?;
-        }
-        tx.commit().await?;
-        Ok(())
     }
 
     /// A claim from a running Crew Member. Repeating the same title in the same execution revises that report.

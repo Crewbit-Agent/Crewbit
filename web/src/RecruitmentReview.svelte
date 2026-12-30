@@ -18,7 +18,7 @@
   import {AuthApiError,hasSessionToken,listIntegrations,listProjects,listRoadmapTasks,searchIntegrationModels,type Integration} from './lib/api/auth';
   import {listSkills,type SkillSummary} from './lib/api/skills';
   import {listCrew,getCrew,crewCompatibility,readinessLabel,readinessTone,ENGINE_KINDS,BRAIN_KINDS,NOTIFY_KINDS,type CrewDetail,type CrewCompat} from './lib/api/crew';
-  import {getRequest,updateRequest,approveRequest,rejectRequest,cancelRequest,problemOf,messageOf,staleCodes,statusLabel,statusTone,postFieldLabel,FIELD_CONTROL,
+  import {getRequest,updateRequest,approveRequest,rejectRequest,cancelRequest,problemOf,messageOf,staleCodes,statusLabel,statusTone,postFieldLabel,advisoryNote,FIELD_CONTROL,
     type RFull,type RDetail,type RApproved,type RGrants,type ROwnerConfig,type RProfile} from './lib/api/recruitment';
   import {stashRecruitDraft,takeRecruitDraft,dropRecruitDraft} from './lib/recruitDraft';
   import {requestIntegrationsFocus} from './lib/crewDraft';
@@ -315,7 +315,7 @@
             {#if d.profile.expected_deliverables}<div><b>{en?'Expected deliverables':'Hasil yang diharapkan'}</b><p class="rr-text">{d.profile.expected_deliverables}</p></div>{/if}
             {#if d.profile.task_dependencies}<div><b>{en?'Task dependencies':'Ketergantungan Task'}</b><p class="rr-text">{d.profile.task_dependencies}</p></div>{/if}
             {#if d.profile.consequences_if_declined}<div><b>{en?'If this is declined':'Jika ditolak'}</b><p class="rr-text">{d.profile.consequences_if_declined}</p></div>{/if}
-            <p class="muted">{en?'Recorded by Crewbit when it was submitted:':'Dicatat Crewbit saat diajukan:'} {num('active_crew')??'—'} {en?'active Crew':'Crew aktif'} · {num('pending_requests')??'—'} {en?'pending requests':'permintaan menunggu'}.</p>
+            <p class="muted">{en?'Recorded by Crewbit when it was submitted:':'Dicatat Crewbit saat diajukan:'} {num('active_crew')??'—'} {en?'active Crew':'Crew aktif'} · {num('pending_requests')??'—'} {en?(num('pending_requests')===1?'pending request':'pending requests'):'permintaan menunggu'}.</p>
           </div>
         </details>
 
@@ -364,8 +364,8 @@
             </fieldset>
           </fieldset>
 
-          <details class="tc-work" data-rr-advisory><summary><b>{en?'Requested Tools and Knowledge (recorded, not enforced)':'Tools dan Knowledge yang diminta (dicatat, tidak ditegakkan)'}</b><span class="muted">{tools.length+knowledge.length} {en?'items':'item'}</span></summary>
-            <div class="od-stack g12"><p class="muted" data-rr-advisory-note>{d.configuration.recorded_not_operational.reason}</p>
+          <details class="tc-work" data-rr-advisory><summary><b>{en?'Requested Tools and Knowledge (recorded, not enforced)':'Tools dan Knowledge yang diminta (dicatat, tidak ditegakkan)'}</b><span class="muted">{tools.length+knowledge.length} {en?(tools.length+knowledge.length===1?'item':'items'):'item'}</span></summary>
+            <div class="od-stack g12"><p class="muted" data-rr-advisory-note>{advisoryNote(d.configuration.recorded_not_operational.reason,en)}</p>
               {#each [['Tools','tools'],[en?'Knowledge notes':'Catatan Knowledge','knowledge']] as [label,kind] (kind)}
                 <div><b>{label}</b>{#if (kind==='tools'?tools:knowledge).length}<ul class="cr-chips">{#each (kind==='tools'?tools:knowledge) as item (item)}<li class="cr-chip"><span>{item}</span><button type="button" class="cr-chip-x" aria-label={(en?'Remove ':'Hapus ')+item} disabled={busy} on:click={()=>{if(kind==='tools')tools=tools.filter(x=>x!==item);else knowledge=knowledge.filter(x=>x!==item);}}><Icon name="x" size={12}/></button></li>{/each}</ul>{:else}<p class="muted">{en?'None requested.':'Tidak ada yang diminta.'}</p>{/if}</div>
               {/each}</div></details>
