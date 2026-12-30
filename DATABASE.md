@@ -218,3 +218,6 @@ Migration 0032 (#216, corrective): `recruitment_requests.applied_config_json` (w
 ## 0033: Crew reports (#216, Slice C)
 
 Additive. `crew_reports` (unique `dedupe_key`, historical recipient, bounded `body_json`), `crew_report_audience` (ancestor snapshot), `crew_report_deliveries` (transport evidence), `crew_report_policy` (delivery preferences, `row_version`) and `crew_report_state.since` (watermark: no history before the upgrade is reported). Adds indexes on `crew_executions(finished_at)` and `crew_budget_ledger(period_end)`. Manager and executive consolidations are not stored. Reports are retained indefinitely. Do not edit the migration after release; an older binary ignores these tables.
+
+## Migration 0034: Project Discovery (#226)
+Additive. `discovery_sessions`, `discovery_messages` (immutable), `discovery_briefs` (every revision; at most one `current` and one `proposed`), `discovery_turns`, `discovery_turn_events` (append-only), `discovery_budget_audit`. Deleting a draft removes messages and briefs; turn, event and audit rows stay. Discovery usage is on `discovery_turns`, not `usage_events` (which requires a Project), so it is counted once. Rollback: an older binary ignores the tables; the database is not downgraded.

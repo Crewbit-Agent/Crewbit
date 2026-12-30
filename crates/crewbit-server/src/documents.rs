@@ -8,6 +8,7 @@ mod crew_reports;
 mod crew_run;
 mod crew_schedule;
 mod crew_scheduler;
+mod discovery;
 mod library;
 mod monitoring;
 mod skill_import;
@@ -178,6 +179,7 @@ pub fn routes(state: DocumentRouteState) -> Router {
         .nest("/api/v1/crew-scheduler", crew_scheduler::routes())
         .nest("/api/v1/crew-recruitment", crew_recruitment::routes())
         .nest("/api/v1/crew-reports", crew_reports::routes())
+        .nest("/api/v1/discovery", discovery::routes())
         .route(
             "/api/v1/crew/{id}/report-policy",
             crew_reports::policy_route(),

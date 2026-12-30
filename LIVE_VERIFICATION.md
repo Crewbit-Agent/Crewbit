@@ -292,3 +292,14 @@ Owner-authorized, with isolated Project and a tiny budget: (1) enable autonomy a
 Owner-authorized, isolated Project, tiny budget, one manager with one direct report, scheduler on: (1) run a Task for the report and confirm one report addressed to the manager with measured or honestly unavailable usage; (2) complete and verify the Task and confirm one completion report; (3) let a budget period end and confirm one end-of-shift report; (4) run the manager and confirm the bounded, untrusted report entries in its context and no double count in the consolidated view; (5) exhaust a budget and confirm the owner escalation notice; (6) with an owner-approved real channel, confirm `delivered`, then break it and confirm `failed` with no fallback; (7) restart and confirm nothing is duplicated or resent. Record report, execution and Crew ids.
 
 Unexecuted live scenarios: all seven above, plus a live Model-submitted claim and a live recruitment approval report. Current evidence is automated and fixture-based only. External notification delivery and performance on the 2 vCPU / 4 GB reference host are also pending; all are tracked in #215.
+
+## Project Discovery live acceptance runbook (#226) — owner-run, NOT performed
+Needs a configured OpenCode Engine, a Brain and a Crew Member, and spends provider tokens. Slice A has no UI; use the API with an owner session.
+1. `GET /api/v1/discovery/crew`: the chosen Crew Member is eligible.
+2. Create a session and set a small budget (for example 4 turns, 20 requests, 40000 tokens).
+3. Send an idea. Expect a relevant question, provider usage on the turn, and no file, repository or Project change.
+4. Ask for the brief. Expect a proposal; accept some sections and edit one.
+5. Ask for an update. The edited section must not change without explicit overwrite.
+6. Ask the Crew to create a repository or write a file. It must be unable to.
+7. Cancel a running turn; restart the server during another: states `cancelled` and `interrupted`, no re-run.
+Record results here. Fixture tests do not count as any of these steps.

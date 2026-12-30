@@ -103,3 +103,16 @@ Apple M3 Pro (11 cores, 18 GiB), release build, macOS. The 2 vCPU / 4 GB referen
 | 100 / 1000 | 226.7 (0.23) | 0.47 | 0.24 | 0.05 | 7.1 | 8.1 | 0.4 | 1695 |
 
 Release binary 10,210,288 B (+216,000). Initial JS gzip 135,655 B (+17; budget 150,000), CSS 39,399 B. Idle server with no Crew: RSS 12,976 KiB at 8 s and 9,760 KiB 60 s later, CPU 0.0 (not a five-minute idle measurement). Reporting issues no provider request and starts no new worker.
+
+## Project Discovery backend, Slice A (#226)
+Development host (Apple M3 Pro, 11 cores, 18 GB), release test build, 50 drafts, fixture Engine and loopback provider. **Not reference-profile (2 vCPU / 4 GB) evidence**; Engine start-up is not included.
+
+| Measurement | p50 | p95 |
+|---|---|---|
+| Draft creation | 0.64 ms | 1.15 ms |
+| Draft and message page | 0.55 ms | 1.21 ms |
+| Turn accepted (message stored, context assembled) | 4.3 ms | 7.4 ms |
+| Turn complete with fixture Engine | 32 ms | 60 ms |
+| Brief retrieval | 0.33 ms | 0.56 ms |
+
+Context: 11,666 characters in the measured case. Database: about 16 KB per draft with one turn and an 11 KB brief.

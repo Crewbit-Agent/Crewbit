@@ -111,3 +111,6 @@ The six amendment skills describe **how** a Crew Member should work. They do not
 
 ## Autonomous use (#186 slice 3)
 Assigned, enabled Skills are injected as bounded prompt text with revision and digest recorded; nothing is executed and a Skill grants no permission or Tool. Crews with the `skill_write` grant may create/update custom Skills through `crewbit_skill_*` (built-ins are protected; editing one creates a custom derivative). Deletion remains human-only. Having a `SKILL.md` does not make a built-in Skill operational: Design QA Testing only gets knowledge search and report tools, with no fabricated validation.
+
+## Project Discovery (#226)
+Discovery uses only Skills already assigned to the selected Crew Member, narrowed to the owner's selection, preferring `project-discovery`, `requirements-analysis` and `prd-generation`. At most three are included, with revision and digest recorded. Assigning none is allowed. No Skill is added or changed.

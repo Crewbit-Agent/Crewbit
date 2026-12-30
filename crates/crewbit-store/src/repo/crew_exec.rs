@@ -142,16 +142,18 @@ impl CrewExecRepository {
         // IMMEDIATE: a deferred read-then-write transaction fails at once with "database is locked" under contention
         let mut conn = pool.acquire().await?;
         let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
-        let busy: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM crew_executions WHERE crew_id=? AND state IN ('queued','running')")
-            .bind(&n.crew_id).fetch_one(&mut *tx).await?;
+        // Project Discovery turns (#226) occupy the Crew Member and a workspace slot like any execution.
+        let (busy, active): (i64, i64) = sqlx::query_as(
+            "SELECT COALESCE(SUM(crew_id=?),0),COUNT(*) FROM (
+                SELECT crew_id FROM crew_executions WHERE state IN ('queued','running')
+                UNION ALL SELECT crew_id FROM discovery_turns WHERE state IN ('queued','running'))",
+        )
+        .bind(&n.crew_id)
+        .fetch_one(&mut *tx)
+        .await?;
         if busy > 0 {
             return Err(StoreError::Conflict("CREW_BUSY".into()));
         }
-        let active: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM crew_executions WHERE state IN ('queued','running')",
-        )
-        .fetch_one(&mut *tx)
-        .await?;
         if active >= max_active {
             return Err(StoreError::Conflict("EXECUTION_LIMIT".into()));
         }

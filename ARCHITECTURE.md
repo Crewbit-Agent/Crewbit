@@ -327,3 +327,12 @@ An older binary still contains the removed direct-recruitment service, which cre
 - **UI:** one lazy Reports dialog reached from Crew (header and member details), Task Continuity, Execution detail and the Notification Modal. No new navigation entry.
 - **`CREWBIT_SCHEDULER=off`:** there is no loop, settlement or dispatch, and no replacement worker or polling. One reporting pass runs at startup; later passes run after an execution finishes, after the owner verifies a Task's last step (the completion report needs no Engine run), and after a Crew tool report or recruitment proposal. A Task execution is then reported as soon as it finished, without a progress checkpoint, so its failure and budget escalations are not lost. End-of-shift reports depend on budget periods of automatic work: a period that ends while the scheduler is off is reported only at the next such pass, and no new periods arise. Executions interrupted by a restart are reaped by the scheduler, so while it is off they are not reported.
 - **Limitation:** nothing is backfilled for history before the 0033 upgrade.
+
+## Project Discovery (#226, Slice A)
+Planning before a Project exists. No placeholder Project or Task is created.
+- **Scope:** a `discovery_session` (owner draft) holds the conversation, brief revisions, configuration and budget.
+- **Turn:** one owner message answered by the selected Crew Member. It uses the same Hub preparation, Engine runner, Brain Gateway, `execution_jobs` lease and cancel path as an execution, but is recorded in `discovery_turns`. Scheduler, recovery, reporting and Project monitoring never read that table. Crew and workspace concurrency count both tables.
+- **Lifecycle:** `queued → running → completed | failed | cancelled | interrupted`. Session state is derived: `draft`, `processing`, `ready`, `failed`, `cancelled`, `interrupted`, `ready_for_review`. Turns still open at server start become `interrupted` and are never re-run.
+- **Context:** identity, up to three assigned Skills, the current brief with all confirmed decisions, and the most recent messages that fit a conservative 8k-token window. Omitted messages are counted, not summarised. No Knowledge (access is project-scoped).
+- **No streaming:** the reply is stored when the Engine finishes. Idle drafts run nothing.
+- **Not in Slice A:** UI, Project creation, GitHub provisioning, PRD Studio handoff.

@@ -6,6 +6,989 @@
     "description": "T03-A: adds owner authentication endpoints. Remaining product endpoints in API.md are planned, not implemented."
   },
   "paths": {
+    "/api/v1/discovery/crew": {
+      "get": {
+        "summary": "Owner-only: Crew Members with discovery eligibility; none is preselected",
+        "responses": {
+          "200": {
+            "description": "Crew",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "items"
+                  ],
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/DiscoveryCrew"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem; field_errors[0].code carries the stable discovery code",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/discovery/sessions": {
+      "get": {
+        "summary": "Owner-only: list discovery drafts, newest first",
+        "parameters": [
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "items"
+                  ],
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/DiscoverySession"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem; field_errors[0].code carries the stable discovery code",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Owner-only: create a draft (starts nothing)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiscoveryConfig"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscoverySession"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem; field_errors[0].code carries the stable discovery code",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/discovery/sessions/{id}": {
+      "get": {
+        "summary": "Owner-only: draft state, latest turn and budget",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Draft",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscoverySessionView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem; field_errors[0].code carries the stable discovery code",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "summary": "Owner-only: edit configuration or mark ready for review",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "row_version",
+                  "config"
+                ],
+                "properties": {
+                  "row_version": {
+                    "type": "integer"
+                  },
+                  "review_ready": {
+                    "type": "boolean"
+                  },
+                  "config": {
+                    "$ref": "#/components/schemas/DiscoveryConfig"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Draft",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscoverySessionView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem; field_errors[0].code carries the stable discovery code",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Owner-only: delete draft content; execution records stay",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "row_version",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "default": {
+            "description": "Problem; field_errors[0].code carries the stable discovery code",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/discovery/sessions/{id}/budget": {
+      "put": {
+        "summary": "Owner-only: set the cumulative discovery budget",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "row_version",
+                  "max_turns",
+                  "max_requests",
+                  "max_tokens"
+                ],
+                "properties": {
+                  "row_version": {
+                    "type": "integer"
+                  },
+                  "max_turns": {
+                    "type": "integer"
+                  },
+                  "max_requests": {
+                    "type": "integer"
+                  },
+                  "max_tokens": {
+                    "type": "integer"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Draft",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscoverySessionView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem; field_errors[0].code carries the stable discovery code",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/discovery/sessions/{id}/messages": {
+      "get": {
+        "summary": "Owner-only: conversation page, oldest first",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Messages",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "items"
+                  ],
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/DiscoveryMessage"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem; field_errors[0].code carries the stable discovery code",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Owner-only: send a message and have the Crew answer; a repeated client_id returns the same turn (200)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "content",
+                  "client_id",
+                  "conversation_revision"
+                ],
+                "properties": {
+                  "content": {
+                    "type": "string",
+                    "maxLength": 8000
+                  },
+                  "client_id": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 64
+                  },
+                  "conversation_revision": {
+                    "type": "integer"
+                  },
+                  "intent": {
+                    "type": "string",
+                    "enum": [
+                      "chat",
+                      "brief"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "turn",
+                    "duplicate"
+                  ],
+                  "properties": {
+                    "turn": {
+                      "$ref": "#/components/schemas/DiscoveryTurn"
+                    },
+                    "duplicate": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem; field_errors[0].code carries the stable discovery code",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Duplicate submission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "turn",
+                    "duplicate"
+                  ],
+                  "properties": {
+                    "turn": {
+                      "$ref": "#/components/schemas/DiscoveryTurn"
+                    },
+                    "duplicate": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/discovery/sessions/{id}/cancel": {
+      "post": {
+        "summary": "Owner-only: cancel the active turn",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Cancelling",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "turn_id"
+                  ],
+                  "properties": {
+                    "turn_id": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem; field_errors[0].code carries the stable discovery code",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/discovery/sessions/{id}/turns/{turn}/retry": {
+      "post": {
+        "summary": "Owner-only: retry an unanswered message",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "turn",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "turn",
+                    "duplicate"
+                  ],
+                  "properties": {
+                    "turn": {
+                      "$ref": "#/components/schemas/DiscoveryTurn"
+                    },
+                    "duplicate": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem; field_errors[0].code carries the stable discovery code",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/discovery/sessions/{id}/turns/{turn}/events": {
+      "get": {
+        "summary": "Owner-only: append-only turn events",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "turn",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Events",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "items"
+                  ],
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "sequence",
+                          "execution_id",
+                          "crew_id",
+                          "kind",
+                          "detail",
+                          "occurred_at"
+                        ],
+                        "properties": {
+                          "sequence": {
+                            "type": "integer"
+                          },
+                          "execution_id": {
+                            "type": "string"
+                          },
+                          "crew_id": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "type": "string"
+                          },
+                          "detail": {
+                            "type": "string"
+                          },
+                          "occurred_at": {
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem; field_errors[0].code carries the stable discovery code",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/discovery/sessions/{id}/brief": {
+      "get": {
+        "summary": "Owner-only: current brief and pending proposal",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Brief",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectBriefView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem; field_errors[0].code carries the stable discovery code",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Owner-only: save the owner's brief",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "expected_revision",
+                  "brief"
+                ],
+                "properties": {
+                  "expected_revision": {
+                    "type": "integer"
+                  },
+                  "brief": {
+                    "$ref": "#/components/schemas/ProjectBrief"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Brief",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectBriefView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem; field_errors[0].code carries the stable discovery code",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/discovery/sessions/{id}/brief/revisions": {
+      "get": {
+        "summary": "Owner-only: earlier brief revisions",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Revisions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "items"
+                  ],
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/ProjectBriefRevision"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem; field_errors[0].code carries the stable discovery code",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/discovery/sessions/{id}/brief/accept": {
+      "post": {
+        "summary": "Owner-only: apply named sections of the proposal",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "proposal_revision",
+                  "expected_revision",
+                  "sections"
+                ],
+                "properties": {
+                  "proposal_revision": {
+                    "type": "integer"
+                  },
+                  "expected_revision": {
+                    "type": "integer"
+                  },
+                  "sections": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "overview",
+                        "objectives",
+                        "requirements",
+                        "features",
+                        "technical",
+                        "planning",
+                        "decisions"
+                      ]
+                    }
+                  },
+                  "overwrite_owner_edits": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Brief",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectBriefView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem; field_errors[0].code carries the stable discovery code",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/discovery/sessions/{id}/brief/reject": {
+      "post": {
+        "summary": "Owner-only: reject the proposal",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "proposal_revision"
+                ],
+                "properties": {
+                  "proposal_revision": {
+                    "type": "integer"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Brief",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectBriefView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem; field_errors[0].code carries the stable discovery code",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/crew-reports": {
       "get": {
         "summary": "Owner-only: list reports (keyset pagination)",
@@ -7768,6 +8751,763 @@
       }
     },
     "schemas": {
+      "DiscoveryStartingPoint": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "blank",
+              "template",
+              "project"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "DiscoveryRepositoryIntent": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "none",
+              "existing",
+              "new"
+            ]
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "DiscoverySession": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "crew_id",
+          "title",
+          "skill_ids",
+          "starting_point",
+          "repository_intent",
+          "review_ready",
+          "conversation_revision",
+          "brief_revision",
+          "row_version",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "crew_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "skill_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "starting_point": {
+            "$ref": "#/components/schemas/DiscoveryStartingPoint"
+          },
+          "repository_intent": {
+            "$ref": "#/components/schemas/DiscoveryRepositoryIntent"
+          },
+          "review_ready": {
+            "type": "boolean"
+          },
+          "conversation_revision": {
+            "type": "integer"
+          },
+          "brief_revision": {
+            "type": "integer"
+          },
+          "row_version": {
+            "type": "integer"
+          },
+          "created_at": {
+            "type": "integer"
+          },
+          "updated_at": {
+            "type": "integer"
+          }
+        }
+      },
+      "DiscoveryTurn": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "session_id",
+          "message_seq",
+          "intent",
+          "crew_id",
+          "crew_name",
+          "engine_integration_id",
+          "engine_kind",
+          "brain_integration_id",
+          "model",
+          "fallback_brain_integration_id",
+          "fallback_model",
+          "fallback_used",
+          "state",
+          "outcome_code",
+          "max_duration_s",
+          "max_requests",
+          "max_tokens",
+          "provider_requests",
+          "input_tokens",
+          "output_tokens",
+          "usage_basis",
+          "created_at",
+          "started_at",
+          "finished_at",
+          "retry_of"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "message_seq": {
+            "type": "integer"
+          },
+          "intent": {
+            "type": "string",
+            "enum": [
+              "chat",
+              "brief"
+            ]
+          },
+          "crew_id": {
+            "type": "string"
+          },
+          "crew_name": {
+            "type": "string"
+          },
+          "engine_integration_id": {
+            "type": "string"
+          },
+          "engine_kind": {
+            "type": "string"
+          },
+          "brain_integration_id": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "fallback_brain_integration_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fallback_model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fallback_used": {
+            "type": "boolean"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "completed",
+              "failed",
+              "cancelled",
+              "interrupted"
+            ]
+          },
+          "outcome_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "max_duration_s": {
+            "type": "integer"
+          },
+          "max_requests": {
+            "type": "integer"
+          },
+          "max_tokens": {
+            "type": "integer"
+          },
+          "provider_requests": {
+            "type": "integer"
+          },
+          "input_tokens": {
+            "type": "integer"
+          },
+          "output_tokens": {
+            "type": "integer"
+          },
+          "usage_basis": {
+            "type": "string",
+            "enum": [
+              "measured",
+              "partial",
+              "unavailable"
+            ]
+          },
+          "created_at": {
+            "type": "integer"
+          },
+          "started_at": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "finished_at": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "retry_of": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "DiscoveryBudget": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "max_turns",
+          "max_requests",
+          "max_tokens",
+          "used_turns",
+          "used_requests",
+          "used_tokens"
+        ],
+        "properties": {
+          "max_turns": {
+            "type": "integer"
+          },
+          "max_requests": {
+            "type": "integer"
+          },
+          "max_tokens": {
+            "type": "integer"
+          },
+          "used_turns": {
+            "type": "integer"
+          },
+          "used_requests": {
+            "type": "integer"
+          },
+          "used_tokens": {
+            "type": "integer"
+          }
+        }
+      },
+      "DiscoverySessionView": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "state",
+          "session",
+          "latest_turn",
+          "budget"
+        ],
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "processing",
+              "ready",
+              "failed",
+              "cancelled",
+              "interrupted",
+              "ready_for_review"
+            ]
+          },
+          "session": {
+            "$ref": "#/components/schemas/DiscoverySession"
+          },
+          "latest_turn": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DiscoveryTurn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "budget": {
+            "$ref": "#/components/schemas/DiscoveryBudget"
+          }
+        }
+      },
+      "DiscoveryMessage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "seq",
+          "role",
+          "content",
+          "turn_id",
+          "created_at"
+        ],
+        "properties": {
+          "seq": {
+            "type": "integer"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "owner",
+              "crew"
+            ]
+          },
+          "content": {
+            "type": "string"
+          },
+          "turn_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": "integer"
+          }
+        }
+      },
+      "DiscoveryCrew": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "role",
+          "model",
+          "engine_integration_id",
+          "brain_integration_id",
+          "eligible",
+          "reason",
+          "busy",
+          "relevant_skills"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "engine_integration_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "brain_integration_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "eligible": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "busy": {
+            "type": "boolean"
+          },
+          "relevant_skills": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "ProjectBrief": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {
+          "overview": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "problem": {
+                "type": "string"
+              },
+              "vision": {
+                "type": "string"
+              },
+              "target_users": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "objectives": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [],
+            "properties": {
+              "business": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "user": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "success_criteria": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "requirements": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [],
+            "properties": {
+              "functional": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "non_functional": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "constraints": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "exclusions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "features": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [],
+              "properties": {
+                "title": {
+                  "type": "string"
+                },
+                "priority": {
+                  "type": "string",
+                  "enum": [
+                    "",
+                    "must",
+                    "should",
+                    "could"
+                  ]
+                },
+                "behaviour": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "technical": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [],
+            "properties": {
+              "architecture": {
+                "type": "string"
+              },
+              "technology": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "platforms": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "deployment": {
+                "type": "string"
+              },
+              "integrations": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "planning": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [],
+            "properties": {
+              "milestones": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "risks": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "assumptions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "dependencies": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "open_questions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "next_steps": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "decisions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [],
+              "properties": {
+                "text": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "confirmed",
+                    "recommended",
+                    "unresolved"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "ProjectBriefRevision": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "revision",
+          "source",
+          "status",
+          "base_revision",
+          "brief",
+          "owner_sections",
+          "turn_id",
+          "created_at"
+        ],
+        "properties": {
+          "revision": {
+            "type": "integer"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "owner",
+              "crew"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "current",
+              "superseded",
+              "proposed",
+              "accepted",
+              "rejected"
+            ]
+          },
+          "base_revision": {
+            "type": "integer"
+          },
+          "brief": {
+            "$ref": "#/components/schemas/ProjectBrief"
+          },
+          "owner_sections": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "turn_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": "integer"
+          }
+        }
+      },
+      "ProjectBriefView": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "current",
+          "proposal",
+          "changed_sections",
+          "owner_edit_conflicts"
+        ],
+        "properties": {
+          "current": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectBriefRevision"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "proposal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectBriefRevision"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "changed_sections": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "owner_edit_conflicts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "DiscoveryConfig": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "crew_id"
+        ],
+        "properties": {
+          "crew_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "skill_ids": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "string"
+            }
+          },
+          "starting_point": {
+            "$ref": "#/components/schemas/DiscoveryStartingPoint"
+          },
+          "repository_intent": {
+            "$ref": "#/components/schemas/DiscoveryRepositoryIntent"
+          }
+        }
+      },
       "CrewReport": {
         "type": "object",
         "properties": {

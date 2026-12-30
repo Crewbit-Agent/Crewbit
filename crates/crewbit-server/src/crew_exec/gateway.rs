@@ -21,7 +21,7 @@ use axum::routing::post;
 use crewbit_core::fallback::{
     Decision, FailureClass, Progress, Situation, Stop, Target as Which, decide,
 };
-use crewbit_store::repo::crew_exec::{CrewExecRepository, Usage};
+use crewbit_store::repo::crew_exec::Usage;
 use serde_json::{Value, json};
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -150,7 +150,7 @@ async fn serve(
 }
 
 async fn event(hub: &Hub, g: &Grant, kind: &'static str, detail: Value) {
-    let _ = CrewExecRepository::event(&hub.pool, &g.exec_id, kind, &detail).await;
+    let _ = g.ledger.event(&hub.pool, &g.exec_id, kind, &detail).await;
 }
 
 fn has_tool_results(req: &Value) -> bool {
@@ -284,19 +284,22 @@ struct Settle {
 impl Settle {
     async fn run(mut self, how: &'static str) {
         let (i, o) = self.scan.take().map_or((None, None), UsageScan::finish);
-        let _ = CrewExecRepository::add_usage(
-            &self.hub.pool,
-            &self.g.exec_id,
-            &Usage {
-                brain_integration_id: self.brain.clone(),
-                provider: self.kind.clone(),
-                model: self.model.clone(),
-                input_tokens: i,
-                output_tokens: o,
-                fallback: self.fallback,
-            },
-        )
-        .await;
+        let _ = self
+            .g
+            .ledger
+            .add_usage(
+                &self.hub.pool,
+                &self.g.exec_id,
+                &Usage {
+                    brain_integration_id: self.brain.clone(),
+                    provider: self.kind.clone(),
+                    model: self.model.clone(),
+                    input_tokens: i,
+                    output_tokens: o,
+                    fallback: self.fallback,
+                },
+            )
+            .await;
         event(
             &self.hub,
             &self.g,
@@ -414,7 +417,7 @@ async fn proxy(hub: &Arc<Hub>, g: &Arc<Grant>, api: Api, mut req: Value) -> Resp
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
-        let Ok(exec) = CrewExecRepository::get(&hub.pool, &g.exec_id).await else {
+        let Ok(exec) = g.ledger.get(&hub.pool, &g.exec_id).await else {
             return reply(500, "GATEWAY_ERROR", "Execution state is unavailable.");
         };
         if exec.state != "running" {
@@ -568,7 +571,7 @@ async fn proxy(hub: &Arc<Hub>, g: &Arc<Grant>, api: Api, mut req: Value) -> Resp
                 None,
             ),
         };
-        let _ = CrewExecRepository::note_failed_request(&hub.pool, &g.exec_id).await;
+        let _ = g.ledger.note_failed_request(&hub.pool, &g.exec_id).await;
         event(hub, g, "provider_request_failed", json!({"brain_integration_id":target.integration_id,"model":target.model,"class":class_name(class),"http_status":status,"fallback":which==Which::Fallback})).await;
         // Policy decision: explicit fallback pair only. Nothing was delivered to the Engine yet, and the request carries
         // the Engine's complete conversation, so re-sending it is a verified continuation (nothing spliced or re-run).
@@ -702,13 +705,15 @@ async fn mcp(
         return StatusCode::ACCEPTED.into_response();
     };
     if matches!(method, "initialize" | "tools/list") {
-        let _ = CrewExecRepository::event(
-            &h.pool,
-            &grant.exec_id,
-            "mcp_request",
-            &json!({"method": method}),
-        )
-        .await;
+        let _ = grant
+            .ledger
+            .event(
+                &h.pool,
+                &grant.exec_id,
+                "mcp_request",
+                &json!({"method": method}),
+            )
+            .await;
     }
     let result = match method {
         "initialize" => {
