@@ -175,6 +175,8 @@
       {#if needsOwner}<p class="notice warning od-row-top" data-tc-owner><Icon name="eye" size={18}/><span class="od-fill">{en?'Owner action is needed before this Task can move on.':'Diperlukan tindakan pemilik sebelum Task ini dapat berlanjut.'}</span></p>{/if}
     </div>
 
+    {#await import('./TaskRecruitment.svelte') then {default:TaskRecruitment}}<TaskRecruitment {taskId} {en} {locale} refreshKey={progress.revision+':'+(code??'')}/>{/await}
+
     <div class="tc-actions">
       <button type="button" class="btn primary" data-action="continueTask" disabled={busy||!manual?.eligible} aria-describedby="tc-why" on:click={()=>void startContinue()}><Icon name="play"/><span>{en?'Continue Task':'Lanjutkan Task'}</span></button>
       {#if progress.continuation==='review_required'||progress.continuation==='blocked'||progress.continuation==='recovery_required'}

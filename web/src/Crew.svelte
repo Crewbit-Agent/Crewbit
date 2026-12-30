@@ -11,6 +11,8 @@
   import CrewAvatar from './CrewAvatar.svelte';
   import CrewRun from './CrewRun.svelte';
   import {takeOpen} from './lib/deeplink';
+  import {listRequests} from './lib/api/recruitment';
+  import {pendingRecruitDraft} from './lib/recruitDraft';
   import CrewExecHistory from './CrewExecHistory.svelte';
   import Combobox from './Combobox.svelte';
   import type {Choice} from './lib/choices';
@@ -76,14 +78,30 @@
     try{skillCatalog=(await listSkills({})).items;}catch{skillCatalog=[];}
     try{compat=(await crewCompatibility()).items;}catch{compat=[];}
   }
+  /** Recruitment (#216 Slice B): the review and list modals are separate lazy chunks, loaded the first time they are needed. */
+  let ReviewC:typeof import('./RecruitmentReview.svelte').default|undefined,ListC:typeof import('./RecruitmentList.svelte').default|undefined,review:{open:(id:string)=>Promise<void>}|undefined,rlist:{open:()=>Promise<void>}|undefined,pendingReq=0;
+  async function loadPending(){
+    try{pendingReq=(await listRequests({status:'pending',limit:11})).items.length;}catch{/* keep the last known count; the list itself is authoritative */}
+  }
+  async function openReview(id:string){
+    if(!ReviewC){ReviewC=(await import('./RecruitmentReview.svelte')).default;await tick();}
+    await review?.open(id);
+  }
+  async function openRecruitList(){
+    if(!ListC){ListC=(await import('./RecruitmentList.svelte')).default;await tick();}
+    await rlist?.open();
+  }
   /** A notification asked for a specific execution or Crew Member: open it once the page is ready. */
   async function consumeOpen(){
     const ex=takeOpen('execution');if(ex)await run?.openExecution(ex);
+    const rr=takeOpen('recruitment');if(rr)await openReview(rr);
     const cm=takeOpen('crew');
     if(cm){const m=rows.find(r=>r.id===cm)??await getCrew(cm).catch(()=>undefined);if(m)await inspect(m);}
   }
   const onOpen=()=>void consumeOpen();
-  onMount(()=>{window.addEventListener('crewbit-open',onOpen);schedTimer=setInterval(()=>{if(document.visibilityState==='visible')void loadSched();},60000);void (async()=>{await Promise.all([load(),loadRefs(),loadActive(),loadSched(),loadWork()]);restoreDraft();await tick();await consumeOpen();})();return ()=>window.removeEventListener('crewbit-open',onOpen);});
+  /** Back from Integrations before this page was swapped out (a slow route load): the page is still mounted, so reopen the unsaved review here. */
+  function onHash(){const rd=pendingRecruitDraft();if(rd&&location.hash.startsWith('#/agents'))void openReview(rd);}
+  onMount(()=>{window.addEventListener('crewbit-open',onOpen);window.addEventListener('hashchange',onHash);schedTimer=setInterval(()=>{if(document.visibilityState==='visible')void loadSched();},60000);void (async()=>{await Promise.all([load(),loadRefs(),loadActive(),loadSched(),loadWork(),loadPending()]);restoreDraft();await tick();{const rd=pendingRecruitDraft();if(rd)await openReview(rd);}await consumeOpen();})();return ()=>{window.removeEventListener('crewbit-open',onOpen);window.removeEventListener('hashchange',onHash);};});
   onDestroy(()=>{clearInterval(schedTimer);clearTimeout(activeTimer);clearTimeout(searchTimer);clearTimeout(noticeTimer);});
   const refilter=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>void load(),200);};
   $: isFiltered=!!(query.trim()||role||engineKind||state);
@@ -242,7 +260,7 @@
   <div class="page-heading od-cluster between g12">
     <div class="od-field g4"><div class="od-row g12"><h1 tabindex="-1">Crew</h1><span class="count neutral k-total" data-crew-total>{rows.length}</span></div>
       <p class="muted">{en?'Your AI workforce. Each Crew Member has an identity, an Engine, a Brain, Skills and a place in the organisation. Assigning a Skill grants no permission.':'Tenaga kerja AI Anda. Setiap Crew Member punya identitas, Engine, Brain, Skill, dan posisi dalam organisasi. Menetapkan Skill tidak memberi izin.'}</p></div>
-    <div class="od-cluster g8"><button class="btn primary" data-action="crNew" disabled={loading||busy} on:click={()=>openEditor()}><Icon name="plus"/><span>{en?'Create Crew Member':'Buat Crew Member'}</span></button></div>
+    <div class="od-cluster g8"><button class="btn secondary" data-action="crRecruitment" on:click={()=>void openRecruitList()}><Icon name="users"/><span>{en?'Recruitment requests':'Permintaan rekrutmen'}</span>{#if pendingReq}<span class="count neutral rr-pending-count" data-rr-pending={pendingReq} aria-label={en?`${pendingReq>10?'More than 10':pendingReq} awaiting your decision`:`${pendingReq>10?'Lebih dari 10':pendingReq} menunggu keputusan Anda`}>{pendingReq>10?'10+':pendingReq}</span>{/if}</button><button class="btn primary" data-action="crNew" disabled={loading||busy} on:click={()=>openEditor()}><Icon name="plus"/><span>{en?'Create Crew Member':'Buat Crew Member'}</span></button></div>
   </div>
   <slot name="tabs"/>
   <div class="toolbar k-toolbar od-cluster">
@@ -383,6 +401,7 @@
       <p data-crew-fallback>{en?'Fallback':'Fallback'}: {detail.fallback.state==='off'?(en?'Off':'Mati'):detail.fallback.state==='ready'?(intName(detail.fallback_brain_integration_id)||'—')+' · '+(detail.fallback_model??'—'):(fallbackText(detail.fallback.code,en)||(en?'Unavailable':'Tidak tersedia'))}</p></section>
     <section class="od-stack g8"><h3>Skills ({detail.skills.length})</h3>
       {#if detail.skills.length}<ul>{#each detail.skills as s (s.skill_id)}<li>{s.name} <small class="muted">{s.origin} · r{s.pinned_revision}{s.stale?(en?' · newer revision available':' · revisi lebih baru tersedia'):''}{s.enabled?'':(en?' · disabled':' · nonaktif')}</small></li>{/each}</ul>{:else}<p class="muted">{en?'No Skills assigned.':'Belum ada Skill.'}</p>{/if}</section>
+    {#if !detail.archived_at}{#await import('./RecruitmentGrant.svelte') then {default:RecruitmentGrant}}{#key detail.id}<RecruitmentGrant crewId={detail.id} {en} {reauth}/>{/key}{/await}{/if}
     <section class="od-stack g8"><h3>{en?'Organization':'Organisasi'}</h3>
       <p>{en?'Reports to':'Melapor ke'}: {nameOf(detail.manager_id)||(en?'the owner':'pemilik')}</p>
       <p>{en?'Direct reports':'Bawahan langsung'}: {detail.direct_reports.length?detail.direct_reports.map(nameOf).join(', '):'—'}</p>
@@ -408,4 +427,6 @@
   {/if}
 </dialog>
 <ConfirmDialog {en} bind:this={confirm}/>
+{#if ReviewC}<svelte:component this={ReviewC} bind:this={review} {en} {locale} {reauth} on:changed={()=>{void load();void loadPending();void loadWork();}} on:viewCrew={e=>void (async()=>{const m=rows.find(r=>r.id===e.detail)??await getCrew(e.detail).catch(()=>undefined);if(m)await inspect(m);})()}/>{/if}
+{#if ListC}<svelte:component this={ListC} bind:this={rlist} {en} {locale} {reauth} on:review={e=>void openReview(e.detail)}/>{/if}
 <CrewRun {en} {locale} {integrations} {reauth} bind:this={run} on:changed={()=>{void load();void loadActive();void loadWork();}}/>
