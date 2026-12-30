@@ -7,6 +7,7 @@
   import DialogClose from './DialogClose.svelte';
   import {AuthApiError} from './lib/api/auth';
   import {requestOpen} from './lib/deeplink';
+  import {execStateLabel,outcomeText} from './lib/api/crew';
   import {acknowledgeReport,consolidated,getReport,listReports,DELIVERY,ESCALATION,ROUTING,TYPE,
     type Consolidated,type Item,type Report,type ReportSummary} from './lib/api/reports';
   export let en=true;
@@ -21,6 +22,13 @@
   const pair=(p:[string,string]|undefined,other:string)=>p?p[en?0:1]:other;
   const when=(v?:number|null)=>v?new Intl.DateTimeFormat(locale,{dateStyle:'medium',timeStyle:'short'}).format(v):'—';
   const num=(v:number)=>new Intl.NumberFormat(locale).format(v);
+  // titles Crewbit generates itself are translated; Task and Crew-written titles are shown as stored
+  const headline=(title:string,en:boolean)=>{
+    const state=/^Execution (queued|running|completed|failed|cancelled|interrupted)$/.exec(title)?.[1];
+    if(state)return `${en?'Execution':'Eksekusi'} ${execStateLabel(state,en).toLowerCase()}`;
+    return title==='End of working period'?(en?title:'Akhir periode kerja'):title==='Task completed'?(en?title:'Task selesai'):title;
+  };
+  const count=(n:number,one:string,many:string,id:string)=>`${num(n)} ${en?(n===1?one:many):id}`;
   const tone=(s:string)=>s==='error'?'danger':s==='warning'?'warning':'neutral';
 
   export async function open(options:Scope&{reportId?:string}={}){
@@ -65,7 +73,7 @@
   $: tabs=(scope.taskId||scope.executionId?[]:scope.manager
     ?[['overview','Overview','Ringkasan'],['reports','From direct reports','Dari bawahan'],['own','Own reports','Laporan sendiri']]
     :[['overview','Overview','Ringkasan'],['reports','All reports','Semua laporan'],['escalations','Escalations','Eskalasi']]) as [Tab,string,string][];
-  $: heading=report?report.title:scope.executionId?t('Execution reports','Laporan eksekusi'):scope.taskId?t('Task reports','Laporan Task'):scope.manager?t(`Reports: ${scope.manager.name}`,`Laporan: ${scope.manager.name}`):t('Crew reports','Laporan Crew');
+  $: heading=report?headline(report.title,en):scope.executionId?t('Execution reports','Laporan eksekusi'):scope.taskId?t('Task reports','Laporan Task'):scope.manager?t(`Reports: ${scope.manager.name}`,`Laporan: ${scope.manager.name}`):t('Crew reports','Laporan Crew');
   let sections:[string,Item[]][];
   $: sections=view?[[t('Blocked','Terblokir'),view.blocked],[t('Blockers','Hambatan'),view.blockers],[t('Recovery and failures','Pemulihan dan kegagalan'),view.recovery],
     [t('In progress','Sedang berjalan'),view.in_progress],[t('Unfinished','Belum selesai'),view.unfinished],[t('Completed','Selesai'),view.completed],[t('Unverified claims','Klaim belum diverifikasi'),view.claims]]:[];
@@ -93,7 +101,7 @@
           <dt>{t('To','Kepada')}</dt><dd data-rp-recipient>{report.recipient_name??t('Owner','Pemilik')} · {pair(ROUTING[report.routing],report.routing)}</dd>
           <dt>{t('Created','Dibuat')}</dt><dd>{when(report.created_at)}</dd>
           {#if report.period_start}<dt>{t('Period','Periode')}</dt><dd>{when(report.period_start)} – {when(report.period_end)}</dd>{/if}
-          {#if b.outcome}<dt>{t('Execution outcome','Hasil eksekusi')}</dt><dd>{b.outcome.state}{b.outcome.code?` (${b.outcome.code})`:''}{b.outcome.side_effects==='possible'?' · '+t('external side effects possible','efek samping eksternal mungkin'):''}</dd>{/if}
+          {#if b.outcome}<dt>{t('Execution outcome','Hasil eksekusi')}</dt><dd>{execStateLabel(b.outcome.state,en)}{b.outcome.code?` (${b.outcome.code})`:''}{b.outcome.side_effects==='possible'?' · '+t('external side effects possible','efek samping eksternal mungkin'):''}</dd>{/if}
           {#if b.usage??b.task_usage}{@const u=b.usage??b.task_usage}{#if u}<dt>{t('Tokens (in / out)','Token (masuk / keluar)')}</dt><dd data-rp-usage>{b.usage?.basis==='unavailable'?t('Not measured','Tidak terukur'):`${num(u.input_tokens)} / ${num(u.output_tokens)}`}{b.usage?.basis==='partial'||u.not_fully_measured?' · '+t('partly measured','sebagian terukur'):''}</dd>
             <dt>{t('Cost','Biaya')}</dt><dd>{t('Unknown','Tidak diketahui')}</dd>{/if}{/if}
           {#if b.next_action}<dt>{t('Next action','Tindakan berikutnya')}</dt><dd>{b.next_action}</dd>{/if}
@@ -126,9 +134,9 @@
         </dl>
         {#if view.truncated}<p class="notice warning">{t('Only the newest reports are counted.','Hanya laporan terbaru yang dihitung.')}</p>{/if}
         {#if view.pending_approvals.length}<div><b>{t('Waiting for your approval (staffing)','Menunggu persetujuan Anda (penambahan Crew)')}</b><ul class="cr-hist">{#each view.pending_approvals as p (p.request_id)}<li class="rr-row menu-item"><span>{p.proposed_name} <span class="muted">· {p.requested_by}</span></span><button type="button" class="btn secondary compact rr-open" on:click={()=>goto('recruitment',p.request_id)}>{t('Review request','Tinjau permintaan')}</button></li>{/each}</ul></div>{/if}
-        <div><b>{t('By Crew Member','Per Crew Member')}</b><ul class="rr-list" data-rp-members>{#each view.members as m (m.crew_id)}<li>{m.name??m.crew_id}: {num(m.executions)} {t('executions','eksekusi')} · {num(m.completed_tasks)} {t('completed','selesai')} · {num(m.input_tokens+m.output_tokens)} token</li>{/each}</ul></div>
+        <div><b>{t('By Crew Member','Per Crew Member')}</b><ul class="rr-list" data-rp-members>{#each view.members as m (m.crew_id)}<li>{m.name??m.crew_id}: {count(m.executions,'execution','executions','eksekusi')} · {num(m.completed_tasks)} {t('completed','selesai')} · {num(m.input_tokens+m.output_tokens)} token</li>{/each}</ul></div>
         {#each sections as [label,values] (label)}
-          {#if values.length}<div><b>{label}</b><ul class="cr-hist">{#each values as v,i (i)}<li class="rr-row menu-item"><span class="od-stack g4"><span>{v.title??v.text??v.code??'—'}</span><small class="muted">{v.author??''}{v.next_action?` · ${v.next_action}`:''}</small></span><button type="button" class="btn secondary compact rr-open" data-action="rpOpen" on:click={()=>void show(v.report_id)}>{t('View','Lihat')}</button></li>{/each}</ul></div>{/if}
+          {#if values.length}<div><b>{label}</b><ul class="cr-hist">{#each values as v,i (i)}<li class="rr-row menu-item"><span class="od-stack g4"><span>{v.title?headline(v.title,en):v.text??(v.code?outcomeText(v.code,en):'—')}</span><small class="muted">{v.author??''}{v.next_action?` · ${v.next_action}`:''}</small></span><button type="button" class="btn secondary compact rr-open" data-action="rpOpen" on:click={()=>void show(v.report_id)}>{t('View','Lihat')}</button></li>{/each}</ul></div>{/if}
         {/each}
       {/if}
     {:else if !items.length}<p class="empty muted" data-rp-empty>{t('No reports here yet.','Belum ada laporan di sini.')}</p>
@@ -136,7 +144,7 @@
       <ul class="cr-hist" data-rp-list>
         {#each items as r (r.id)}
           <li class="rr-row menu-item" data-rp-id={r.id} data-rp-type={r.report_type}>
-            <span class="od-stack g4"><b>{r.title}</b><span class="muted">{pair(TYPE[r.report_type],r.report_type)} · {r.author_name} → {r.recipient_name??t('Owner','Pemilik')} · {when(r.created_at)}</span></span>
+            <span class="od-stack g4"><b>{headline(r.title,en)}</b><span class="muted">{pair(TYPE[r.report_type],r.report_type)} · {r.author_name} → {r.recipient_name??t('Owner','Pemilik')} · {when(r.created_at)}</span></span>
             <span class="od-cluster g8">{#if r.escalation}<span class="pill warning">{pair(ESCALATION[r.escalation],r.escalation)}</span>{/if}<button type="button" class="btn secondary compact rr-open" data-action="rpOpen" on:click={()=>void show(r.id)}>{t('View','Lihat')}</button></span>
           </li>
         {/each}

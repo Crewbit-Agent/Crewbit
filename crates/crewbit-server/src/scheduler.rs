@@ -270,6 +270,13 @@ impl Scheduler {
         }
     }
 
+    /// Kill switch (`CREWBIT_SCHEDULER=off`): no loop, no settlement, no dispatch. Reporting still gets its one pass
+    /// for what happened before this start; later reports are built by the events that produce them.
+    pub async fn disabled(&self) {
+        self.hub.settlement_off.store(true, Ordering::SeqCst);
+        crate::crew_exec::reports::startup(&self.hub).await;
+    }
+
     /// Stop dispatching and wait for the loop to end. In-flight executions are not touched (they are owned by the
     /// Execution Manager); an unresolved dispatch intent is reconciled on the next start.
     pub async fn stop(&self) {

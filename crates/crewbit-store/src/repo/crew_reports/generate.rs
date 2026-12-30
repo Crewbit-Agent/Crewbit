@@ -262,7 +262,11 @@ fn classify(e: &ExecRow, continuation: &str) -> Kind {
     }
 }
 
-pub(super) async fn execution_reports(pool: &SqlitePool, since: i64) -> Result<Vec<String>> {
+pub(super) async fn execution_reports(
+    pool: &SqlitePool,
+    since: i64,
+    await_settlement: bool,
+) -> Result<Vec<String>> {
     // A Task execution is reported once its progress has been settled, so the report carries the checkpoint it ended
     // with (a Task that no longer exists is reported without one).
     let rows: Vec<ExecRow> = sqlx::query_as(
@@ -271,13 +275,14 @@ pub(super) async fn execution_reports(pool: &SqlitePool, since: i64) -> Result<V
          FROM crew_executions e
          WHERE e.finished_at >= ?1 AND e.state IN ('completed','failed','cancelled','interrupted')
            AND NOT EXISTS (SELECT 1 FROM crew_reports r WHERE r.dedupe_key = 'exec:' || e.id)
-           AND (e.task_ref IS NULL
+           AND (?3 = 0 OR e.task_ref IS NULL
                 OR NOT EXISTS (SELECT 1 FROM roadmap_tasks t WHERE t.id = e.task_ref)
                 OR EXISTS (SELECT 1 FROM task_progress_revisions p WHERE p.execution_id = e.id AND p.boundary IN ('execution_end','budget')))
          ORDER BY e.finished_at LIMIT ?2",
     )
     .bind(since)
     .bind(BATCH)
+    .bind(await_settlement)
     .fetch_all(pool)
     .await?;
     let mut out = Vec::new();

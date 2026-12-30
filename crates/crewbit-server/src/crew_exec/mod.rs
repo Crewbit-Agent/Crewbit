@@ -182,6 +182,8 @@ pub struct Hub {
     /// Data root, set once by the application; Task continuity uses it to check artifacts. Unset (tests) = artifact
     /// evidence is reported as unverifiable and automatic continuation of such Tasks fails closed.
     data_dir: std::sync::OnceLock<PathBuf>,
+    /// Set when the scheduler is switched off: nothing will settle Task progress, so reports do not wait for it.
+    pub settlement_off: std::sync::atomic::AtomicBool,
 }
 
 fn digest(token: &str) -> String {
@@ -251,6 +253,7 @@ impl Hub {
             max_active: MAX_ACTIVE,
             finished: Notify::new(),
             data_dir: std::sync::OnceLock::new(),
+            settlement_off: std::sync::atomic::AtomicBool::new(false),
         })
     }
     pub fn register_runner(&self, engine_kind: &str, r: Arc<dyn Runner>) {

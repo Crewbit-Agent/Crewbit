@@ -691,6 +691,8 @@ async fn progress_verify(
                     "A Task is complete: every step is verified.".to_owned(),
                 )
                 .await;
+                // built here from the persisted verification: no Engine run and no scheduler is needed
+                crate::crew_exec::reports::process(&s.hub).await;
             }
             Json(progress_view(&p, &Value::Null)).into_response()
         }

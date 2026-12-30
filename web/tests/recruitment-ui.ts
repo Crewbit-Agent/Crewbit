@@ -486,6 +486,7 @@ export function registerRecruitmentVisualTests() {
           await expect(list.locator('[data-rl-id="rr-v1"]')).toBeVisible();
           expect(await page.evaluate(() => { const d = document.querySelector('dialog[open] .dialog-body'); return !d || d.scrollWidth <= d.clientWidth + 1; }), `no clipped list ${tag}`).toBe(true);
           await settled(page);
+          expect(await page.evaluate(() => [...document.querySelectorAll('dialog[open] .rr-row > :first-child')].filter((e) => e.clientWidth < 150).length), `readable list rows ${tag}`).toBe(0);
           await shot(page, `recruit-list-${tag}`);
           await list.locator('[data-rl-id="rr-v1"] [data-action="rlReview"]').click();
           // review (evidence open, advisory open)

@@ -18,8 +18,10 @@
 .rr-perms{display:grid;gap:6px}
 .rr-perm{cursor:pointer}
 .tc-work>summary .muted{overflow-wrap:anywhere}
-.rr-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;min-width:0}
-.rr-row .rr-open{justify-self:end}
+/* the text keeps a readable width: actions move to their own line instead of squeezing it */
+.rr-row{display:flex;flex-direction:row;flex-wrap:wrap;gap:10px;align-items:center;min-width:0}
+.rr-row>:first-child{flex:1 1 180px;min-width:0;overflow-wrap:anywhere}
+.rr-row>:last-child{margin-inline-start:auto}
 .rr-pending-count{margin-inline-start:6px}
 .rr-dialog .nt-tabs{padding:0}
 .rr-dialog .nt-tablist{flex-wrap:wrap}
