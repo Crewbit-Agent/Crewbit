@@ -1060,13 +1060,26 @@ async fn redundancy_is_evidence_based_reported_once_and_changes_nothing() {
             let k2 = m.call("crewbit_report_redundant_knowledge", json!({})).await;
             let sk = m.call("crewbit_report_redundant_skills", json!({})).await;
             let rep = m.call("crewbit_report_submit", json!({"title":"Design QA","severity":"warning","summary":"Missing empty states in 3 screens; readiness: not ready."})).await;
-            s2.lock().unwrap().push(json!({"k1":k1,"k2":k2,"sk":sk,"rep":rep}));
+            let forged = m.call("crewbit_report_submit", json!({"title":"x","summary":"y","recipient":"owner"})).await;
+            let done = m.call("crewbit_report_submit", json!({"title":"x","summary":"y","report_type":"completion"})).await;
+            s2.lock().unwrap().push(json!({"k1":k1,"k2":k2,"sk":sk,"rep":rep,"forged":forged,"done":done}));
         }
     }));
     let notes_before = e.count("SELECT COUNT(*) FROM knowledge_notes").await;
     let x = e.run(&rae, "p1").await;
     assert_eq!(x.state, "completed");
     let r = seen.lock().unwrap()[0].clone();
+    assert_eq!(
+        r["forged"][0], true,
+        "the Model cannot choose a recipient: {r}"
+    );
+    assert_eq!(r["done"][0], true, "completion cannot be claimed: {r}");
+    assert_eq!(r["rep"][1]["recipient"], "owner");
+    assert_eq!(
+        e.count("SELECT COUNT(*) FROM crew_reports WHERE source='submitted'")
+            .await,
+        1
+    );
     let f = r["k1"][1]["findings"].as_array().unwrap();
     let classes: Vec<&str> = f.iter().map(|x| x["class"].as_str().unwrap()).collect();
     assert!(

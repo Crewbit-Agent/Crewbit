@@ -13,6 +13,7 @@ use super::{Grant, Hub};
 use crewbit_core::agent::engine_caps;
 use crewbit_store::KnowledgeRepository;
 use crewbit_store::repo::crew_auto::{AutoError, Cap, CrewAuto, Ctx};
+use crewbit_store::repo::crew_reports::{CrewReportRepository, Submission};
 use crewbit_store::repo::recruitment::{Profile, ProposalIn, RecruitmentRepository};
 use crewbit_store::repo::task_progress::{Progress, ReportIn, TaskProgressRepository};
 use serde_json::{Value, json};
@@ -220,17 +221,19 @@ pub fn catalogue() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "crewbit_report_submit",
-            description: "Submit a structured report to the owner's notifications (e.g. a design QA result).",
+            description: "Submit a report to your direct manager, or to the owner if you report to the owner (e.g. a design QA result). It is recorded as your claim.",
             cap: Some(Cap::Report),
             schema: || {
                 obj(
-                    json!({"title": s("short title"), "severity": {"type":"string","enum":["info","warning","error"]}, "summary": s("summary (<= 250 chars)")}),
+                    json!({"title": s("short title"), "severity": {"type":"string","enum":["info","warning","error"]}, "summary": s("summary (<= 250 chars)"), "report_type": {"type":"string","enum":["progress","blocker"]}}),
                     &["title", "summary"],
                 )
             },
         },
     ]
 }
+
+const REPORT_KEYS: [&str; 4] = ["title", "severity", "summary", "report_type"];
 
 /// The Task an execution works on, read from the execution record (never from tool arguments).
 async fn task_of(hub: &Hub, exec_id: &str) -> Result<String, AutoError> {
@@ -568,6 +571,7 @@ async fn run(hub: &Hub, g: &Grant, name: &str, a: &Value, ordinal: usize) -> (bo
             "crewbit_recruitment_propose" => {
                 let input = proposal_from(a)?;
                 let v = CrewAuto::propose(pool, &ctx, &key, &input).await?;
+                crate::crew_exec::reports::process(hub).await;
                 let t = v["request_id"].clone();
                 Ok((v, t))
             }
@@ -651,14 +655,28 @@ async fn run(hub: &Hub, g: &Grant, name: &str, a: &Value, ordinal: usize) -> (bo
                 let mut c = pool.acquire().await?;
                 CrewAuto::authorize(&mut c, &ctx, Cap::Report).await?;
                 drop(c);
+                // identity and recipient come from the execution and the organisation, never from the Model
+                if a.as_object().is_none_or(|o| o.keys().any(|k| !REPORT_KEYS.contains(&k.as_str()))) {
+                    return Err(AutoError::Denied("REPORT_FIELD_NOT_ALLOWED"));
+                }
                 let title = str_arg(a, "title");
                 let summary = str_arg(a, "summary");
-                if title.trim().is_empty() || summary.trim().is_empty() || summary.len() > 250 || crewbit_store::repo::crew_auto::contains_secret(&summary) {
+                if title.trim().is_empty() || summary.trim().is_empty() || summary.len() > 250 || crewbit_store::repo::crew_auto::contains_secret(&summary) || crewbit_store::repo::crew_auto::contains_secret(&title) {
                     return Err(AutoError::Invalid("REPORT_INVALID"));
                 }
-                let sev = match a["severity"].as_str() { Some("error") => "error", Some("warning") => "warning", _ => "info" };
-                notify(hub, "crew.report", sev, &format!("report:{}:{}", crew_id, title.chars().take(40).collect::<String>()), format!("{who}: {} — {}", title.chars().take(60).collect::<String>(), summary)).await;
-                Ok((json!({"delivered": "in_app"}), Value::Null))
+                let now = crate::auth::service::now_ms();
+                let report = CrewReportRepository::submit(pool, &Submission {
+                    crew_id: &crew_id,
+                    execution_id: &ctx.execution_id,
+                    project_id: &ctx.project_id,
+                    report_type: a["report_type"].as_str().unwrap_or("progress"),
+                    severity: a["severity"].as_str().unwrap_or("info"),
+                    title: &title,
+                    summary: &summary,
+                }, now).await.map_err(map_store)?;
+                crate::crew_exec::reports::process(hub).await;
+                let to = if report.recipient_kind == "owner" { "owner" } else { "manager" };
+                Ok((json!({"report_id": report.id, "recipient": to, "delivered": "in_app", "note": "Recorded as your claim; Crewbit does not treat it as verified."}), json!(report.id)))
             }
             "crewbit_task_progress_read" => {
                 let task = task_of(hub, &ctx.execution_id).await?;

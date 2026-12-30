@@ -61,6 +61,7 @@ pub async fn sweep_incidents(pool: &sqlx::SqlitePool) {
     }
 }
 pub mod gateway;
+pub mod reports;
 pub mod runner;
 pub mod tools;
 
@@ -609,6 +610,8 @@ impl Hub {
         let _ = CrewExecRepository::finish(&hub.pool, &lease, state, code).await;
         hub.announce_finish(&id, state, code).await;
         hub.finished.notify_one();
+        // an execution without a Task is reported now; a Task execution once the scheduler has settled it
+        reports::process(&hub).await;
     }
 
     /// One in-app notification per terminal state (never per token or provider request) and one when the

@@ -4,6 +4,7 @@ mod catalog;
 mod crew;
 mod crew_health;
 mod crew_recruitment;
+mod crew_reports;
 mod crew_run;
 mod crew_schedule;
 mod crew_scheduler;
@@ -176,6 +177,11 @@ pub fn routes(state: DocumentRouteState) -> Router {
         .nest("/api/v1/crew-schedule", crew_schedule::routes())
         .nest("/api/v1/crew-scheduler", crew_scheduler::routes())
         .nest("/api/v1/crew-recruitment", crew_recruitment::routes())
+        .nest("/api/v1/crew-reports", crew_reports::routes())
+        .route(
+            "/api/v1/crew/{id}/report-policy",
+            crew_reports::policy_route(),
+        )
         .nest("/api/v1/crew", crew::routes())
         .nest("/api/v1/workflows", automation::routes("workflows"))
         .route(

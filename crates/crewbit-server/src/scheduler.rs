@@ -311,6 +311,7 @@ impl Scheduler {
         self.settle_finished(now).await;
         self.settle_manual(now).await;
         self.redeliver_recruitment_wakes().await;
+        crate::crew_exec::reports::startup(&self.hub).await;
     }
 
     /// A recruitment decision commits its "tell the recruiter's scheduler" intent with the decision. If the process
@@ -479,6 +480,7 @@ impl Scheduler {
         self.reconcile_intents(now).await;
         self.settle_finished(now).await;
         self.settle_manual(now).await;
+        crate::crew_exec::reports::process(&self.hub).await;
         let paused = Repo::global_paused(&self.pool).await.is_ok_and(|p| p.0);
         let (Ok(schedules), Ok(states)) = (
             CrewScheduleRepository::all(&self.pool).await,
