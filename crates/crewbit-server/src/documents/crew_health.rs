@@ -174,6 +174,62 @@ struct Data {
     runtime: super::crew_schedule::Runtime,
     /// Unfinished assigned Task counts per Crew Member, by persisted continuation state (a fifth, independent dimension).
     work: HashMap<String, Work>,
+    /// Project Discovery (#226): active planning turns, period usage and per-session attribution. Discovery turns have
+    /// no Project or Task; usage is attributed to the discovery session only.
+    discovery_active: HashMap<String, (String, String, String, Option<i64>, i64)>,
+    discovery_stats: HashMap<String, Stats>,
+    discovery_sessions: HashMap<String, Vec<DiscSession>>,
+}
+
+/// Discovery usage attributed to one draft session (no Project exists during discovery).
+#[derive(Default, Clone)]
+struct DiscSession {
+    session_id: String,
+    title: String,
+    turns: i64,
+    completed: i64,
+    failed: i64,
+    cancelled: i64,
+    interrupted: i64,
+    active: i64,
+    requests: i64,
+    input: i64,
+    output: i64,
+    measured: i64,
+    partial: i64,
+    unavailable: i64,
+    last_at: i64,
+}
+
+const fn usage_basis_of(measured: i64, partial: i64, total: i64) -> &'static str {
+    if total == 0 {
+        "none"
+    } else if measured == total {
+        "measured"
+    } else if measured + partial == 0 {
+        "unavailable"
+    } else {
+        "partial"
+    }
+}
+
+fn fold_stats(st: &mut Stats, state: &str, basis: &str, n: i64, req: i64, i: i64, o: i64) {
+    st.total += n;
+    match state {
+        "completed" => st.completed += n,
+        "failed" => st.failed += n,
+        "cancelled" => st.cancelled += n,
+        "interrupted" => st.interrupted += n,
+        _ => {}
+    }
+    st.requests += req;
+    st.input += i;
+    st.output += o;
+    match basis {
+        "measured" => st.measured += n,
+        "partial" => st.partial += n,
+        _ => st.unavailable += n,
+    }
 }
 
 #[derive(Default, Clone)]
@@ -217,23 +273,98 @@ async fn gather(s: &DocumentRouteState, days: i64) -> Result<Data, crewbit_store
     .await?;
     let mut stats: HashMap<String, Stats> = HashMap::new();
     for (crew, state, basis, n, req, i, o) in rows {
-        let st = stats.entry(crew).or_default();
-        st.total += n;
+        fold_stats(stats.entry(crew).or_default(), &state, &basis, n, req, i, o);
+    }
+    // Project Discovery (#226): planning turns are not Project executions. They have their own lease rows and usage
+    // columns, so they are read separately and attributed to the Crew Member and the discovery session only.
+    let dactive: Vec<(String, String, String, String, Option<i64>, i64)> = sqlx::query_as(
+        "SELECT crew_id,id,session_id,state,started_at,created_at FROM discovery_turns WHERE state IN ('queued','running') ORDER BY created_at",
+    )
+    .fetch_all(pool)
+    .await?;
+    let drows: Vec<(String, String, String, i64, i64, i64, i64)> = sqlx::query_as(
+        "SELECT crew_id,state,usage_basis,COUNT(*),SUM(provider_requests),SUM(input_tokens),SUM(output_tokens)
+         FROM discovery_turns WHERE created_at>=? GROUP BY crew_id,state,usage_basis",
+    )
+    .bind(now - days * DAY_MS)
+    .fetch_all(pool)
+    .await?;
+    let mut discovery_stats: HashMap<String, Stats> = HashMap::new();
+    for (crew, state, basis, n, req, i, o) in drows {
+        fold_stats(
+            discovery_stats.entry(crew).or_default(),
+            &state,
+            &basis,
+            n,
+            req,
+            i,
+            o,
+        );
+    }
+    let dsessions: Vec<(
+        String,
+        String,
+        String,
+        String,
+        String,
+        i64,
+        i64,
+        i64,
+        i64,
+        i64,
+    )> = sqlx::query_as(
+        "SELECT t.crew_id,t.session_id,COALESCE(s.title,''),t.state,t.usage_basis,COUNT(*),
+                SUM(t.provider_requests),SUM(t.input_tokens),SUM(t.output_tokens),MAX(t.created_at)
+             FROM discovery_turns t LEFT JOIN discovery_sessions s ON s.id=t.session_id
+             WHERE t.created_at>=?
+             GROUP BY t.crew_id,t.session_id,t.state,t.usage_basis
+             ORDER BY MAX(t.created_at) DESC LIMIT 500",
+    )
+    .bind(now - days * DAY_MS)
+    .fetch_all(pool)
+    .await?;
+    let mut grouped: HashMap<(String, String), DiscSession> = HashMap::new();
+    for (crew, sid, title, state, basis, n, req, i, o, last) in dsessions {
+        let entry = grouped
+            .entry((crew, sid.clone()))
+            .or_insert_with(|| DiscSession {
+                session_id: sid,
+                title: String::new(),
+                ..DiscSession::default()
+            });
+        if entry.title.is_empty() && !title.is_empty() {
+            entry.title = title;
+        }
+        entry.turns += n;
         match state.as_str() {
-            "completed" => st.completed += n,
-            "failed" => st.failed += n,
-            "cancelled" => st.cancelled += n,
-            "interrupted" => st.interrupted += n,
+            "completed" => entry.completed += n,
+            "failed" => entry.failed += n,
+            "cancelled" => entry.cancelled += n,
+            "interrupted" => entry.interrupted += n,
+            "queued" | "running" => entry.active += n,
             _ => {}
         }
-        st.requests += req;
-        st.input += i;
-        st.output += o;
+        entry.requests += req;
+        entry.input += i;
+        entry.output += o;
+        entry.last_at = entry.last_at.max(last);
         match basis.as_str() {
-            "measured" => st.measured += n,
-            "partial" => st.partial += n,
-            _ => st.unavailable += n,
+            "measured" => entry.measured += n,
+            "partial" => entry.partial += n,
+            _ => entry.unavailable += n,
         }
+    }
+    let mut discovery_sessions: HashMap<String, Vec<DiscSession>> = HashMap::new();
+    for ((crew, _), s) in grouped {
+        discovery_sessions.entry(crew).or_default().push(s);
+    }
+    for list in discovery_sessions.values_mut() {
+        list.sort_by(|a, b| {
+            b.last_at
+                .cmp(&a.last_at)
+                .then_with(|| a.session_id.cmp(&b.session_id))
+        });
+        list.truncate(20);
     }
     // One grouped read of unfinished assigned work; a Task with no progress row yet is simply unfinished.
     let wrows: Vec<(String, Option<String>, Option<String>, i64)> = sqlx::query_as(
@@ -267,6 +398,12 @@ async fn gather(s: &DocumentRouteState, days: i64) -> Result<Data, crewbit_store
     }
     Ok(Data {
         work,
+        discovery_active: dactive
+            .into_iter()
+            .map(|(c, id, sid, st, started, created)| (c, (id, sid, st, started, created)))
+            .collect(),
+        discovery_stats,
+        discovery_sessions,
         now,
         integ: integ.into_iter().map(|i| (i.id.clone(), i)).collect(),
         active: active
@@ -294,10 +431,45 @@ fn item(s: &DocumentRouteState, d: &Data, c: &CrewDetail) -> Value {
     let cfg = config_state(c.readiness.state, &reasons, m.enabled);
     let avail = availability(c.readiness.state, c.fallback.state);
     let act = d.active.get(&m.id);
-    let activity_state = activity(
-        act.map(|a| a.1.as_str()),
-        act.is_some_and(|a| s.hub.is_cancelling(&a.0)),
-    );
+    let disc = d.discovery_active.get(&m.id);
+    let (activity_state, activity_kind) = if act.is_some() {
+        (
+            activity(
+                act.map(|a| a.1.as_str()),
+                act.is_some_and(|a| s.hub.is_cancelling(&a.0)),
+            ),
+            "execution",
+        )
+    } else if let Some(da) = disc {
+        (activity(Some(da.2.as_str()), false), "discovery")
+    } else {
+        ("idle", "none")
+    };
+    let dst = d.discovery_stats.get(&m.id).cloned().unwrap_or_default();
+    let dbasis = usage_basis_of(dst.measured, dst.partial, dst.total);
+    let dsessions: Vec<Value> = d
+        .discovery_sessions
+        .get(&m.id)
+        .map_or_else(Vec::new, |list| {
+            list.iter()
+                .map(|x| {
+                    let basis = usage_basis_of(x.measured, x.partial, x.turns);
+                    json!({
+                        "session_id": x.session_id, "title": x.title, "turns": x.turns,
+                        "completed": x.completed, "failed": x.failed, "cancelled": x.cancelled,
+                        "interrupted": x.interrupted, "active": x.active, "last_at": x.last_at,
+                        "attribution": "discovery_session",
+                        "usage": {
+                            "basis": basis,
+                            "provider_requests": (x.turns > 0).then_some(x.requests),
+                            "input_tokens": (x.turns > 0 && basis != "unavailable").then_some(x.input),
+                            "output_tokens": (x.turns > 0 && basis != "unavailable").then_some(x.output),
+                            "cost": {"state": "unavailable"},
+                        },
+                    })
+                })
+                .collect()
+        });
     let (unresolved, latest_incident) = d.unresolved.get(&m.id).copied().unwrap_or((0, None));
     let st = d.stats.get(&m.id).cloned().unwrap_or_default();
     let engine = m
@@ -334,9 +506,23 @@ fn item(s: &DocumentRouteState, d: &Data, c: &CrewDetail) -> Value {
         "availability": {"state": avail,
             // an integration record is a stored verification, never a live probe
             "basis": "stored_verification"},
-        "activity": {"state": activity_state,
+        "activity": {"state": activity_state, "kind": activity_kind,
             "execution": act.map(|a| json!({"id": a.0, "state": a.1, "project_id": a.2, "task_ref": a.3,
-                "started_at": a.4, "created_at": a.5, "elapsed_ms": a.4.map(|t| (d.now - t).max(0))}))},
+                "started_at": a.4, "created_at": a.5, "elapsed_ms": a.4.map(|t| (d.now - t).max(0))})),
+            // Project Discovery (#226): an in-progress planning turn keeps the Crew Member out of Idle, with no
+            // fabricated Project or Task. Usage is attributed to the discovery session.
+            "discovery": disc.map(|a| json!({"turn_id": a.0, "session_id": a.1, "state": a.2,
+                "started_at": a.3, "created_at": a.4, "elapsed_ms": a.3.map(|t| (d.now - t).max(0))}))},
+        "discovery": {"active": d.discovery_active.contains_key(&m.id),
+            "attribution": "discovery_session",
+            "history": {"total": dst.total, "completed": dst.completed, "failed": dst.failed,
+                "cancelled": dst.cancelled, "interrupted": dst.interrupted},
+            "usage": {"basis": dbasis,
+                "provider_requests": (dst.total > 0).then_some(dst.requests),
+                "input_tokens": (dst.total > 0 && dbasis != "unavailable").then_some(dst.input),
+                "output_tokens": (dst.total > 0 && dbasis != "unavailable").then_some(dst.output),
+                "cost": {"state": "unavailable"}},
+            "sessions": dsessions},
         "latest_execution": d.latest.get(&m.id).map(|l| json!({"id": l.0, "state": l.1, "outcome_code": l.2, "at": l.3})),
         "incidents": {"unresolved": unresolved, "latest_at": latest_incident},
         // Task state is its own dimension: it never changes `attention` (configuration/availability/incidents), and a Crew
@@ -460,7 +646,10 @@ async fn detail(
         let caps = engine_caps(k, s.hub.has_runner(k));
         json!({"kind": k, "can_execute": cannot_execute(&caps).is_none(), "blocked_by": cannot_execute(&caps),
             "checkpoint": caps.checkpoint, "resume": caps.resume, "session_continuation": caps.session_continuation,
-            "streaming": caps.streaming})
+            "streaming": caps.streaming,
+            "planning_boundary": caps.planning_boundary,
+            "planning_boundary_enforced": s.hub.planning_boundary_enforced(k),
+            "discovery_blocked_by": crewbit_core::agent::cannot_plan(&caps)})
     });
     let grants = CrewAuto::grants(pool, &id).await.unwrap_or_default();
     let tool_names = match &engine_kind {

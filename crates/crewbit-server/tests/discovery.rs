@@ -218,6 +218,10 @@ impl Runner for Engine {
             RunOutcome::Completed
         })
     }
+
+    fn planning_boundary(&self) -> bool {
+        true
+    }
 }
 
 struct Env {
@@ -882,6 +886,10 @@ async fn real_opencode_holds_a_planning_conversation_with_no_native_tools() {
         eprintln!("SKIP: opencode not installed");
         return;
     }
+    if !crewbit_server::crew_exec::runner::planning_boundary_available() {
+        eprintln!("SKIP: no verified OS-level planning boundary on this platform");
+        return;
+    }
     let sse = |events: &[Value]| {
         let mut out = String::new();
         for e in events {
@@ -1112,6 +1120,22 @@ impl H {
     async fn ok(&self, method: &str, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
         self.call(method, uri, body, true, true).await
     }
+    async fn get_abs(&self, uri: &str) -> (StatusCode, Value) {
+        let r = self
+            .app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(uri)
+                    .header(COOKIE, &self.cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        (r.status(), json_of(r).await)
+    }
 }
 /// The response must match the published contract.
 fn conforms(schema: &str, value: &Value) {
@@ -1153,13 +1177,20 @@ async fn the_owner_api_is_authenticated_csrf_protected_strict_and_creates_no_pro
 
     let (s, crew) = h.ok("GET", "/crew", None).await;
     assert_eq!(s, StatusCode::OK);
+    let boundary = crewbit_server::crew_exec::runner::planning_boundary_available();
     assert_eq!(
         (
             crew["items"][0]["eligible"].clone(),
-            crew["items"][0]["busy"].clone()
+            crew["items"][0]["busy"].clone(),
         ),
-        (json!(true), json!(false))
+        (json!(boundary), json!(false))
     );
+    if !boundary {
+        assert_eq!(
+            crew["items"][0]["reason"].as_str(),
+            Some("ENGINE_PLANNING_BOUNDARY_UNVERIFIED")
+        );
+    }
 
     for (bad, expect) in [
         (json!({"crew_id": "missing"}), "CREW_NOT_FOUND"),
@@ -1210,47 +1241,82 @@ async fn the_owner_api_is_authenticated_csrf_protected_strict_and_creates_no_pro
         .ok("POST", &uri, Some(message("   ", "client-empty")))
         .await;
     assert_eq!(code(&v), "MESSAGE_INVALID");
-    let (s, sent) = h
-        .ok("POST", &uri, Some(message("A booking app.", "client-0001")))
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{sent}");
-    let (s, again) = h
-        .ok("POST", &uri, Some(message("A booking app.", "client-0001")))
-        .await;
-    assert_eq!(
-        (s, again["duplicate"].clone()),
-        (StatusCode::OK, json!(true))
-    );
-    conforms("DiscoveryTurn", &sent["turn"]);
-    let turn = sent["turn"]["id"].as_str().unwrap().to_owned();
-    let mut detail = Value::Null;
-    for _ in 0..200 {
-        detail = h.ok("GET", &format!("/sessions/{id}"), None).await.1;
-        if detail["state"] != "processing" {
-            break;
+    let mut turn = String::new();
+    let mut detail;
+    if boundary {
+        let (s, sent) = h
+            .ok("POST", &uri, Some(message("A booking app.", "client-0001")))
+            .await;
+        assert_eq!(s, StatusCode::ACCEPTED, "{sent}");
+        let (s, again) = h
+            .ok("POST", &uri, Some(message("A booking app.", "client-0001")))
+            .await;
+        assert_eq!(
+            (s, again["duplicate"].clone()),
+            (StatusCode::OK, json!(true))
+        );
+        conforms("DiscoveryTurn", &sent["turn"]);
+        turn = sent["turn"]["id"].as_str().unwrap().to_owned();
+        detail = Value::Null;
+        for _ in 0..200 {
+            detail = h.ok("GET", &format!("/sessions/{id}"), None).await.1;
+            if detail["state"] != "processing" {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
         }
-        tokio::time::sleep(Duration::from_millis(25)).await;
+        assert_eq!(
+            (
+                detail["state"].as_str(),
+                detail["latest_turn"]["outcome_code"].as_str()
+            ),
+            (Some("failed"), Some("ENGINE_BINARY_NOT_FOUND"))
+        );
+        let (_, events) = h
+            .ok("GET", &format!("/sessions/{id}/turns/{turn}/events"), None)
+            .await;
+        assert!(
+            events["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|e| e["kind"] == "engine_start_refused")
+        );
+    } else {
+        // No verified OS-level planning boundary on this host: the turn is refused before anything is stored.
+        let (s, refused) = h
+            .ok("POST", &uri, Some(message("A booking app.", "client-0001")))
+            .await;
+        assert_eq!(code(&refused), "ENGINE_PLANNING_BOUNDARY_UNVERIFIED");
+        assert_ne!(s, StatusCode::ACCEPTED);
+        detail = h.ok("GET", &format!("/sessions/{id}"), None).await.1;
+        assert_eq!(detail["state"].as_str(), Some("draft"));
     }
-    assert_eq!(
-        (
-            detail["state"].as_str(),
-            detail["latest_turn"]["outcome_code"].as_str()
-        ),
-        (Some("failed"), Some("ENGINE_BINARY_NOT_FOUND"))
-    );
     conforms("DiscoverySessionView", &detail);
     let (_, listed) = h.ok("GET", &uri, None).await;
-    conforms("DiscoveryMessage", &listed["items"][0]);
-    let (_, events) = h
-        .ok("GET", &format!("/sessions/{id}/turns/{turn}/events"), None)
-        .await;
-    assert!(
-        events["items"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|e| e["kind"] == "engine_start_refused")
-    );
+    if boundary {
+        conforms("DiscoveryMessage", &listed["items"][0]);
+        let (_, events) = h
+            .ok("GET", &format!("/sessions/{id}/turns/{turn}/events"), None)
+            .await;
+        assert!(
+            events["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|e| e["kind"] == "engine_start_refused")
+        );
+    } else {
+        assert!(listed["items"].as_array().unwrap().is_empty());
+    }
+    let (_, sessions) = h.ok("GET", "/sessions", None).await;
+    let summary = sessions["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["id"] == id.as_str())
+        .expect("created draft listed");
+    conforms("DiscoverySessionSummary", summary);
 
     let update = |row: i64, ready: bool| json!({"row_version": row, "review_ready": ready, "config": config});
     let row = detail["session"]["row_version"].as_i64().unwrap();
@@ -1324,6 +1390,454 @@ async fn the_owner_api_is_authenticated_csrf_protected_strict_and_creates_no_pro
         h.ok("GET", &format!("/sessions/{id}"), None).await.0,
         StatusCode::NOT_FOUND
     );
+}
+
+#[tokio::test]
+async fn new_drafts_get_the_owner_default_budget_and_editing_limits_keeps_usage() {
+    let e = env().await;
+    let first = e.session(&e.crew).await;
+    let b = Repo::budget(&e.pool, OWNER, &first).await.unwrap();
+    assert_eq!(
+        (b.max_turns, b.max_requests, b.max_tokens),
+        (20, 100, 200_000),
+        "defaults for newly created drafts"
+    );
+    let row = Repo::get(&e.pool, OWNER, &first).await.unwrap();
+    Repo::set_budget(&e.pool, OWNER, &first, row.row_version, (3, 40, 90_000))
+        .await
+        .unwrap();
+    let b = Repo::budget(&e.pool, OWNER, &first).await.unwrap();
+    assert_eq!((b.max_turns, b.max_requests, b.max_tokens), (3, 40, 90_000));
+    // Existing configured budgets are preserved; only new drafts get the defaults.
+    let second = e.session(&e.crew).await;
+    let b2 = Repo::budget(&e.pool, OWNER, &second).await.unwrap();
+    assert_eq!(
+        (b2.max_turns, b2.max_requests, b2.max_tokens),
+        (20, 100, 200_000)
+    );
+    let b1 = Repo::budget(&e.pool, OWNER, &first).await.unwrap();
+    assert_eq!(
+        (b1.max_turns, b1.max_requests, b1.max_tokens),
+        (3, 40, 90_000)
+    );
+    // Usage accumulates and is never reset by editing the limit.
+    let t = e.say(&first, "one").await;
+    assert_eq!(t.state, "completed");
+    let used = Repo::budget(&e.pool, OWNER, &first).await.unwrap();
+    assert_eq!(
+        (used.used_turns, used.used_requests, used.used_tokens),
+        (1, 1, 18)
+    );
+    let row = Repo::get(&e.pool, OWNER, &first).await.unwrap().row_version;
+    Repo::set_budget(&e.pool, OWNER, &first, row, (5, 100, 150_000))
+        .await
+        .unwrap();
+    let after = Repo::budget(&e.pool, OWNER, &first).await.unwrap();
+    assert_eq!(
+        (after.used_turns, after.used_requests, after.used_tokens),
+        (used.used_turns, used.used_requests, used.used_tokens),
+        "editing limits must not reset usage"
+    );
+    assert_eq!(
+        (after.max_turns, after.max_requests, after.max_tokens),
+        (5, 100, 150_000)
+    );
+    assert!(
+        Repo::set_budget(&e.pool, OWNER, &first, 0, (5, 100, 150_000))
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("REVISION_CONFLICT")
+    );
+    assert_eq!(row, 2);
+}
+
+#[tokio::test]
+async fn bounded_context_keeps_confirmed_decisions_and_owner_sections_and_counts_omissions() {
+    let e = env().await;
+    let s = e.session(&e.crew).await;
+    let decided: Vec<Value> = (0..25)
+        .map(|i| {
+            json!({
+                "text": format!("CONFIRMED-{i:02} {}", "decision ".repeat(30)),
+                "status": "confirmed"
+            })
+        })
+        .collect();
+    let description = format!("{}OWNER-DESCRIPTION-TAIL", "summary ".repeat(80));
+    let mine = brief(json!({
+        "overview": {"name": "Brief", "description": description},
+        "decisions": decided,
+    }));
+    Repo::save_brief(&e.pool, OWNER, &s, 0, &mine)
+        .await
+        .unwrap();
+    // Crew proposes large non-owner planning content; the owner accepts those sections, so they stay
+    // Crew-recommended material (optional, truncatable with explicit counts) rather than confirmed owner content.
+    let questions: Vec<String> = (0..40)
+        .map(|i| format!("OPENQ-{i:02} {}", "question ".repeat(45)))
+        .collect();
+    let assumptions: Vec<String> = (0..30)
+        .map(|i| format!("ASSUME-{i:02} {}", "assumption ".repeat(40)))
+        .collect();
+    e.engine(Act::Propose(
+        json!({
+            "overview": {"name": "Crew Rename"},
+            "requirements": {"functional": ["REQ-OPTIONAL functional requirement"]},
+            "planning": {"open_questions": questions, "assumptions": assumptions},
+        }),
+        "Proposed planning.",
+    ));
+    let draft_turn = e.say(&s, "Please propose planning details.").await;
+    assert_eq!(draft_turn.state, "completed");
+    let (current, proposal) = Repo::brief(&e.pool, OWNER, &s).await.unwrap();
+    let (current, proposal) = (current.unwrap(), proposal.unwrap());
+    Repo::accept(
+        &e.pool,
+        OWNER,
+        &s,
+        proposal.revision,
+        current.revision,
+        &["requirements".into(), "planning".into()],
+        false,
+    )
+    .await
+    .unwrap();
+    let mut last = None;
+    for i in 0..10 {
+        let text = format!("message {i:02}: {}", "words ".repeat(220));
+        last = Some(e.say(&s, &text).await);
+    }
+    let turn = last.unwrap();
+    assert_eq!(turn.state, "completed");
+    let prompt = e.log.lock().unwrap().prompts.last().unwrap().clone();
+    assert!(
+        prompt.contains("Decisions confirmed by the owner"),
+        "confirmed block missing"
+    );
+    assert!(
+        prompt.contains("CONFIRMED-00 "),
+        "first confirmed decision was dropped"
+    );
+    assert!(
+        prompt.contains("CONFIRMED-24 "),
+        "last confirmed decision was dropped"
+    );
+    assert!(
+        prompt.contains("Brief sections written by the owner"),
+        "owner section block missing"
+    );
+    assert!(
+        prompt.contains("OWNER-DESCRIPTION-TAIL"),
+        "owner-authored section was truncated"
+    );
+    assert!(
+        prompt.contains("message 09: "),
+        "latest owner message missing"
+    );
+    assert!(
+        prompt.contains("earlier messages are not included."),
+        "omitted messages must be counted explicitly"
+    );
+    let events = Repo::events(&e.pool, &s, &turn.id).await.unwrap();
+    let record: Value = serde_json::from_str(
+        &events
+            .iter()
+            .find(|x| x.kind == "context_assembled")
+            .expect("context_assembled event")
+            .detail,
+    )
+    .unwrap();
+    assert_eq!(record["assumed_context_tokens"], json!(8192));
+    assert!(record["confirmed_decisions"].as_u64().unwrap() >= 25);
+    assert!(record["messages_omitted"].as_u64().unwrap() > 0);
+    assert!(record["open_questions_omitted"].as_u64().unwrap() > 0);
+    assert!(
+        record["used_chars"].as_u64().unwrap() <= record["prompt_char_budget"].as_u64().unwrap()
+    );
+    assert!(record["brief_revision"].as_i64().unwrap() >= 2);
+    assert!(
+        record["owner_sections"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("overview"))
+    );
+    // Never claim a Project-scoped capability during discovery.
+    assert!(record["knowledge"].as_str().unwrap().starts_with("none"));
+}
+
+#[tokio::test]
+async fn content_that_cannot_fit_as_mandatory_fails_instead_of_dropping_requirements() {
+    let e = env().await;
+    let s = e.session(&e.crew).await;
+    let text = |prefix: &str| format!("{prefix}{}", "x".repeat(1950));
+    let item = |prefix: &str| format!("{prefix}{}", "y".repeat(480));
+    let huge = brief(json!({
+        "overview": {
+            "name": "Huge",
+            "description": text("D"),
+            "problem": text("P"),
+            "vision": text("V"),
+            "target_users": (0..25).map(|i| item(&format!("U{i:02}"))).collect::<Vec<_>>(),
+        },
+        "decisions": (0..12).map(|i| json!({
+            "text": item(&format!("DEC{i:02}")), "status": "confirmed"
+        })).collect::<Vec<_>>(),
+    }));
+    Repo::save_brief(&e.pool, OWNER, &s, 0, &huge)
+        .await
+        .expect("brief within storage limits");
+    let before = e.requests();
+    assert_eq!(
+        e.ask(&s, "answer this").await.unwrap_err(),
+        "CONTEXT_UNAVAILABLE",
+        "mandatory owner content must not be silently discarded"
+    );
+    assert_eq!(
+        e.requests(),
+        before,
+        "no Engine/provider request when context cannot be assembled"
+    );
+    assert_eq!(
+        e.count("SELECT COUNT(*) FROM discovery_turns WHERE state='cancelled'")
+            .await,
+        1
+    );
+}
+
+#[tokio::test]
+async fn starting_point_source_is_bounded_read_only_and_never_copies_secrets_or_modifies_sources() {
+    let h = harness().await;
+    let skill: String = sqlx::query_scalar("SELECT id FROM skills WHERE slug='project-discovery'")
+        .fetch_one(&h.pool)
+        .await
+        .unwrap();
+    CrewRepository::assign_skill(&h.pool, CrewActor::OWNER, &h.crew, &skill)
+        .await
+        .unwrap();
+    let created = 1_700_000_000_000_i64;
+    sqlx::query("INSERT INTO template_items(id,scope_project_id,category,title,status,version_no,row_version,created_at,updated_at) VALUES('tpl1',NULL,'product','Product Template','draft',1,1,?,?)")
+        .bind(created).bind(created).execute(&h.pool).await.unwrap();
+    let markdown = format!("# Template\n{}", "template words ".repeat(600));
+    sqlx::query("INSERT INTO template_versions(id,template_id,version_no,payload_json,digest,provenance_json,created_at) VALUES('tv1','tpl1',1,?,'d','{}',?)")
+        .bind(json!({"markdown": markdown}).to_string()).bind(created).execute(&h.pool).await.unwrap();
+    sqlx::query("INSERT INTO projects(id,slug,name,description,status,local_storage_state,storage_relpath,scm_state,created_at,updated_at) VALUES('p1','p1','Old Project','A previous project description', 'active','ready','projects/p1','not_configured',?,?)")
+        .bind(created).bind(created).execute(&h.pool).await.unwrap();
+    sqlx::query("INSERT INTO prd_documents(id,project_id,title,status,current_version_id,created_at,updated_at) VALUES('pd1','p1','PRD','draft','pv1',?,?)")
+        .bind(created).bind(created).execute(&h.pool).await.unwrap();
+    sqlx::query("INSERT INTO prd_versions(id,document_id,version_no,sections_json,digest,source,created_at) VALUES('pv1','pd1',1,?,'d','generated',?)")
+        .bind(json!({"sections":[{"key":"overview","content":"REUSED-PRD-CONTENT"}]}).to_string()).bind(created).execute(&h.pool).await.unwrap();
+    // Secret-looking template content is withheld, never copied into a session/prompt.
+    sqlx::query("INSERT INTO template_items(id,scope_project_id,category,title,status,version_no,row_version,created_at,updated_at) VALUES('tpl2',NULL,'product','Secret Template','draft',1,1,?,?)")
+        .bind(created).bind(created).execute(&h.pool).await.unwrap();
+    sqlx::query("INSERT INTO template_versions(id,template_id,version_no,payload_json,digest,provenance_json,created_at) VALUES('tv2','tpl2',1,?,'d','{}',?)")
+        .bind(json!({"markdown": "token sk-abcdefghijklmnopqrstuvwx012345"}).to_string()).bind(created).execute(&h.pool).await.unwrap();
+
+    let mk = |point: Value, skills: Value| json!({"crew_id": h.crew, "title": "Sourced", "starting_point": point, "skill_ids": skills});
+    let (status, tpl) = h
+        .ok(
+            "POST",
+            "/sessions",
+            Some(mk(json!({"kind":"template","id":"tpl1"}), json!([skill]))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    conforms("DiscoverySession", &tpl);
+    let src = &tpl["starting_point"]["source"];
+    assert_eq!(
+        (src["kind"].as_str(), src["imported"].as_bool()),
+        (Some("template_markdown"), Some(true))
+    );
+    assert_eq!(
+        src["chars"].as_u64().unwrap(),
+        markdown.chars().count() as u64
+    );
+    assert_eq!(src["truncated"], json!(true));
+    let expected: String = markdown.chars().take(4000).collect();
+    assert_eq!(src["excerpt"].as_str().unwrap(), expected);
+    assert_eq!(src["excerpt"].as_str().unwrap().chars().count(), 4000);
+    assert_eq!(src["digest"].as_str().unwrap().len(), 64);
+    // Source row was not modified.
+    let untouched: String = sqlx::query_scalar("SELECT COALESCE(json_extract(payload_json,'$.markdown'),'') FROM template_versions WHERE id='tv1'")
+        .fetch_one(&h.pool).await.unwrap();
+    assert_eq!(untouched, markdown);
+
+    let (status, proj) = h
+        .ok(
+            "POST",
+            "/sessions",
+            Some(mk(json!({"kind":"project","id":"p1"}), json!([]))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let src = &proj["starting_point"]["source"];
+    assert_eq!(
+        (src["kind"].as_str(), src["imported"].as_bool()),
+        (Some("project_reference"), Some(true))
+    );
+    let excerpt = src["excerpt"].as_str().unwrap();
+    assert!(
+        excerpt.contains("A previous project description")
+            && excerpt.contains("REUSED-PRD-CONTENT")
+    );
+
+    let (_, secret) = h
+        .ok(
+            "POST",
+            "/sessions",
+            Some(mk(json!({"kind":"template","id":"tpl2"}), json!([]))),
+        )
+        .await;
+    assert_eq!(secret["starting_point"]["source"]["imported"], json!(false));
+    assert_eq!(
+        secret["starting_point"]["source"]["limitation"],
+        json!("SOURCE_CONTENT_WITHHELD_SECRET")
+    );
+    assert!(
+        !secret
+            .to_string()
+            .contains("sk-abcdefghijklmnopqrstuvwx012345")
+    );
+
+    // Duplicate or unassigned Skills are refused; no silent grants.
+    let (_, dup) = h
+        .ok(
+            "POST",
+            "/sessions",
+            Some(mk(json!({"kind":"blank"}), json!([skill, skill]))),
+        )
+        .await;
+    assert_eq!(code(&dup), "SKILL_NOT_ASSIGNED");
+    let (_, other) = h
+        .ok(
+            "POST",
+            "/sessions",
+            Some(mk(json!({"kind":"blank"}), json!(["missing"]))),
+        )
+        .await;
+    assert_eq!(code(&other), "SKILL_NOT_ASSIGNED");
+    // Crew list surfaces actual planning Skills and readiness without preselecting anyone.
+    let (_, crew) = h.ok("GET", "/crew", None).await;
+    let item = &crew["items"][0];
+    conforms("DiscoveryCrew", item);
+    assert_eq!(item["relevant_skills"], json!(["project-discovery"]));
+    assert_eq!(item["recommended"], json!(true));
+    assert_eq!(item["planning_boundary"]["static_blocked_by"], Value::Null);
+    assert_eq!(item["engine"]["kind"], json!("open_code"));
+    assert_eq!(item["brain"]["kind"], json!("openai"));
+    assert!(item["readiness"]["state"].is_string());
+    // Creating and inspecting starting-point drafts never creates a Project (only the seeded reference remains).
+    let projects: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM projects")
+        .fetch_one(&h.pool)
+        .await
+        .unwrap();
+    assert_eq!(projects, 1);
+}
+
+#[tokio::test]
+async fn crew_health_shows_discovery_activity_and_session_attribution_without_fake_projects() {
+    let h = harness().await;
+    let now = i64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis(),
+    )
+    .unwrap();
+    sqlx::query("INSERT INTO discovery_sessions(id,owner_id,crew_id,title,starting_point_json,repository_intent_json,created_at,updated_at) VALUES('ds1','owner',?,'Health Draft','{\"kind\":\"blank\"}','{\"kind\":\"none\"}',?,?)")
+        .bind(&h.crew).bind(now).bind(now).execute(&h.pool).await.unwrap();
+    for (job, turn, state, seq, created, started, finished, req, inp, out) in [
+        (
+            "job-d1",
+            "dt-done",
+            "completed",
+            1,
+            now - 2000,
+            Some(now - 1900),
+            Some(now - 1000),
+            2i64,
+            30i64,
+            20i64,
+        ),
+        (
+            "job-d2",
+            "dt-run",
+            "running",
+            2,
+            now - 500,
+            Some(now - 400),
+            None,
+            0,
+            0,
+            0,
+        ),
+    ] {
+        sqlx::query("INSERT INTO execution_jobs(id,idempotency_key,kind,payload_json,status,max_attempts,created_at,updated_at) VALUES(?1,?2,'discovery_turn','{}','succeeded',3,?3,?3)")
+            .bind(job).bind(format!("disc:{job}")).bind(created).execute(&h.pool).await.unwrap();
+        sqlx::query("INSERT INTO discovery_turns(id,job_id,session_id,message_seq,intent,crew_id,crew_name,engine_integration_id,engine_kind,brain_integration_id,model,compat_state,state,max_duration_s,max_requests,max_tokens,max_fallbacks,provider_requests,input_tokens,output_tokens,usage_basis,requested_by,created_at,started_at,finished_at) VALUES(?1,?2,'ds1',?3,'chat',?4,'Mira','eng','open_code','b1','m1','ready',?5,300,12,60000,1,?6,?7,?8,CASE WHEN ?5='running' THEN 'unavailable' ELSE 'measured' END,'owner',?9,?10,?11)")
+            .bind(turn).bind(job).bind(seq).bind(&h.crew).bind(state)
+            .bind(req).bind(inp).bind(out)
+            .bind(created).bind(started).bind(finished).execute(&h.pool).await.unwrap();
+    }
+    let (status, health) = h.get_abs("/api/v1/crew-health?days=30").await;
+    assert_eq!(status, StatusCode::OK);
+    let item = health["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == h.crew.as_str())
+        .unwrap();
+    assert_eq!(
+        item["activity"]["state"],
+        json!("working"),
+        "discovery turn keeps Crew out of idle"
+    );
+    assert_eq!(item["activity"]["kind"], json!("discovery"));
+    assert_eq!(
+        item["activity"]["execution"],
+        Value::Null,
+        "no fabricated Project execution"
+    );
+    assert_eq!(item["activity"]["discovery"]["state"], json!("running"));
+    assert_eq!(item["discovery"]["active"], json!(true));
+    assert_eq!(item["discovery"]["attribution"], json!("discovery_session"));
+    assert_eq!(item["discovery"]["history"]["total"], json!(2));
+    assert_eq!(item["discovery"]["history"]["completed"], json!(1));
+    assert_eq!(item["discovery"]["usage"]["provider_requests"], json!(2));
+    assert_eq!(item["discovery"]["usage"]["input_tokens"], json!(30));
+    assert_eq!(item["discovery"]["usage"]["output_tokens"], json!(20));
+    assert_eq!(item["discovery"]["usage"]["basis"], json!("partial"));
+    assert_eq!(
+        item["discovery"]["usage"]["cost"]["state"],
+        json!("unavailable")
+    );
+    let sessions = item["discovery"]["sessions"].as_array().unwrap();
+    assert_eq!(sessions.len(), 1);
+    assert_eq!(sessions[0]["session_id"], json!("ds1"));
+    assert_eq!(sessions[0]["title"], json!("Health Draft"));
+    assert_eq!(sessions[0]["active"], json!(1));
+    assert_eq!(sessions[0]["completed"], json!(1));
+    assert_eq!(sessions[0]["attribution"], json!("discovery_session"));
+    let projects: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM projects")
+        .fetch_one(&h.pool)
+        .await
+        .unwrap();
+    let executions: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM crew_executions")
+        .fetch_one(&h.pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        (projects, executions),
+        (0, 0),
+        "no fake Project or execution rows"
+    );
+
+    let (status, detail) = h.get_abs(&format!("/api/v1/crew-health/{}", h.crew)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(detail["runner"]["planning_boundary"].is_string());
+    assert!(detail["runner"]["planning_boundary_enforced"].is_boolean());
+    assert!(detail["runner"].get("discovery_blocked_by").is_some());
+    assert_eq!(detail["item"]["discovery"]["history"]["total"], json!(2));
 }
 
 /// Development-host measurements, not reference-host evidence:

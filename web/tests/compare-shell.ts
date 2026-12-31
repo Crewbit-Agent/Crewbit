@@ -520,6 +520,7 @@ export async function compareShell(app: Page,populated=false,route='overview') {
       if (route === 'wizard') {
         for (const page of [app,reference]) {
           await page.locator('.page-heading [data-action="createProject"]').click({timeout:3000});
+          if (page === app) await page.locator('dialog[open][data-create-chooser] [data-action="createManual"]').click({timeout:3000});
           await page.locator('#field-name').waitFor({timeout:3000});
           await page.evaluate(() => Promise.all(document.getAnimations().filter(a=>a.effect?.getTiming().iterations !== Infinity).map(a=>a.finished.catch(()=>{}))));
         }

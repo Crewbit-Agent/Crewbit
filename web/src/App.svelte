@@ -208,10 +208,38 @@
   $: if (view === 'workspace' && taskDraft && (activeRoute !== 'Kanban' || selectedProject?.id !== taskDraft.projectId)) taskDraft = undefined;
 
   let draft: Draft | undefined;
+  // Project Discovery (#226 Slice B): the existing Create Project action opens a chooser; Discovery and its client
+  // are lazy-loaded so the workspace startup bundle never includes them. Storage keys are read as literal strings
+  // only on click, keeping the discovery API module out of the initial bundle.
+  let chooserOpen = false;
+  let chooserLastId = '';
+  let chooserLastTitle = '';
+  let discoveryOpen = false;
+  let discoveryResume = false;
   function startProject() {
+    notice = error = '';
+    try {
+      chooserLastId = localStorage.getItem('crewbit.discovery.last') || '';
+      chooserLastTitle = localStorage.getItem('crewbit.discovery.last.title') || '';
+    } catch {
+      chooserLastId = '';
+      chooserLastTitle = '';
+    }
+    chooserOpen = true;
+  }
+  function closeChooser() { chooserOpen = false; }
+  function openDiscoveryFromChooser(resume: boolean) {
+    discoveryResume = resume;
+    chooserOpen = false;
+    discoveryOpen = true;
+  }
+  function openManualProject() {
+    chooserOpen = false;
+    discoveryOpen = false;
     notice = error = '';
     draft = newDraft(locale);
   }
+  function closeDiscovery() { discoveryOpen = false; }
 
   function messageFor(errorValue: unknown, operation: 'auth' | 'project' = 'auth'): string {
     if (!(errorValue instanceof AuthApiError)) return 'Tidak dapat terhubung ke Crewbit. Coba lagi.';
@@ -342,6 +370,8 @@
     prdDrafts.clear();
     pendingPrd = undefined;
     taskDraft = undefined;
+    chooserOpen = false;
+    discoveryOpen = false;
     error = '';
     busy = true;
     try { await logout(); view = 'login'; notice = 'Anda telah logout.'; }
@@ -353,6 +383,8 @@
     prdDrafts.clear();
     pendingPrd=undefined;
     taskDraft=undefined;
+    chooserOpen=false;
+    discoveryOpen=false;
     clearProject();
     projects=[];
     error='';
@@ -494,6 +526,19 @@
       {:else}<button class="btn primary" on:click={()=>navigate('projects')}>{locale==='en'?'Select a project':'Pilih proyek'}</button>{/if}
     {:else}<section class="surface module-shell"><p class="eyebrow">{label(activeRoute)}</p><h2>{label(activeRoute)}</h2><p class="muted">{locale === 'en' ? 'This capability is unavailable or has no verified data yet. The approved layout remains available without simulated content.' : 'Kapabilitas ini belum tersedia atau belum memiliki data terverifikasi. Tata letak tetap tersedia tanpa konten simulasi.'}</p><div class="empty-state">—</div></section>{/if}
 </main>
+  {#if chooserOpen}
+    {#await import('./CreateChooser.svelte') then {default: CreateChooser}}
+      <CreateChooser {locale} lastDraftId={chooserLastId} lastDraftTitle={chooserLastTitle}
+        close={closeChooser} withCrew={() => openDiscoveryFromChooser(false)}
+        resumeLast={() => openDiscoveryFromChooser(true)} manual={openManualProject} />
+    {/await}
+  {/if}
+  {#if discoveryOpen}
+    {#await import('./Discovery.svelte') then {default: Discovery}}
+      <Discovery {locale} {theme} {toggleTheme} {toggleLocale} {projects} {navigate}
+        close={closeDiscovery} manual={openManualProject} resumeLast={discoveryResume} />
+    {/await}
+  {/if}
 {:else if view === 'loading'}
   <main id="auth-view" class="cb-auth-page" aria-busy="true">Memeriksa sesi…</main>
 {:else}

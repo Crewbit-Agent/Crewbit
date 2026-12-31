@@ -46,6 +46,17 @@ impl Kind {
 
 /// Name of the environment variable that carries the execution token.
 pub const TOKEN_ENV: &str = "CREWBIT_EXEC_TOKEN";
+/// macOS Seatbelt executor used for the Project Discovery planning-only boundary (#226).
+pub const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
+
+/// Whether this host has a verified OS-level planning boundary implementation. Only macOS Seatbelt is verified;
+/// every other platform fails closed until a mechanism exists there.
+#[must_use]
+pub fn planning_boundary_available() -> bool {
+    cfg!(target_os = "macos")
+        && std::fs::metadata(SANDBOX_EXEC)
+            .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}
 /// Provider id the Engine sees; it is the Gateway, never a real provider.
 const PROVIDER: &str = "crewbit";
 const OUTPUT_CAP: usize = 16 * 1024;
@@ -138,6 +149,31 @@ pub fn opencode_config(gateway_base: &str, protocol: &str) -> Value {
             "models": {super::ALIAS_MODEL: {"name": "Assigned"}}
         }}
     })
+}
+
+fn seatbelt_path(p: &Path) -> String {
+    let escaped = p
+        .to_string_lossy()
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"");
+    format!("\"{escaped}\"")
+}
+
+/// macOS Seatbelt profile for discovery.
+///
+/// Engine may execute only its own binary, read system libraries and its private runtime root, write only that root
+/// and `/dev/null`, and use loopback networking only. Local credentials, global Engine configuration, other
+/// projects, shell helpers and external network are denied.
+///
+/// Loopback is not limited to Gateway port because `OpenCode` `run --standalone` starts a helper on a dynamic port.
+/// Any loopback host remains reachable while external network is blocked.
+#[must_use]
+pub fn planning_profile(bin: &Path, root: &Path) -> String {
+    let b = seatbelt_path(bin);
+    let r = seatbelt_path(root);
+    format!(
+        "(version 1)\n(deny default)\n(allow process-exec (literal {b}))\n(allow process-fork)\n(allow mach*)\n(allow sysctl-read)\n(allow file-read* (literal \"/\") (subpath \"/usr\") (subpath \"/bin\") (subpath \"/sbin\") (subpath \"/System\") (subpath \"/Library\") (subpath \"/private/etc\") (subpath \"/private/var/db\") (subpath \"/dev\") (literal {b}) (subpath {r}))\n(allow file-write* (subpath {r}) (literal \"/dev/null\"))\n(allow network-bind (local ip \"localhost:*\"))\n(allow network-inbound (local ip \"localhost:*\"))\n(allow network-outbound (remote ip \"localhost:*\"))\n"
+    )
 }
 
 fn safe_task(task: &str) -> String {
@@ -464,6 +500,16 @@ impl ProcessRunner {
     #[allow(clippy::too_many_lines)]
     async fn execute(&self, ctx: RunCtx) -> RunOutcome {
         let id = ctx.exec.id.clone();
+        let discovery = ctx.grant.ledger == Ledger::Discovery;
+        if discovery && !planning_boundary_available() {
+            self.event(
+                &ctx.grant,
+                "engine_start_refused",
+                json!({"code":"ENGINE_PLANNING_BOUNDARY_UNVERIFIED"}),
+            )
+            .await;
+            return RunOutcome::Failed("ENGINE_PLANNING_BOUNDARY_UNVERIFIED");
+        }
         if self.kind == Kind::Codex && ctx.protocol != "openai" {
             self.event(&ctx.grant, "engine_start_refused", json!({"code":"ENGINE_BRAIN_PROTOCOL_UNSUPPORTED","reason":"Codex speaks the OpenAI Responses API; the assigned Brain uses another API."})).await;
             return RunOutcome::Failed("ENGINE_BRAIN_PROTOCOL_UNSUPPORTED");
@@ -481,18 +527,17 @@ impl ProcessRunner {
             .await;
             return RunOutcome::Failed("ENGINE_BINARY_NOT_FOUND");
         };
-        let layout = Layout {
+        let mut layout = Layout {
             root: exec_root(&self.data_dir).join(&id),
         };
         // A discovery turn has no Project: the Engine works in an empty private directory of its own.
-        let discovery = ctx.grant.ledger == Ledger::Discovery;
         let workdir = if discovery {
             let empty = layout.root.join("work");
             private_dir(&empty).ok().map(|()| empty)
         } else {
             self.workdir(&ctx.exec.project_id).await
         };
-        let Some(workdir) = workdir else {
+        let Some(mut workdir) = workdir else {
             self.event(
                 &ctx.grant,
                 "engine_start_refused",
@@ -513,6 +558,20 @@ impl ProcessRunner {
         {
             return RunOutcome::Failed("EXEC_DIR_UNAVAILABLE");
         }
+        if discovery {
+            // The OS sandbox matches canonical paths: /var/folders is a symlink to /private/var/folders on macOS.
+            // Hand every Engine path (workdir, HOME, TMPDIR, profile) in canonical form so the allowlist is usable
+            // without widening it to the symlink target's parent.
+            let Ok(canon_root) = std::fs::canonicalize(&layout.root) else {
+                return RunOutcome::Failed("EXEC_DIR_UNAVAILABLE");
+            };
+            let Ok(canon_work) = std::fs::canonicalize(&workdir) else {
+                return RunOutcome::Failed("EXEC_DIR_UNAVAILABLE");
+            };
+            cleanup.root.clone_from(&canon_root);
+            layout = Layout { root: canon_root };
+            workdir = canon_work;
+        }
         let envs = env(
             self.kind,
             &layout,
@@ -521,9 +580,33 @@ impl ProcessRunner {
             ctx.protocol,
             self.search_path.as_deref(),
         );
-        let mut cmd = tokio::process::Command::new(&bin);
-        cmd.args(args(self.kind, &workdir, &ctx.gateway_base, &ctx.task))
-            .env_clear()
+        let engine_args = args(self.kind, &workdir, &ctx.gateway_base, &ctx.task);
+        let mut cmd = if discovery {
+            let Ok(canon_bin) = std::fs::canonicalize(&bin) else {
+                self.event(
+                    &ctx.grant,
+                    "engine_start_refused",
+                    json!({"code":"ENGINE_PLANNING_BOUNDARY_UNVERIFIED"}),
+                )
+                .await;
+                return RunOutcome::Failed("ENGINE_PLANNING_BOUNDARY_UNVERIFIED");
+            };
+            let profile = layout.root.join("planning.sb");
+            if std::fs::write(&profile, planning_profile(&canon_bin, &layout.root)).is_err()
+                || std::fs::set_permissions(&profile, std::fs::Permissions::from_mode(0o600))
+                    .is_err()
+            {
+                return RunOutcome::Failed("EXEC_DIR_UNAVAILABLE");
+            }
+            let mut c = tokio::process::Command::new(SANDBOX_EXEC);
+            c.arg("-f").arg(&profile).arg(&canon_bin).args(&engine_args);
+            c
+        } else {
+            let mut c = tokio::process::Command::new(&bin);
+            c.args(&engine_args);
+            c
+        };
+        cmd.env_clear()
             .envs(envs)
             .current_dir(&workdir)
             .stdin(Stdio::null())
@@ -544,7 +627,17 @@ impl ProcessRunner {
         if let Some(p) = cleanup.pgid {
             record_group(&layout.root, p);
         }
-        self.event(&ctx.grant, "engine_started", json!({"engine_kind":self.kind.engine_kind(),"working_dir":"project","process_group":true})).await;
+        self.event(
+            &ctx.grant,
+            "engine_started",
+            json!({
+                "engine_kind": self.kind.engine_kind(),
+                "working_dir": if discovery { "discovery_private" } else { "project" },
+                "process_group": true,
+                "planning_boundary": if discovery { "macos_seatbelt" } else { "none" },
+            }),
+        )
+        .await;
         let (Some(so), Some(se)) = (child.stdout.take(), child.stderr.take()) else {
             return RunOutcome::Failed("ENGINE_START_FAILED");
         };
@@ -615,6 +708,10 @@ impl Runner for ProcessRunner {
             binary: self.binary.clone(),
         };
         Box::pin(async move { me.execute(ctx).await })
+    }
+
+    fn planning_boundary(&self) -> bool {
+        planning_boundary_available()
     }
 }
 
@@ -765,6 +862,110 @@ mod tests {
         }
         assert!(big.text.len() <= OUTPUT_CAP && big.overflowed);
         assert_eq!(redact("a cbx_t b", "cbx_t"), "a [redacted] b");
+    }
+
+    #[test]
+    fn planning_profile_declares_deny_default_and_a_narrow_allowlist() {
+        let p = planning_profile(Path::new("/opt/x/opencode"), Path::new("/tmp/run/e1"));
+        for needed in [
+            "(version 1)",
+            "(deny default)",
+            "(allow process-exec (literal \"/opt/x/opencode\"))",
+            "(allow file-read*",
+            "(subpath \"/tmp/run/e1\")",
+            "(allow file-write* (subpath \"/tmp/run/e1\")",
+            "(allow network-outbound (remote ip \"localhost:*\"))",
+        ] {
+            assert!(p.contains(needed), "{needed}");
+        }
+        assert!(!p.contains("(allow default)"));
+        assert!(!p.contains("(allow file-read* (subpath \"/\"))"));
+        assert!(!p.contains("(allow network-outbound (remote ip \"*:*\"))"));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn planning_profile_enforces_process_isolation_at_the_os_level() {
+        if !planning_boundary_available() {
+            eprintln!("SKIP: {SANDBOX_EXEC} unavailable");
+            return;
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let tmp_root = std::fs::canonicalize(tmp.path()).unwrap();
+        let root = tmp_root.join("run");
+        std::fs::create_dir_all(&root).unwrap();
+        let outside_secret = tmp_root.join("outside-secret.txt");
+        std::fs::write(&outside_secret, "secret-outside-runtime").unwrap();
+        let outside_write = tmp_root.join("outside-write.txt");
+        // Global Engine configuration, credentials, and an unrelated Project repository all live outside the runtime root.
+        let global_config = tmp_root.join("opencode-config.json");
+        std::fs::write(&global_config, "{\"api_key\":\"global-engine-credential\"}").unwrap();
+        let credentials = tmp_root.join("credentials.json");
+        std::fs::write(&credentials, "{\"provider\":\"secret\"}").unwrap();
+        let unrelated_project = tmp_root.join("unrelated-project");
+        std::fs::create_dir_all(&unrelated_project).unwrap();
+        let unrelated_file = unrelated_project.join("README.md");
+        std::fs::write(&unrelated_file, "private-project-content").unwrap();
+        let run_with = |allowed_bin: &str, exec_bin: &str, args: &[&str]| {
+            let allowed = std::fs::canonicalize(allowed_bin).unwrap();
+            let exec = std::fs::canonicalize(exec_bin).unwrap();
+            let canon_root = std::fs::canonicalize(&root).unwrap();
+            let profile = root.join("planning.sb");
+            std::fs::write(&profile, planning_profile(&allowed, &canon_root)).unwrap();
+            std::process::Command::new(SANDBOX_EXEC)
+                .arg("-f")
+                .arg(&profile)
+                .arg(&exec)
+                .args(args)
+                .output()
+                .unwrap()
+        };
+        let run = |bin: &str, args: &[&str]| run_with(bin, bin, args);
+        // Reading a file outside the runtime root is denied by the OS sandbox.
+        let out = run("/bin/cat", &[outside_secret.to_str().unwrap()]);
+        assert!(!out.status.success(), "outside read unexpectedly succeeded");
+        assert!(String::from_utf8_lossy(&out.stderr).contains("Operation not permitted"));
+        // Writing outside the runtime root is denied.
+        let out = run("/usr/bin/touch", &[outside_write.to_str().unwrap()]);
+        assert!(
+            !out.status.success(),
+            "outside write unexpectedly succeeded"
+        );
+        assert!(!outside_write.exists());
+        // Global Engine configuration and credential files are unreadable.
+        for path in [&global_config, &credentials] {
+            let out = run("/bin/cat", &[path.to_str().unwrap()]);
+            assert!(!out.status.success(), "credential path read: {path:?}");
+            assert_eq!(out.stdout, b"");
+        }
+        // An unrelated Project repository outside the runtime root cannot be read or listed.
+        let out = run("/bin/cat", &[unrelated_file.to_str().unwrap()]);
+        assert!(!out.status.success(), "unrelated project read");
+        assert_eq!(out.stdout, b"");
+        let out = run("/bin/ls", &[unrelated_project.to_str().unwrap()]);
+        assert!(!out.status.success(), "unrelated project listing");
+        // External network is denied at the OS level; only loopback is allowed by the profile.
+        if std::path::Path::new("/usr/bin/nc").is_file() {
+            let out = run_with("/usr/bin/nc", "/usr/bin/nc", &["-w", "1", "1.1.1.1", "80"]);
+            assert!(
+                !out.status.success(),
+                "external network unexpectedly allowed"
+            );
+        }
+        // The runtime root remains writable and readable for the one allowed binary.
+        let inside = root.join("inside.txt");
+        std::fs::write(&inside, "ok").unwrap();
+        let out = run("/bin/cat", &[inside.to_str().unwrap()]);
+        assert!(
+            out.status.success(),
+            "inside read failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(out.stdout, b"ok");
+        // Executing any other program is denied: the profile allows exactly one canonical binary.
+        let out = run_with("/bin/cat", "/bin/sh", &["-c", "echo escaped"]);
+        assert!(!out.status.success(), "other binary unexpectedly executed");
+        assert_eq!(out.stdout, b"");
     }
 
     #[test]

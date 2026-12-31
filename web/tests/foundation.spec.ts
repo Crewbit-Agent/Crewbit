@@ -20,6 +20,7 @@ import {registerButtonLogoTests} from './buttons-logos';
 import {registerModalTests} from './modals';
 import {registerBannerTests} from './banners';
 import {registerIntegrationRuntimeTests} from './integration-runtime';
+import {registerDiscoveryUiTests} from './discovery-ui';
 import {registerIsolationGuard} from './isolation';
 import { settled } from './settle';
 import {registerRecruitmentUiTests, registerRecruitmentVisualTests} from './recruitment-ui';
@@ -144,6 +145,9 @@ test('owner setup, session persistence and sign-in on mobile', async ({ page }) 
   await page.evaluate(() => localStorage.setItem('crewbit.locale','en'));
   await page.reload();
   await page.locator('.empty [data-action="createProject"]').click();
+  const chooser = page.locator('dialog[open][data-create-chooser]');
+  await expect(chooser).toBeVisible();
+  await chooser.locator('[data-action="createManual"]').click();
   const wizard = page.locator('dialog.wide');
   const next = wizard.locator('.dialog-foot .primary');
   await expect(wizard).toBeVisible();
@@ -1288,6 +1292,7 @@ registerButtonLogoTests();
 registerModalTests();
 registerBannerTests();
 registerIntegrationRuntimeTests();
+registerDiscoveryUiTests();
 
 test('system: inbox persistence, manual registry and scoped appearance revision',async({page,request,baseURL})=>{
   const {projectId,headers,origin}=await libraryFixture(page,baseURL!,'system');

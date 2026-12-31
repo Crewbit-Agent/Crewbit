@@ -14,6 +14,11 @@ use super::execution::{ExecutionRepository, JobLease};
 use crate::error::{Result, StoreError};
 
 pub const JOB_KIND: &str = "discovery_turn";
+/// Default cumulative limits for newly created discovery drafts. Existing drafts keep the limits they were created
+/// with; later owner edits never reset usage.
+pub const DEFAULT_MAX_TURNS: i64 = 20;
+pub const DEFAULT_MAX_REQUESTS: i64 = 100;
+pub const DEFAULT_MAX_TOKENS: i64 = 200_000;
 /// Owner-initiated retries of one message.
 pub const MAX_TURN_RETRIES: i64 = 3;
 /// Smallest token budget worth starting a turn with.
@@ -352,9 +357,11 @@ impl DiscoveryRepository {
     pub async fn create(pool: &SqlitePool, owner: &str, c: &SessionConfig) -> Result<Session> {
         let id = uuid::Uuid::new_v4().to_string();
         let t = now();
-        sqlx::query("INSERT INTO discovery_sessions(id,owner_id,crew_id,title,skill_ids_json,starting_point_json,repository_intent_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)")
+        sqlx::query("INSERT INTO discovery_sessions(id,owner_id,crew_id,title,skill_ids_json,starting_point_json,repository_intent_json,max_turns,max_requests,max_tokens,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)")
             .bind(&id).bind(owner).bind(&c.crew_id).bind(&c.title).bind(json!(c.skill_ids).to_string())
-            .bind(c.starting_point.to_string()).bind(c.repository_intent.to_string()).bind(t).bind(t)
+            .bind(c.starting_point.to_string()).bind(c.repository_intent.to_string())
+            .bind(DEFAULT_MAX_TURNS).bind(DEFAULT_MAX_REQUESTS).bind(DEFAULT_MAX_TOKENS)
+            .bind(t).bind(t)
             .execute(pool).await?;
         Self::get(pool, owner, &id).await
     }

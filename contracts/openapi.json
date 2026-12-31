@@ -81,7 +81,7 @@
                     "items": {
                       "type": "array",
                       "items": {
-                        "$ref": "#/components/schemas/DiscoverySession"
+                        "$ref": "#/components/schemas/DiscoverySessionSummary"
                       }
                     }
                   }
@@ -8771,6 +8771,10 @@
           },
           "name": {
             "type": "string"
+          },
+          "source": {
+            "type": "object",
+            "additionalProperties": true
           }
         }
       },
@@ -8853,6 +8857,106 @@
           }
         }
       },
+      "DiscoverySessionSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "crew_id",
+          "title",
+          "skill_ids",
+          "starting_point",
+          "repository_intent",
+          "review_ready",
+          "conversation_revision",
+          "brief_revision",
+          "row_version",
+          "created_at",
+          "updated_at",
+          "state",
+          "crew_name",
+          "latest_turn",
+          "message_count",
+          "turn_count",
+          "budget"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "crew_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "skill_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "starting_point": {
+            "$ref": "#/components/schemas/DiscoveryStartingPoint"
+          },
+          "repository_intent": {
+            "$ref": "#/components/schemas/DiscoveryRepositoryIntent"
+          },
+          "review_ready": {
+            "type": "boolean"
+          },
+          "conversation_revision": {
+            "type": "integer"
+          },
+          "brief_revision": {
+            "type": "integer"
+          },
+          "row_version": {
+            "type": "integer"
+          },
+          "created_at": {
+            "type": "integer"
+          },
+          "updated_at": {
+            "type": "integer"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "processing",
+              "ready",
+              "failed",
+              "cancelled",
+              "interrupted",
+              "ready_for_review"
+            ]
+          },
+          "crew_name": {
+            "type": "string"
+          },
+          "latest_turn": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DiscoveryTurn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message_count": {
+            "type": "integer"
+          },
+          "turn_count": {
+            "type": "integer"
+          },
+          "budget": {
+            "$ref": "#/components/schemas/DiscoveryBudget"
+          }
+        }
+      },
+
       "DiscoveryTurn": {
         "type": "object",
         "additionalProperties": false,
@@ -9114,13 +9218,21 @@
           "id",
           "name",
           "role",
+          "avatar",
+          "description",
           "model",
           "engine_integration_id",
           "brain_integration_id",
+          "engine",
+          "brain",
+          "readiness",
+          "skills",
           "eligible",
           "reason",
           "busy",
-          "relevant_skills"
+          "relevant_skills",
+          "recommended",
+          "planning_boundary"
         ],
         "properties": {
           "id": {
@@ -9130,6 +9242,12 @@
             "type": "string"
           },
           "role": {
+            "type": "string"
+          },
+          "avatar": {
+            "type": "string"
+          },
+          "description": {
             "type": "string"
           },
           "model": {
@@ -9150,6 +9268,31 @@
               "null"
             ]
           },
+          "engine": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": true
+          },
+          "brain": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": true
+          },
+          "readiness": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "skills": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
           "eligible": {
             "type": "boolean"
           },
@@ -9167,6 +9310,13 @@
             "items": {
               "type": "string"
             }
+          },
+          "recommended": {
+            "type": "boolean"
+          },
+          "planning_boundary": {
+            "type": "object",
+            "additionalProperties": true
           }
         }
       },
@@ -13581,6 +13731,10 @@
             "additionalProperties": true
           },
           "usage": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "discovery": {
             "type": "object",
             "additionalProperties": true
           }

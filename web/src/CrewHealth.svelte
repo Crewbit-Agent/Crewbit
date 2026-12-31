@@ -108,6 +108,8 @@
                 <span class={'pill '+tone(ACTIVITY,i.activity.state)} data-h-activity={i.activity.state}>{en?'Activity: ':'Aktivitas: '}{label(ACTIVITY,i.activity.state,en)}</span>
                 <span class={'pill '+dutyTone(i.scheduling.availability.state)} data-h-scheduling={i.scheduling.availability.state}>{en?'Schedule: ':'Jadwal: '}{dutyLabel(i.scheduling.availability.state,en)}</span>
                 {#if i.work.unfinished>0}<span class={'pill '+(i.work.needs_owner?'warning':'neutral')} data-h-work={i.work.needs_owner?'owner':'ok'}><Icon name={i.work.needs_owner?'eye':'list-checks'} size={13}/>{en?'Tasks: ':'Task: '}{i.work.unfinished} {en?'unfinished':'belum selesai'}{#if i.work.needs_owner} · {en?'needs you':'perlu Anda'}{/if}</span>{/if}
+                {#if i.activity.kind==='discovery'&&i.activity.discovery}<span class="pill info" data-h-discovery-active={i.activity.discovery.state}>{en?'Discovery: ':'Discovery: '}{outcomeLabel(i.activity.discovery.state,en)} · {dur(i.activity.discovery.elapsed_ms)}</span>{/if}
+                {#if i.discovery&&i.discovery.history.total>0}<span class="pill neutral" data-h-discovery={i.discovery.history.total}>{en?'Discovery turns: ':'Giliran Discovery: '}{i.discovery.history.total}</span>{/if}
                 {#if i.incidents.unresolved>0}<button type="button" class="pill danger ch-incidents" data-h-incidents={i.incidents.unresolved} on:click={goRecovery}><Icon name="shield-alert" size={13}/>{i.incidents.unresolved} {en?(i.incidents.unresolved===1?'unresolved incident':'unresolved incidents'):'insiden belum selesai'}</button>{/if}
               </div>
               <dl class="ch-facts">
@@ -115,7 +117,7 @@
                 <div><dt>Brain</dt><dd>{i.brain?(i.brain.kind):(en?'Not assigned':'Belum ditetapkan')}</dd></div>
                 <div><dt>{en?'Model':'Model'}</dt><dd>{i.model||(en?'Not selected':'Belum dipilih')}</dd></div>
                 <div><dt>{en?'Fallback':'Fallback'}</dt><dd>{fallbackLabel(i)}</dd></div>
-                <div><dt>{en?'Current run':'Eksekusi saat ini'}</dt><dd>{i.activity.execution?`${execStateLabel(i.activity.execution.state,en)} · ${dur(i.activity.execution.elapsed_ms)}`:(en?'None':'Tidak ada')}</dd></div>
+                <div><dt>{en?'Current run':'Eksekusi saat ini'}</dt><dd>{i.activity.execution?`${execStateLabel(i.activity.execution.state,en)} · ${dur(i.activity.execution.elapsed_ms)}`:(i.activity.kind==='discovery'&&i.activity.discovery?`${outcomeLabel(i.activity.discovery.state,en)} · ${dur(i.activity.discovery.elapsed_ms)}`:(en?'None':'Tidak ada'))}</dd></div>
                 <div><dt>{en?'Latest outcome':'Hasil terakhir'}</dt><dd>{i.latest_execution?`${outcomeLabel(i.latest_execution.state,en)} · ${when(i.latest_execution.at)}`:outcomeLabel(null,en)}</dd></div>
               </dl>
             </article>
@@ -159,6 +161,7 @@
           <div><dt>Engine</dt><dd>{verification(sel.engine)}{#if sel.engine?.verified_at} · {when(sel.engine.verified_at)}{#if sel.engine.stale} · {en?'older than 24 h':'lebih dari 24 jam'}{/if}{/if}</dd></div>
           <div><dt>{en?'Engine version':'Versi Engine'}</dt><dd>{sel.engine?.version??(en?'Unavailable':'Tidak tersedia')}</dd></div>
           <div><dt>{en?'Runner':'Runner'}</dt><dd>{#if detail?.runner}{detail.runner.can_execute?(en?'Can run Crew executions':'Dapat menjalankan eksekusi Crew'):(en?'Cannot run: ':'Tidak dapat berjalan: ')+(detail.runner.blocked_by??'')}{:else if detail}{en?'No Engine assigned':'Belum ada Engine'}{:else}…{/if}</dd></div>
+          <div><dt>{en?'Discovery planning boundary':'Batas perencanaan Discovery'}</dt><dd data-health-planning>{#if detail?.runner}{detail.runner.planning_boundary_enforced?(en?'Enforced (OS process isolation)':'Ditegakkan (isolasi proses OS)'):(en?'Not enforced on this host':'Tidak ditegakkan di host ini')}{:else if detail}{en?'Unknown':'Tidak diketahui'}{:else}…{/if}</dd></div>
           <div><dt>Brain</dt><dd>{verification(sel.brain)}{#if sel.brain?.verified_at} · {when(sel.brain.verified_at)}{#if sel.brain.stale} · {en?'older than 24 h':'lebih dari 24 jam'}{/if}{/if}</dd></div>
           <div><dt>{en?'Compatibility':'Kompatibilitas'}</dt><dd>{(sel.compatibility as {state?:string}|null)?.state??(en?'Unknown':'Tidak diketahui')}</dd></div>
         </dl>
@@ -217,6 +220,38 @@
           <div><dt>{en?'Output tokens':'Token keluaran'}</dt><dd>{num(sel.usage.output_tokens)}</dd></div>
           <div><dt>{en?'Cost':'Biaya'}</dt><dd>{en?'Unavailable (no pricing recorded)':'Tidak tersedia (harga tidak tercatat)'}</dd></div>
         </dl></section>
+      <section class="od-stack g8" data-health-discovery>
+        <h3>{en?'Project Discovery (30 days)':'Project Discovery (30 hari)'}</h3>
+        <p class="muted">{en?'Discovery turns happen before a Project exists, so their usage is attributed to the discovery session, never to a Project or Task. Cost is unknown, not zero.':'Giliran Discovery berlangsung sebelum Proyek ada, sehingga penggunaannya diatribusikan ke sesi discovery, bukan ke Proyek atau Task. Biaya tidak diketahui, bukan nol.'}</p>
+        {#if sel.discovery}
+          {#if sel.discovery.history.total===0}
+            <p class="muted" data-health-discovery-empty>{en?'No discovery turns in this period.':'Tidak ada giliran discovery pada periode ini.'}</p>
+          {:else}
+            <dl class="ch-facts" data-health-discovery-usage>
+              <div><dt>{en?'Total':'Total'}</dt><dd>{sel.discovery.history.total}</dd></div>
+              <div><dt>{en?'Completed':'Selesai'}</dt><dd>{sel.discovery.history.completed}</dd></div>
+              <div><dt>{en?'Failed':'Gagal'}</dt><dd>{sel.discovery.history.failed}</dd></div>
+              <div><dt>{en?'Cancelled':'Dibatalkan'}</dt><dd>{sel.discovery.history.cancelled}</dd></div>
+              <div><dt>{en?'Interrupted':'Terputus'}</dt><dd>{sel.discovery.history.interrupted}</dd></div>
+              <div><dt>{en?'Usage basis':'Dasar penggunaan'}</dt><dd>{usageBasis(sel.discovery.usage.basis)}</dd></div>
+              <div><dt>{en?'Provider requests':'Permintaan provider'}</dt><dd>{num(sel.discovery.usage.provider_requests)}</dd></div>
+              <div><dt>{en?'Input tokens':'Token masukan'}</dt><dd>{num(sel.discovery.usage.input_tokens)}</dd></div>
+              <div><dt>{en?'Output tokens':'Token keluaran'}</dt><dd>{num(sel.discovery.usage.output_tokens)}</dd></div>
+              <div><dt>{en?'Cost':'Biaya'}</dt><dd>{en?'Unavailable (no pricing recorded)':'Tidak tersedia (harga tidak tercatat)'}</dd></div>
+            </dl>
+            {#if sel.discovery.sessions.length}
+              <h4>{en?'By discovery session':'Per sesi discovery'}</h4>
+              <ul data-health-discovery-sessions>
+                {#each sel.discovery.sessions as ds (ds.session_id)}
+                  <li><strong>{ds.title||ds.session_id}</strong> · {ds.turns} {en?'turns':'giliran'} ({ds.completed} {en?'completed':'selesai'}{#if ds.failed>0}, {ds.failed} {en?'failed':'gagal'}{/if}{#if ds.active>0}, {ds.active} {en?'active':'aktif'}{/if}) · {when(ds.last_at)}</li>
+                {/each}
+              </ul>
+            {/if}
+          {/if}
+        {:else}
+          <p class="muted">{en?'No discovery activity recorded.':'Belum ada aktivitas discovery tercatat.'}</p>
+        {/if}
+      </section>
       <section class="od-stack g8"><h3>{en?'Recovery incidents':'Insiden pemulihan'}</h3>
         {#if dLoading}<p role="status">{en?'Loading…':'Memuat…'}</p>
         {:else if dErr}<p class="sk-error" role="alert" data-health-detail-error>{dErr} <button type="button" class="btn quiet compact" data-action="chDetailRetry" on:click={()=>void inspect(sel!)}>{en?'Retry':'Coba lagi'}</button></p>

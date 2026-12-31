@@ -294,7 +294,7 @@ Owner-authorized, isolated Project, tiny budget, one manager with one direct rep
 Unexecuted live scenarios: all seven above, plus a live Model-submitted claim and a live recruitment approval report. Current evidence is automated and fixture-based only. External notification delivery and performance on the 2 vCPU / 4 GB reference host are also pending; all are tracked in #215.
 
 ## Project Discovery live acceptance runbook (#226) — owner-run, NOT performed
-Needs a configured OpenCode Engine, a Brain and a Crew Member, and spends provider tokens. Slice A has no UI; use the API with an owner session.
+Needs configured OpenCode Engine, Brain and Crew Member, and spends provider tokens. Automated Slice B UI and API fixtures are not live acceptance. Use owner session against Rust-hosted UI. Discovery boundary is live-eligible only on macOS where Seatbelt is enforced; other hosts fail closed.
 1. `GET /api/v1/discovery/crew`: the chosen Crew Member is eligible.
 2. Create a session and set a small budget (for example 4 turns, 20 requests, 40000 tokens).
 3. Send an idea. Expect a relevant question, provider usage on the turn, and no file, repository or Project change.

@@ -78,7 +78,7 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
-                            items: components["schemas"]["DiscoverySession"][];
+                            items: components["schemas"]["DiscoverySessionSummary"][];
                         };
                     };
                 };
@@ -7599,6 +7599,9 @@ export interface components {
             kind: "blank" | "template" | "project";
             id?: string;
             name?: string;
+            source?: {
+                [key: string]: unknown;
+            };
         };
         DiscoveryRepositoryIntent: {
             /** @enum {string} */
@@ -7618,6 +7621,27 @@ export interface components {
             row_version: number;
             created_at: number;
             updated_at: number;
+        };
+        DiscoverySessionSummary: {
+            id: string;
+            crew_id: string;
+            title: string;
+            skill_ids: string[];
+            starting_point: components["schemas"]["DiscoveryStartingPoint"];
+            repository_intent: components["schemas"]["DiscoveryRepositoryIntent"];
+            review_ready: boolean;
+            conversation_revision: number;
+            brief_revision: number;
+            row_version: number;
+            created_at: number;
+            updated_at: number;
+            /** @enum {string} */
+            state: "draft" | "processing" | "ready" | "failed" | "cancelled" | "interrupted" | "ready_for_review";
+            crew_name: string;
+            latest_turn: components["schemas"]["DiscoveryTurn"] | null;
+            message_count: number;
+            turn_count: number;
+            budget: components["schemas"]["DiscoveryBudget"];
         };
         DiscoveryTurn: {
             id: string;
@@ -7677,13 +7701,31 @@ export interface components {
             id: string;
             name: string;
             role: string;
+            avatar: string;
+            description: string;
             model: string | null;
             engine_integration_id: string | null;
             brain_integration_id: string | null;
+            engine: {
+                [key: string]: unknown;
+            } | null;
+            brain: {
+                [key: string]: unknown;
+            } | null;
+            readiness: {
+                [key: string]: unknown;
+            };
+            skills: {
+                [key: string]: unknown;
+            }[];
             eligible: boolean;
             reason: string | null;
             busy: boolean;
             relevant_skills: string[];
+            recommended: boolean;
+            planning_boundary: {
+                [key: string]: unknown;
+            };
         };
         ProjectBrief: {
             overview?: {
@@ -8763,6 +8805,9 @@ export interface components {
                 [key: string]: unknown;
             };
             usage: {
+                [key: string]: unknown;
+            };
+            discovery?: {
                 [key: string]: unknown;
             };
         };

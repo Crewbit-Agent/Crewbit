@@ -326,12 +326,12 @@ Owner session required; the two writes also require CSRF.
 
 No endpoint creates, edits or deletes a report. Engine tool `crewbit_report_submit` accepts `report_type` `progress`|`blocker` plus title, severity and summary; identity, Project, Task and recipient come from the execution, and unknown fields are refused (`REPORT_FIELD_NOT_ALLOWED`). Schemas: `contracts/openapi.json`.
 
-### Project Discovery (#226, Slice A)
+### Project Discovery (#226, Slice B)
 Owner session on every route, CSRF on every change. Base `/api/v1/discovery`; shapes in `contracts/openapi.json`.
 
 | Route | Purpose |
 |---|---|
-| `GET /crew` | Crew Members with eligibility, reason code, busy flag and relevant Skills |
+| `GET /crew` | All configured Crew Members with avatar, description, Engine/Brain/Model readiness, eligibility, reason code, busy flag and relevant assigned Skills |
 | `GET, POST /sessions` | list drafts; create (starts nothing) |
 | `GET, PATCH, DELETE /sessions/{id}` | state and budget; edit or mark ready; delete content |
 | `PUT /sessions/{id}/budget` | cumulative turns, requests, tokens |
