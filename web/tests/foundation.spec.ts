@@ -26,6 +26,7 @@ import {registerIsolationGuard} from './isolation';
 import { settled } from './settle';
 import {registerRecruitmentUiTests, registerRecruitmentVisualTests} from './recruitment-ui';
 import {registerReportUiTests} from './reports-ui';
+import {registerAutonomyUiTests} from './autonomy-ui';
 
 const matrix = process.env.CREWBIT_COMPARE_MATRIX === '1';
 const shell = process.env.CREWBIT_COMPARE_SHELL === '1';
@@ -1324,6 +1325,7 @@ registerTaskContinuityVisualTests();
 registerRecruitmentUiTests();
 registerRecruitmentVisualTests();
 registerReportUiTests();
+registerAutonomyUiTests();
 registerBreadcrumbTests();
 registerBottomNavTests();
 registerIntegrationTests();

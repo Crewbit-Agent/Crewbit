@@ -142,6 +142,12 @@ export const cancelExecution = (e: string) => apiRequest<{ state?: string }>(`/a
 export const crewGrants = (m: string) => apiRequest<CrewGrants>(`${base}/${id(m)}/grants`);
 export const setCrewGrants = (m: string, g: CrewGrants) => apiRequest<CrewGrants>(`${base}/${id(m)}/grants`, { method: 'PUT', body: JSON.stringify(g) });
 export const crewPolicy = () => apiRequest<CrewPolicy>('/api/v1/crew-policy');
+/** Optimistic update: the stored allow-lists are sent back unchanged (they are legacy fields and gate nothing). */
+export function setCrewPolicy(p: CrewPolicy) {
+  const { row_version, updated_at, ...values } = p;
+  void updated_at;
+  return apiRequest<CrewPolicy>('/api/v1/crew-policy', { method: 'PUT', body: JSON.stringify({ ...values, expected_version: row_version }) });
+}
 export function startExecution(m: string, body: { project_id: string; task: string; task_ref?: string | null; max_duration_s: number; max_requests: number; max_tokens: number; max_fallbacks: number }, key: string) {
   return apiRequest<CrewExecution>(`${base}/${id(m)}/executions`, { method: 'POST', body: JSON.stringify(body), headers: { 'Idempotency-Key': key } });
 }

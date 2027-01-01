@@ -25,7 +25,7 @@
 </script>
 <section class="od-stack g8" data-crew-executions>
   <div class="od-row between"><h3>{en?'Executions':'Eksekusi'}</h3>
-    <label class="drop"><span class="sr">{en?'Filter by state':'Filter status'}</span><select id="cr-exec-state" bind:value={state} on:change={()=>void load(true)}>
+    <label class="drop"><select id="cr-exec-state" aria-label={en?'Filter by state':'Filter status'} bind:value={state} on:change={()=>void load(true)}>
       <option value="">{en?'All states':'Semua status'}</option>{#each ['queued','running','completed','failed','cancelled','interrupted'] as s (s)}<option value={s}>{execStateLabel(s,en)}</option>{/each}</select></label></div>
   {#if error}<p role="alert" class="sk-error">{error}</p>{/if}
   {#if items.length}
