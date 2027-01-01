@@ -169,6 +169,9 @@ fn has_tool_results(req: &Value) -> bool {
     chat || responses
 }
 
+/// Invalid requests in a row after which the Gateway stops forwarding.
+const MAX_REJECTED: u8 = 3;
+
 const fn class_name(c: FailureClass) -> &'static str {
     match c {
         FailureClass::ConnectionFailure => "connection_failure",
@@ -442,6 +445,13 @@ async fn proxy(hub: &Arc<Hub>, g: &Arc<Grant>, api: Api, mut req: Value) -> Resp
                 "The execution's request or token budget is used up.",
             );
         }
+        if let Some(code) = g.flow.lock().ok().and_then(|f| f.stop.filter(|_| f.halted)) {
+            return reply(
+                502,
+                code,
+                "The assigned Brain could not complete the request.",
+            );
+        }
         let (target, which, attempts, retries) = {
             let Ok(f) = g.flow.lock() else {
                 return reply(500, "GATEWAY_ERROR", "Execution state is unavailable.");
@@ -517,6 +527,13 @@ async fn proxy(hub: &Arc<Hub>, g: &Arc<Grant>, api: Api, mut req: Value) -> Resp
         };
         let (class, status) = match outcome {
             Ok((head, body)) if (200..300).contains(&head.status) => {
+                // an earlier refusal the Engine got past no longer explains how this execution ends
+                if let Ok(mut f) = g.flow.lock()
+                    && !f.halted
+                {
+                    f.stop = None;
+                    f.rejected = 0;
+                }
                 let sse = head
                     .content_type
                     .to_ascii_lowercase()
@@ -628,6 +645,12 @@ async fn proxy(hub: &Arc<Hub>, g: &Arc<Grant>, api: Api, mut req: Value) -> Resp
                 };
                 if let Ok(mut f) = g.flow.lock() {
                     f.stop = Some(code);
+                    // One malformed request says nothing about the provider (the Engine's next one may be fine);
+                    // several in a row do.
+                    let malformed = class_name(class) == "other";
+                    f.rejected = f.rejected.saturating_add(u8::from(malformed));
+                    f.halted = (!malformed || f.rejected >= MAX_REJECTED)
+                        && !matches!(stop, Stop::Cancelled | Stop::BudgetExhausted);
                 }
                 if stop == Stop::FallbackFailed {
                     event(
