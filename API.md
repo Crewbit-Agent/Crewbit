@@ -286,6 +286,9 @@ The browser filters and exports this window only.
 GET /api/v1/resources/current reports global stored queued/running/paused
 counts, sample time (Unix ms), and logical SQLite bytes including free pages,
 excluding WAL. Running includes expired leases. Neither endpoint probes hosts.
+`engines` lists each running Crew execution with its Engine's process count,
+resident memory and CPU (null when the host cannot report them); it is the
+only host reading, taken when asked and only while something runs.
 
 ### Workspace inbox and appearance
 Owner-only GET /api/v1/notifications returns the most recent 200 paused or
