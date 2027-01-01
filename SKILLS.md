@@ -85,13 +85,13 @@ SQLite only (`skills`, `skill_revisions`, `skill_files`; migration `0021`). Cont
 
 ## Autonomous workforce skills — implementation status
 
-The six amendment skills describe **how** a Crew Member should work. They do not make anything autonomous by themselves, and a skill never grants a permission. Audit result for this milestone: Crewbit has no Crew execution identity, no delegated-permission model, no recruitment service, no Crew-callable Knowledge/Skill service and no workflow engine yet, so the following are **pending (not operational)** and must not be presented as working:
+The six amendment skills describe **how** a Crew Member should work. They do not make anything autonomous by themselves, and a skill never grants a permission. Audit result for this milestone: Crew execution identity, grants, recruitment and Crew-callable Knowledge/Skill tools exist; there is no workflow engine yet. Rows marked **pending (not operational)** must not be presented as working:
 
 | Capability | Status |
 |---|---|
 | Crew recruitment as owner-approved proposals (`crewbit_recruitment_propose`/`status`), limits, audit and notification | Implemented in #216 Slice A (backend); approval UI = Slice B |
-| Crew-originated Knowledge acquisition/update; Knowledge Quality Control reports | Pending: Functional Crew Management / Workflow Orchestration |
-| Crew-originated Skill acquisition/update; Skill Quality Control reports | Pending: same |
+| Crew-originated Knowledge acquisition/update (`crewbit_knowledge_create`/`import`/`update`) and redundancy reports | Implemented, grant-gated; a Knowledge Quality Control workflow is pending |
+| Crew-originated Skill acquisition/update (`crewbit_skill_create`/`update`) and redundancy reports | Implemented, grant-gated; a Skill Quality Control workflow is pending |
 | Design & Architecture QA execution, correction loops, Design QA Gate, Design Freeze, Development QA and Release QA gates | Pending: Functional Workflow Orchestration / release |
 | Live Office reflection of these operations | Pending: Interactive Live Office |
 | The 26 skill definitions, search, inspection, protection, revisions, `resolve` | **Implemented and verified** |

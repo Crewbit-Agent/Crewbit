@@ -13,13 +13,13 @@ a command line. Product terms: Engines, Brains, Tools, Knowledge, Source Control
    a short description and one row per configured instance (`Name · Status`, an **on/off switch**, **Test**, **Remove**).
    **Set up** adds an instance (multi-instance kinds only); **Inspect** opens the details: endpoint, authentication,
    credential configured, connection/authentication/execution readiness, models, last verification, errors, retry
-   timing, **Edit configuration** (also replaces the credential, write-only), **Verify execution** (Engines; one short
+   timing, **Edit configuration** (also replaces the credential, write-only), **Test Engine login** (Engines; one short
    prompt; confirms first), **Verify inference** (Brains; model picker; one tiny request; confirms first),
    **Send test notification**, **Sync vault**/**Search**, MCP tool buttons, GitHub resource buttons and **Create** panel.
    Saving never runs anything; the switch turns an instance on (read-only probe) or off (credentials and config kept);
    **Test** re-probes and never makes a billable request; **Remove** asks for confirmation and deletes only that
    instance's configuration and credential, never an external resource.
-4. Every card shows *Implementation: available* separately from *Connection: …*. Only *Connected*, *Execution ready*
+4. Every card shows *Implementation: available* separately from *Connection: …*. Only *Connected*, *Engine login OK*
    or *Inference ready* are results of a real service answering.
 5. Failed checks back off (5 s doubling to 300 s). Inspect shows a live "Retry available in N s." countdown (then "Ready to retry.") and **Test (N)** stays disabled meanwhile; the deadline comes from the server, so closing Inspect or reloading never restarts it and nothing retries automatically.
 6. Alerts (an integration became unavailable or recovered) appear in the **Alerts** panel above the status band on the
@@ -31,11 +31,11 @@ Implementation = Gate A (real production code, form, owner-confirmed actions). L
 
 | # | Category | Integration (card name) | Authentication | Required fields | Optional fields | Minimum permission | External dependency | Connect verifies | Functional verification | Cost | Success evidence | Common failures | Implementation | Live status |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 1 | Engines | Hermes Agent | API server key | Hermes API server URL, API server key | Allow local endpoint, unauthenticated flag | key valid for health, models, capabilities, runs | a running Hermes API server (optional product) | `GET /health`, `/v1/models`, `/v1/capabilities` | **Verify execution** → `POST /v1/runs`, poll | quota | *Execution ready* | `AUTH_FAILED`, `UNAUTHENTICATED_PUBLIC_ENDPOINT`, `TLS_*` | complete | blocked — endpoint + key |
-| 2 | Engines | OpenCode | the CLI's own login | none | — | CLI signed in on the server | `opencode` on the server PATH | `opencode --version` (auth stays *unverified*: no status command) | **Verify execution** → `opencode run` | quota | *Execution ready* (`execution_verified`) | `BINARY_NOT_FOUND`, `EXECUTION_TIMEOUT` | complete | verified |
-| 3 | Engines | Codex | the CLI's own login | none | — | CLI signed in with a *valid* token | `codex` on the PATH | `codex login status` (presence only) | **Verify execution** → `codex exec --sandbox read-only` | quota | *Execution ready* | `EXECUTION_AUTH_FAILED` (token expired → `codex login`), `EXECUTION_TIMEOUT` | complete | blocked — host Codex token expired |
-| 4 | Engines | Claude Code | the CLI's own login | none | — | CLI signed in | `claude` on the PATH | `claude --version`, `auth status` | **Verify execution** → `claude -p … --permission-mode plan` | quota | *Execution ready* | `AUTH_REQUIRED`, `EXECUTION_TIMEOUT` | complete | verified |
-| 5 | Engines | HTTP Agent Adapter | bearer token | name, adapter URL, access token | Allow local endpoint | token valid | a process implementing `/crewbit/v1/*` (reference: `examples/http-agent-adapter`) | `GET /crewbit/v1/capabilities` | **Verify execution** → `POST /crewbit/v1/runs`, poll | quota (the runtime behind it) | *Execution ready* | `PROTOCOL_MISMATCH`, `EXECUTION_AUTH_FAILED` (runtime login), `EXECUTION_FAILED` | complete | partially verified (connect + capabilities live; run blocked by #3) |
+| 1 | Engines | Hermes Agent | API server key | Hermes API server URL, API server key | Allow local endpoint, unauthenticated flag | key valid for health, models, capabilities, runs | a running Hermes API server (optional product) | `GET /health`, `/v1/models`, `/v1/capabilities` | **Test Engine login** → `POST /v1/runs`, poll | quota | *Engine login OK* | `AUTH_FAILED`, `UNAUTHENTICATED_PUBLIC_ENDPOINT`, `TLS_*` | complete | blocked — endpoint + key |
+| 2 | Engines | OpenCode | the CLI's own login | none | — | CLI signed in on the server | `opencode` on the server PATH | `opencode --version` (auth stays *unverified*: no status command) | **Test Engine login** → `opencode run` | quota | *Engine login OK* (`execution_verified`) | `BINARY_NOT_FOUND`, `EXECUTION_TIMEOUT` | complete | verified |
+| 3 | Engines | Codex | the CLI's own login | none | — | CLI signed in with a *valid* token | `codex` on the PATH | `codex login status` (presence only) | **Test Engine login** → `codex exec --sandbox read-only` | quota | *Engine login OK* | `EXECUTION_AUTH_FAILED` (token expired → `codex login`), `EXECUTION_TIMEOUT` | complete | blocked — host Codex token expired |
+| 4 | Engines | Claude Code | the CLI's own login | none | — | CLI signed in | `claude` on the PATH | `claude --version`, `auth status` | **Test Engine login** → `claude -p … --permission-mode plan` | quota | *Engine login OK* | `AUTH_REQUIRED`, `EXECUTION_TIMEOUT` | complete | verified |
+| 5 | Engines | HTTP Agent Adapter | bearer token | name, adapter URL, access token | Allow local endpoint | token valid | a process implementing `/crewbit/v1/*` (reference: `examples/http-agent-adapter`) | `GET /crewbit/v1/capabilities` | **Test Engine login** → `POST /crewbit/v1/runs`, poll | quota (the runtime behind it) | *Engine login OK* | `PROTOCOL_MISMATCH`, `EXECUTION_AUTH_FAILED` (runtime login), `EXECUTION_FAILED` | complete | partially verified (connect + capabilities live; run blocked by #3) |
 | 6 | Brains | OpenAI-compatible API | API key (Bearer) | name, base URL (with `/v1`), API key | manual models, default model, allow local, unauthenticated flag | models list; chat completions | an OpenAI-format endpoint (gateway/router OK) | `GET {base}/models` | **Verify inference** (prompt `Reply with exactly OK.`, ≤512 output tokens, optional streaming) | billing | *Inference ready · model · tokens · latency* | `AUTH_FAILED`, `RATE_LIMITED`, `NO_MODEL_SELECTED`, `PROVIDER_ERROR`, `INFERENCE_EMPTY_CONTENT`, `INFERENCE_OUTPUT_LIMIT_REACHED`, `INFERENCE_REASONING_ONLY`, `INFERENCE_INVALID_RESPONSE`, `INFERENCE_UNSUPPORTED_PARAMETER`, `INFERENCE_UNEXPECTED_STREAM`, `INFERENCE_PROVIDER_ERROR` | complete | blocked — endpoint + key + authorization |
 | 7 | Brains | Anthropic-compatible API | API key (`x-api-key`) | name, base URL, API key | manual models, default model, allow local | models list; messages | an Anthropic-format endpoint | `GET {base}/v1/models` | **Verify inference** | billing | as above | as above | complete | blocked — endpoint + key + authorization |
 | 8 | Brains | Custom Provider | API key | name, API protocol, base URL, models (one per line), API key | default model, allow local | per protocol | an endpoint that cannot list models | models endpoint where it exists, else *discovery unsupported* | **Verify inference** | billing | as above | as above | complete | blocked — endpoint + key + authorization |
@@ -63,12 +63,12 @@ at most 512 output tokens so reasoning models can reach a final answer; may be b
 provider response, never estimated. If a failure shows `AUTH_FAILED`/`RATE_LIMITED`/`NO_MODEL_SELECTED`, fix the key,
 wait, or pick a model in Inspect. Every card action is scoped to its own instance id: **Test** locks and updates only that card (other cards, switches and Set up stay usable), contacts only that instance's endpoint, never runs inference, and a second request for the same instance is refused (`OPERATION_IN_PROGRESS`) while one is running. Status events name the affected instance and only that instance is re-read (a local database read, no provider request). **Verification history vs readiness:** a successful inference record (model, response, tokens, latency, time) is kept through Test (failed ones too), model discovery, rename, disable/enable and restart. It counts as *current* only while the endpoint, protocol and credential version are the ones it was recorded for; after changing any of them it is shown as *Verified earlier … verify again* and the instance is not inference-ready. A disabled instance is never ready. Removing the instance deletes its records. Reconnect = **Test** again; remove = **Remove** (deletes this instance and its credential).
 
-**Engines.** Codex, Claude Code, OpenCode: **Set up → Save → switch on → Verify execution** (confirm). The Engine keeps
-its own login and Brain; Crewbit stores no key. Success: *Execution ready*. Execution runs in an empty temporary
+**Engines.** Codex, Claude Code, OpenCode: **Set up → Save → switch on → Test Engine login** (confirm). The Engine keeps
+its own login and Brain; Crewbit stores no key. Success: *Engine login OK*. Execution runs in an empty temporary
 directory with read-only/plan modes. If you see *The Engine's sign-in was rejected or has expired*, sign in again with
-the Engine's own CLI on the server (`codex login`, `claude auth login`) and press **Verify execution** once more.
-Hermes: URL (root, no `/v1`), API server key → switch on → Verify execution. HTTP Agent Adapter: URL and token → Connect
-→ Verify execution; the reference adapter is `examples/http-agent-adapter` (`README.md` there).
+the Engine's own CLI on the server (`codex login`, `claude auth login`) and press **Test Engine login** once more.
+Hermes: URL (root, no `/v1`), API server key → switch on → Test Engine login. HTTP Agent Adapter: URL and token → Connect
+→ Test Engine login; the reference adapter is `examples/http-agent-adapter` (`README.md` there).
 
 **Tools — MCP Server.** Set up → name, endpoint URL, bearer token, *Allowed tools* (one name per line; only these can
 be called). Connect shows the advertised tools. Press a tool button, confirm; the result is the server's real answer.
@@ -100,7 +100,7 @@ one test event). Tick *Send Crewbit alerts through this channel* only if you wan
 
 Only what is still missing; enter everything through the UI.
 
-1. **Codex**: run `codex login` on the server host (the stored token no longer refreshes), then press **Verify execution**
+1. **Codex**: run `codex login` on the server host (the stored token no longer refreshes), then press **Test Engine login**
    once on Codex and once on the HTTP Agent Adapter.
 2. **Brains**: enter the endpoint and key of at least one OpenAI-format and one Anthropic-format provider (Router Thokcer
    is fine) plus a Custom Provider; authorize one **Verify inference** each.
@@ -119,9 +119,9 @@ Only what is still missing; enter everything through the UI.
 |---|---|---|
 | **Detected** | the Engine exists (binary/version found) | local detection only |
 | **Connected** | the applicable connection **and** authentication checks succeeded | Codex: `codex login status`; Claude Code: `claude auth status`; Hermes and HTTP Agent Adapter: authenticated network call |
-| **Execution ready** | a real, owner-confirmed execution succeeded for this configuration | **Verify execution** (may use quota) |
+| **Engine login OK** | a real, owner-confirmed execution succeeded for this configuration | **Test Engine login** (may use quota) |
 
-Authentication verification and execution verification are separate. **OpenCode** (v2.5.1) has no non-billable status command: `opencode auth list` only lists *stored* credentials and `opencode models` only lists a catalog, and neither proves a working login, so Crewbit does not claim Connected from them and does not read your OpenCode configuration. OpenCode therefore stays **Detected** (authentication *unverified*) until you run **Verify execution**, which then shows *Execution ready*. Card status rows show only the operation state (`Connecting...`, `Verifying inference...`, `Verifying execution...`, `Connected`, `Connection failed`); credential information appears only in Inspect → Configuration (write-only).
+Authentication verification and execution verification are separate. **OpenCode** (v2.5.1) has no non-billable status command: `opencode auth list` only lists *stored* credentials and `opencode models` only lists a catalog, and neither proves a working login, so Crewbit does not claim Connected from them and does not read your OpenCode configuration. OpenCode therefore stays **Detected** (authentication *unverified*) until you run **Test Engine login**, which then shows *Engine login OK*. Card status rows show only the operation state (`Connecting...`, `Verifying inference...`, `Verifying execution...`, `Connected`, `Connection failed`); credential information appears only in Inspect → Configuration (write-only).
 
 ## Engine capability audit for Brain/Model override (#186)
 Evidence levels: **documented** (vendor documentation), **observed** (present in the locally installed binary or `--help`; installed versions: OpenCode 2.5.1, Codex CLI 0.162.1), **verified** (an actual Crewbit-managed execution used the selected Brain and Model — none yet). Nothing was executed against a provider for this audit and no owner configuration was read.

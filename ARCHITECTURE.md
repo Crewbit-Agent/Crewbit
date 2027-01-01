@@ -98,7 +98,7 @@ LLM provider entries describe an API protocol, never a vendor: Anthropic-compati
 ## Integration capability matrix and orchestration ownership (T20, #22)
 Crewbit owns orchestration (profiles, scheduling, dependencies, lifecycle, retries, approvals, skills, knowledge, GitHub coordination, usage); runtimes only execute assigned work through capability-aware adapters. Hermes is one optional adapter: `crates/crewbit-server/tests/runtime_independence.rs` fails if any file outside the runtime descriptor list and the integration catalog/probe code names it, and the zero-integration, Hermes-failing, Hermes-disabled and mixed-runtime cases are covered in `tests/integrations.rs`.
 
-**Implementation status is not connection status.** Every row below is *implemented* (Gate A: real protocol code, forms, owner-confirmed actions, no simulation). Whether a particular instance is *Connected*, *Execution ready* or *Inference ready* is observed only from real responses of the owner's own service (Gate B, see `LIVE_VERIFICATION.md`). A fully implemented integration without owner configuration shows *Not configured*; it is never presented as connected.
+**Implementation status is not connection status.** Every row below is *implemented* (Gate A: real protocol code, forms, owner-confirmed actions, no simulation). Whether a particular instance is *Connected*, *Engine login OK* or *Inference ready* is observed only from real responses of the owner's own service (Gate B, see `LIVE_VERIFICATION.md`). A fully implemented integration without owner configuration shows *Not configured*; it is never presented as connected.
 
 | Integration | Interface used (documented only) | Authentication | Probe proves | Owner-confirmed action | Implementation |
 |---|---|---|---|---|---|

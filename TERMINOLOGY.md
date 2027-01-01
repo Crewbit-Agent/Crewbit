@@ -13,17 +13,17 @@ tracked place where the vocabulary lives.
 | **Crew** / Crew | Who does the work | AI employees / agents (collective) | Navigation entry "Crew"; page "Crew Management" |
 | **Crew Member** / Crew Member | One employee | One configured AI agent | Has a name, role, responsibilities, instructions, Skills, Tools, Knowledge, permissions, an Engine and a Brain. **Crew Profile** is its configuration. |
 | **Engine** / Engine | How the work gets done | Agent harness / runtime | Hermes Agent, OpenCode, Codex, Claude Code, HTTP Agent Adapter. Interchangeable and independent of a Crew Member's identity. Hermes is optional, never a required orchestrator. |
-| **Brain** / Brain | What powers the intelligence | AI provider **and** model | Integration categories: OpenAI-compatible API, Anthropic-compatible API, Custom Provider. |
-| **Provider** / Provider | the service | AI service or gateway | Part of a Brain. A router such as 9Router is just an OpenAI- or Anthropic-compatible Provider. |
-| **Model** / Model | the intelligence | A specific model offered by a Provider | Part of a Brain. |
-| **Engine-managed Brain** | | Provider and model configured inside a compatible Engine (for example the Codex or Claude Code login) | Crewbit does not duplicate these credentials and does not claim a provider/model override the Engine does not support. |
+| **Brain** / Brain | What powers the intelligence | The AI provider connected to an Engine (endpoint + credential) | Integration categories: OpenAI-compatible API, Anthropic-compatible API, Custom Provider. Installing an Engine does not bring a Brain or Model with it. |
+| **Provider** / Provider | the service | AI service or gateway | What a Brain connects to. A router such as 9Router is just an OpenAI- or Anthropic-compatible Provider. |
+| **Model** / Model | the intelligence | A specific model offered by a Brain | Selected per Crew Member together with the Brain. |
+| **Engine login** / Login Engine | | The Engine CLI's own sign-in on the server | Used only by *Test Engine login*. Crew runs never use it: they go through the Brain and Model selected on the Crew Member. |
 | **Skills** / Skills | What the Crew knows how to do | Agent skills, reusable procedural expertise | Assigned to Crew Members. |
 | **Tools** / Tools | What the Crew can use | MCP servers and other tool capabilities | MCP belongs to Tools, not Engines or Crew. Calls are subject to permissions and Engine support. |
 | **Knowledge** / Knowledge | What the Crew knows and remembers | Knowledge and memory | Local Markdown (SQLite/FTS5) is the default and always works; Obsidian is optional. |
 | **Crewbit Orchestrator** | Who coordinates | Crewbit's own scheduling, dependencies, lifecycle, retries, approvals and GitHub coordination | Engines only execute assigned work; orchestration is never delegated to an Engine. |
 
 How they fit: the **Crewbit Orchestrator** assigns work to a **Crew Member** (a member of the **Crew**). The Crew Member
-runs it through an **Engine**, thinks with a **Brain** (Provider + Model, or the Brain the Engine manages itself), and
+runs it through an **Engine**, thinks with a **Model** from a **Brain**, and
 uses its **Skills**, **Tools** and **Knowledge**.
 
 ## Integration categories (Integrations page)

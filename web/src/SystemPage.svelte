@@ -216,7 +216,7 @@
   function swap(next:Integration){states=states.some(x=>x.id===next.id)?states.map(x=>x.id===next.id?next:x):[...states,next];}
   async function verifyExecution(i:Integration){
     if(!hasSessionToken()){reauth();return;}
-    if(!await ask({title:en?'Verify execution':'Verifikasi eksekusi',lines:[en?'This sends one short test prompt to the Engine. It may use your subscription or API quota.':'Ini mengirim satu prompt uji singkat ke Engine dan dapat memakai kuota langganan atau API Anda.'],rows:[[en?'Engine':'Engine',i.name||i.kind]],confirm:en?'Verify execution':'Verifikasi eksekusi'}))return;
+    if(!await ask({title:en?'Test Engine login':'Uji login Engine',lines:[en?'This sends one short test prompt through the Engine using its own sign-in on this server. It may use your subscription or API quota.':'Ini mengirim satu prompt uji singkat lewat Engine dengan loginnya sendiri di server ini, dan dapat memakai kuota langganan atau API Anda.',en?'It does not test the Brain or Model used by your Crew (use Verify inference on the Brain for that). A Crew Member is Ready only after this test succeeds.':'Ini tidak menguji Brain atau Model yang dipakai Crew (untuk itu pakai Verifikasi inferensi pada Brain). Crew Member baru berstatus Siap setelah uji ini berhasil.'],rows:[[en?'Engine':'Engine',i.name||i.kind]],confirm:en?'Test Engine login':'Uji login Engine'}))return;
     executing={...executing,[i.id]:true};
     void act(i.id,async()=>{
       try{
@@ -631,7 +631,7 @@
                       {/if}
 
           <div class="od-cluster g8">
-            {#if item.def?.execution_check&&inst.enabled&&(inst.status==='connected'||inst.status==='detected')}<button class="btn secondary compact" data-action="igVerify" data-value={inst.id} disabled={busy} on:click={()=>verifyExecution(inst)}><span>{en?'Verify execution':'Verifikasi eksekusi'}</span></button>{/if}
+            {#if item.def?.execution_check&&inst.enabled&&(inst.status==='connected'||inst.status==='detected')}<button class="btn secondary compact" data-action="igVerify" data-value={inst.id} disabled={busy} on:click={()=>verifyExecution(inst)}><span>{en?'Test Engine login':'Uji login Engine'}</span></button>{/if}
             {#if item.def?.inference_check&&inst.enabled&&inst.status==='connected'&&modelsOf(inst).length}
                           {#if Number(inst.details?.models_total??0)>50}
                             <input class="input" type="search" data-field="igModelSearch" maxlength="120" placeholder={en?'Search models':'Cari model'} aria-label={en?'Search models':'Cari model'} on:input={e=>searchModels(inst,e.currentTarget.value)}/>
