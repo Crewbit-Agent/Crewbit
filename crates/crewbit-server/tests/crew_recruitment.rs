@@ -1917,3 +1917,23 @@ async fn usage_and_logs_are_attributed_and_filtered_by_crew_member_within_one_pr
     let (s, _) = h.get("/api/v1/projects/p1/usage/summary?unknown=1").await;
     assert_eq!(s, StatusCode::BAD_REQUEST);
 }
+
+#[tokio::test]
+async fn a_manual_run_cannot_take_a_task_that_is_already_claimed() {
+    let h = harness().await;
+    let c = h.crew("Ada", None).await;
+    sqlx::query("INSERT INTO roadmap_tasks(id,project_id,title,description,lane,priority,status,claim_intent_id,created_at,updated_at) VALUES('tk','p1','T','D','in_progress','high','running','int_x',1,1)")
+        .execute(&h.pool)
+        .await
+        .unwrap();
+    let (status, body) = h
+        .ok(
+            "POST",
+            &format!("/api/v1/crew/{c}/executions"),
+            Some(json!({"project_id":"p1","task":"Do it.","task_ref":"tk"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert!(body.to_string().contains("TASK_CLAIMED"), "{body}");
+    assert_eq!(h.count("SELECT COUNT(*) FROM crew_executions").await, 0);
+}
