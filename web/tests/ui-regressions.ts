@@ -11,6 +11,11 @@ export async function signIn(page: Page, origin: string) {
   if (!(await status.json()).initialized) {
     expect((await page.request.post('/api/v1/auth/setup', { headers: { origin }, data: { password: secret } })).ok()).toBe(true);
   }
+  // Start from a clean cookie state so the SPA login page always runs and the
+  // module-scoped CSRF token (X-CSRF-Token) is (re)set for subsequent PUT/PATCH
+  // discovery writes. Without this a stale session cookie skips the login UI,
+  // csrfToken stays undefined and discovery writes return 403.
+  await page.context().clearCookies();
   await page.goto('/');
   const field = page.locator('#auth-login-password');
   if (await field.isVisible({ timeout: 3000 }).catch(() => false)) {

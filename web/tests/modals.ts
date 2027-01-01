@@ -117,6 +117,10 @@ export function registerModalTests() {
     expect((await probe(null)).a).toBe('modal-backdrop');
 
     // Indonesian label
+    // The page may still be scrolled here. Clicking the header would scroll it back, and that late scroll event closes the
+    // menu (by design), so finish the scroll before opening it.
+    await page.evaluate(() => scrollTo(0, 0));
+    await settled(page);
     await page.locator('[data-action=menu][data-value=language]').click();
     await page.getByRole('button', { name: 'Bahasa Indonesia' }).click();
     await page.keyboard.press('Escape');

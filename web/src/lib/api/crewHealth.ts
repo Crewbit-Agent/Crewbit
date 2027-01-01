@@ -12,11 +12,19 @@ export type HealthItem = components['schemas']['CrewHealthItem'] & {
   fallback: { enabled: boolean; state: string; code: string | null; brain_integration_id: string | null; model: string | null };
   configuration: { state: string; readiness: string; reasons: { code: string; fix: string }[] };
   availability: { state: string; basis: string };
-  activity: { state: string; execution: null | { id: string; state: string; project_id: string; task_ref: string | null; started_at: number | null; created_at: number; elapsed_ms: number | null } };
+  activity: { state: string; kind?: 'none' | 'execution' | 'discovery'; execution: null | { id: string; state: string; project_id: string; task_ref: string | null; started_at: number | null; created_at: number; elapsed_ms: number | null }; discovery?: null | { turn_id: string; session_id: string; state: string; started_at: number | null; created_at: number; elapsed_ms: number | null } };
   latest_execution: null | { id: string; state: string; outcome_code: string | null; at: number };
   incidents: { unresolved: number; latest_at: number | null };
   history: { total: number; completed: number; failed: number; cancelled: number; interrupted: number; success_rate: number | null };
   usage: { basis: string; provider_requests: number | null; input_tokens: number | null; output_tokens: number | null; cost: { state: string } };
+  /** Project Discovery (#226): usage attributed to discovery sessions, never to a Project or Task. */
+  discovery?: {
+    active: boolean;
+    attribution: 'discovery_session';
+    history: { total: number; completed: number; failed: number; cancelled: number; interrupted: number };
+    usage: { basis: string; provider_requests: number | null; input_tokens: number | null; output_tokens: number | null; cost: { state: string } };
+    sessions: { session_id: string; title: string; turns: number; completed: number; failed: number; cancelled: number; interrupted: number; active: number; last_at: number; attribution: string; usage: { basis: string; provider_requests: number | null; input_tokens: number | null; output_tokens: number | null; cost: { state: string } } }[];
+  };
 };
 export interface Integ { id: string; kind: string; enabled: boolean; status: string; version: string | null; error_code: string | null; verified_at: number | null; verification: string; stale: boolean }
 export type HealthOverview = components['schemas']['CrewHealthOverview'];
@@ -24,7 +32,7 @@ export type HealthList = Omit<components['schemas']['CrewHealthList'], 'items'> 
 export interface HealthDetail {
   item: HealthItem; skills: { skill_id: string; title: string; enabled: boolean }[]; tools: string[];
   grants: { recruit: boolean; knowledge_write: boolean; skill_write: boolean; report: boolean };
-  runner: null | { kind: string; can_execute: boolean; blocked_by: string | null; checkpoint: string; resume: string; session_continuation: string; streaming: string };
+  runner: null | { kind: string; can_execute: boolean; blocked_by: string | null; checkpoint: string; resume: string; session_continuation: string; streaming: string; planning_boundary?: string; planning_boundary_enforced?: boolean; discovery_blocked_by?: string | null };
   recent_incidents: Incident[]; observed_at: number;
 }
 export type Incident = components['schemas']['RecoveryIncident'];

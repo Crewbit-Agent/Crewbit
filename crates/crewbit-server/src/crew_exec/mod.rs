@@ -205,6 +205,13 @@ pub type RunFuture = Pin<Box<dyn Future<Output = RunOutcome> + Send>>;
 /// An Engine adapter. Dropping the returned future must terminate the Engine process (cancellation and timeout).
 pub trait Runner: Send + Sync {
     fn run(&self, ctx: RunCtx) -> RunFuture;
+
+    /// Whether this runner enforces the Project Discovery planning-only boundary at runtime on this host (OS-level
+    /// process isolation with no local file, credential, shell or external network access). Defaults to `false`: a
+    /// runner without a verified enforcement mechanism can never start a discovery turn.
+    fn planning_boundary(&self) -> bool {
+        false
+    }
 }
 
 pub struct Hub {
@@ -312,6 +319,15 @@ impl Hub {
     #[must_use]
     pub fn has_runner(&self, kind: &str) -> bool {
         self.runner(kind).is_some()
+    }
+
+    /// Whether Project Discovery planning-only isolation is actually enforceable for this Engine right now: static
+    /// capability evidence plus a registered runner whose runtime boundary check passes on this host.
+    #[must_use]
+    pub fn planning_boundary_enforced(&self, kind: &str) -> bool {
+        let caps = engine_caps(kind, self.runner(kind).is_some());
+        crewbit_core::agent::cannot_plan(&caps).is_none()
+            && self.runner(kind).is_some_and(|r| r.planning_boundary())
     }
     fn runner(&self, kind: &str) -> Option<Arc<dyn Runner>> {
         self.runners.lock().ok().and_then(|m| m.get(kind).cloned())

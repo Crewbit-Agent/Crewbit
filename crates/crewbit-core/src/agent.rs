@@ -165,6 +165,10 @@ pub struct EngineCaps {
     /// authorised internal tools (filesystem/shell restrictions enforced by the Engine). Without it autonomous
     /// *write* operations stay unavailable for this Engine.
     pub autonomous_ops: Support,
+    /// Project Discovery (#226) planning-only boundary: the runner can start this Engine without access to local
+    /// files, credentials, unrelated projects, network or shell. Static evidence only; the runner's runtime check
+    /// must also pass before a discovery turn starts.
+    pub planning_boundary: Support,
     /// A Crewbit runner for this Engine exists in this build. Without it execution fails closed.
     pub runner: bool,
 }
@@ -188,11 +192,13 @@ pub const fn engine_caps(kind: &str, runner: bool) -> EngineCaps {
         checkpoint: Unsupported,
         resume: Unknown,
         autonomous_ops: Unknown,
+        planning_boundary: Unknown,
         runner: false,
     };
     match kind.as_bytes() {
         // Real binaries driven through the Brain Gateway against a loopback provider (automated, never live).
-        b"open_code" | b"codex" => EngineCaps {
+        // OpenCode's native tools are denied and the runner can confine it with the OS sandbox.
+        b"open_code" => EngineCaps {
             scoped_provider_config: AutomatedVerified,
             model_selection: AutomatedVerified,
             start: AutomatedVerified,
@@ -201,6 +207,21 @@ pub const fn engine_caps(kind: &str, runner: bool) -> EngineCaps {
             tool_execution: Implemented, // transport only: the Gateway forwards tool payloads unchanged; Crewbit Tools are Slice 3
             session_continuation: Observed,
             autonomous_ops: AutomatedVerified,
+            planning_boundary: Implemented,
+            runner,
+            ..base
+        },
+        // Codex still exposes local helpers (including a file viewer), so its planning boundary is not verified.
+        b"codex" => EngineCaps {
+            scoped_provider_config: AutomatedVerified,
+            model_selection: AutomatedVerified,
+            start: AutomatedVerified,
+            cancel: Implemented,
+            streaming: AutomatedVerified,
+            tool_execution: Implemented,
+            session_continuation: Observed,
+            autonomous_ops: AutomatedVerified,
+            planning_boundary: Unsupported,
             runner,
             ..base
         },
@@ -209,10 +230,22 @@ pub const fn engine_caps(kind: &str, runner: bool) -> EngineCaps {
             model_selection: Documented,
             start: Documented,
             cancel: Observed,
+            planning_boundary: Unsupported,
             runner,
             ..base
         },
         _ => base,
+    }
+}
+
+/// Why an Engine cannot run a planning-only Project Discovery turn from its static capability evidence.
+/// The runner's runtime boundary check is separate and equally required.
+#[must_use]
+pub const fn cannot_plan(caps: &EngineCaps) -> Option<&'static str> {
+    if caps.planning_boundary.usable() {
+        None
+    } else {
+        Some("ENGINE_PLANNING_BOUNDARY_UNVERIFIED")
     }
 }
 
@@ -253,5 +286,19 @@ mod caps_tests {
         );
         assert_eq!(cannot_execute(&engine_caps("open_code", true)), None);
         assert!(!engine_caps("codex", true).checkpoint.usable());
+    }
+
+    #[test]
+    fn planning_boundary_is_a_capability_not_a_runtime_name_check() {
+        let open = engine_caps("open_code", true);
+        assert!(open.planning_boundary.usable());
+        assert_eq!(cannot_plan(&open), None);
+        for kind in ["codex", "claude_code", "hermes", "custom", "adapter", ""] {
+            assert_eq!(
+                cannot_plan(&engine_caps(kind, true)),
+                Some("ENGINE_PLANNING_BOUNDARY_UNVERIFIED"),
+                "{kind}"
+            );
+        }
     }
 }
