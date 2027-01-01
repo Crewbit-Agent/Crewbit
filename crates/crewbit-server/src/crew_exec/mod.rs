@@ -63,6 +63,8 @@ pub async fn sweep_incidents(pool: &sqlx::SqlitePool) {
     }
 }
 pub mod gateway;
+#[cfg(target_os = "linux")]
+mod landlock_run;
 pub mod reports;
 pub mod runner;
 pub mod tools;
