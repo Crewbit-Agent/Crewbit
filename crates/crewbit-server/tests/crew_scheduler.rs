@@ -1422,3 +1422,60 @@ async fn measure_idle_stage_a_overhead_for_100_automatic_members() {
         e.executions().await
     );
 }
+
+#[tokio::test]
+async fn a_refused_credential_or_model_blocks_dispatch_until_the_owner_acts() {
+    for class in [
+        "authentication_failed",
+        "access_denied",
+        "model_unavailable",
+    ] {
+        let e = env().await;
+        let c = e.crew("Ada").await;
+        e.schedule(&c, "scheduled", true).await;
+        e.authorize(&c).await;
+        e.task("t1", "p1", Some(&c), "high").await;
+        e.task("t2", "p1", Some(&c), "high").await;
+        e.fail.store(true, Ordering::SeqCst);
+        assert_eq!(e.outcome(&c, T0).await, "dispatched");
+        let x = Repo::heartbeat(&e.pool, &c)
+            .await
+            .unwrap()
+            .unwrap()
+            .last_execution_id
+            .unwrap();
+        e.finish(&x).await;
+        // what the Gateway records when the provider refuses the request
+        sqlx::query("UPDATE crew_executions SET outcome_code='BRAIN_REQUEST_FAILED' WHERE id=?")
+            .bind(&x)
+            .execute(&e.pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO crew_execution_events(execution_id,crew_id,project_id,kind,detail_json,occurred_at)
+                VALUES(?,?,'p1','provider_request_failed',json_object('class',?),?)")
+            .bind(&x).bind(&c).bind(class).bind(T0).execute(&e.pool).await.unwrap();
+        e.sch.tick(T0 + 1_000).await;
+        let code = Repo::heartbeat(&e.pool, &c)
+            .await
+            .unwrap()
+            .unwrap()
+            .blocked_code;
+        assert!(
+            code.as_deref().is_some_and(|b| b.starts_with("BRAIN_")),
+            "{class}: {code:?}"
+        );
+        // neither time, nor a closed working window, nor a workspace pause lifts it
+        assert_eq!(e.outcome(&c, T0 + 12 * 3_600_000).await, "outside_hours");
+        assert_eq!(e.outcome(&c, T0 + DAY).await, "backoff_active", "{class}");
+        assert_eq!(e.executions().await, 1);
+        assert_eq!(
+            e.n("SELECT COUNT(*) FROM notifications WHERE kind='crew.schedule_failing'")
+                .await,
+            1
+        );
+        // the owner handled the cause and says so
+        Repo::clear_block(&e.pool, &c, T0 + DAY + 1).await.unwrap();
+        e.fail.store(false, Ordering::SeqCst);
+        assert_eq!(e.outcome(&c, T0 + DAY + 2).await, "dispatched");
+    }
+}

@@ -525,7 +525,9 @@ impl CrewSchedulerRepository {
     pub async fn unsettled_finished(pool: &SqlitePool) -> Result<Vec<Finished>> {
         Ok(sqlx::query_as(
             "SELECT i.id AS intent_id,i.crew_id,i.task_id,i.execution_id,e.state,e.outcome_code,e.provider_requests,e.input_tokens,
-                    e.output_tokens,e.usage_basis,e.side_effects,e.fallback_used
+                    e.output_tokens,e.usage_basis,e.side_effects,e.fallback_used,
+                    (SELECT json_extract(v.detail_json,'$.class') FROM crew_execution_events v WHERE v.execution_id=e.id
+                        AND v.kind='provider_request_failed' ORDER BY v.sequence DESC LIMIT 1) AS provider_class
              FROM crew_dispatch_intents i JOIN crew_executions e ON e.id=i.execution_id
              WHERE i.state='dispatched' AND i.settled_at IS NULL AND e.state IN ('completed','failed','cancelled','interrupted')
              LIMIT 100",
@@ -645,7 +647,7 @@ impl CrewSchedulerRepository {
                 backoff_until,blocked_code,last_execution_id,last_notified,updated_at) VALUES(?1,?2,?3,?4,?5,1,?6,?7,?8,?9,?10,?2)
              ON CONFLICT(crew_id) DO UPDATE SET last_at=?2,next_due_at=?3,last_outcome=?4,last_signal=?5,evaluations=evaluations+1,
                 consecutive_failures=CASE WHEN ?11=1 THEN consecutive_failures+1 WHEN ?4 IN ('no_work','dispatched') THEN 0 ELSE consecutive_failures END,
-                backoff_until=?7,blocked_code=?8,last_execution_id=COALESCE(?9,last_execution_id),
+                backoff_until=?7,blocked_code=COALESCE(?8,blocked_code),last_execution_id=COALESCE(?9,last_execution_id),
                 last_notified=COALESCE(?10,last_notified),updated_at=?2")
             .bind(e.crew_id).bind(e.now).bind(e.next_due_at).bind(e.outcome).bind(e.signal)
             .bind(i64::from(failed)).bind(e.backoff_until).bind(e.blocked_code).bind(e.execution_id)
@@ -665,21 +667,24 @@ impl CrewSchedulerRepository {
         Ok(())
     }
 
-    /// Failure bookkeeping outside an evaluation (an execution that ended badly): exponential backoff.
+    /// Failure bookkeeping outside an evaluation (an execution that ended badly): exponential backoff, or a block
+    /// that only an owner action lifts.
     pub async fn note_execution_result(
         pool: &SqlitePool,
         crew_id: &str,
         success: bool,
         backoff_until: Option<i64>,
+        blocked_code: Option<&str>,
         execution_id: &str,
         now: i64,
     ) -> Result<()> {
-        sqlx::query("INSERT INTO crew_heartbeat_state(crew_id,consecutive_failures,backoff_until,last_execution_id,updated_at)
-                VALUES(?1,?2,?3,?4,?5)
+        sqlx::query("INSERT INTO crew_heartbeat_state(crew_id,consecutive_failures,backoff_until,last_execution_id,updated_at,blocked_code)
+                VALUES(?1,?2,?3,?4,?5,?7)
              ON CONFLICT(crew_id) DO UPDATE SET consecutive_failures=CASE WHEN ?6=1 THEN 0 ELSE consecutive_failures+1 END,
-                backoff_until=?3,last_execution_id=?4,updated_at=?5")
+                backoff_until=?3,last_execution_id=?4,updated_at=?5,blocked_code=COALESCE(?7,blocked_code)")
             .bind(crew_id).bind(i64::from(!success)).bind(backoff_until).bind(execution_id).bind(now)
             .bind(i64::from(success))
+            .bind(blocked_code)
             .execute(pool).await?;
         Ok(())
     }
@@ -778,6 +783,8 @@ pub struct Finished {
     pub usage_basis: String,
     pub side_effects: String,
     pub fallback_used: bool,
+    /// Class of the last refused provider request, if any.
+    pub provider_class: Option<String>,
 }
 #[derive(Debug, Clone, Copy, Serialize)]
 pub struct Usage {

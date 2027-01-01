@@ -43,6 +43,7 @@ fn refuse(code: &'static str, rid: &str) -> Response {
         "CREW_BUSY"
         | "EXECUTION_LIMIT"
         | "DUPLICATE_EXECUTION"
+        | "TASK_CLAIMED"
         | "ENGINE_RUNNER_UNAVAILABLE"
         | "ENGINE_CANNOT_ENFORCE_BRAIN"
         | "ENGINE_CANNOT_START"
@@ -85,6 +86,9 @@ async fn start(
         .filter(|v| !v.is_empty() && v.len() <= 100)
         .map(|v| format!("crew-exec-key:{v}"));
     reap(&s).await;
+    if task_claimed(&s, b.task_ref.as_deref()).await {
+        return refuse("TASK_CLAIMED", &rid.0);
+    }
     match s
         .hub
         .start(StartRequest {
@@ -101,6 +105,20 @@ async fn start(
         Ok(e) => (StatusCode::ACCEPTED, Json(e)).into_response(),
         Err(r) => refuse(r.0, &rid.0),
     }
+}
+
+/// A Task the scheduler (or Continue Task) has claimed is already being worked on: a second run would collide.
+pub(super) async fn task_claimed(s: &DocumentRouteState, task_ref: Option<&str>) -> bool {
+    let Some(id) = task_ref else {
+        return false;
+    };
+    sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM roadmap_tasks WHERE id=? AND claim_intent_id IS NOT NULL",
+    )
+    .bind(id)
+    .fetch_one(s.auth.pool())
+    .await
+    .map_or(true, |n| n > 0)
 }
 
 /// Close executions whose runner is gone and tell the owner once (grouped by the notification store).

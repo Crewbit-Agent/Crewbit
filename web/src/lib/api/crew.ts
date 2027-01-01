@@ -156,6 +156,7 @@ const EXEC_MESSAGES: Record<string, Msg> = {
   CREW_BRAIN_UNAVAILABLE: ['The assigned Brain is not enabled and connected.', 'Brain yang ditetapkan tidak aktif dan terhubung.'],
   CREW_MODEL_UNKNOWN: ['The assigned Model is not known to the Brain.', 'Model yang ditetapkan tidak dikenal oleh Brain.'],
   CREW_FALLBACK_INVALID: ['The configured fallback is not usable.', 'Fallback yang dikonfigurasi tidak dapat dipakai.'],
+  TASK_CLAIMED: ['An execution is already working on this Task.', 'Sebuah eksekusi sedang mengerjakan Task ini.'],
   CREW_BUSY: ['This Crew Member is already working on an execution.', 'Crew Member ini sedang menjalankan eksekusi.'],
   EXECUTION_LIMIT: ['The maximum number of simultaneous executions is reached. Try again when one finishes.', 'Batas eksekusi bersamaan tercapai. Coba lagi setelah ada yang selesai.'],
   LIMIT_INVALID: ['An execution limit is outside the allowed range.', 'Ada batas eksekusi di luar rentang yang diizinkan.'],

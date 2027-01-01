@@ -163,8 +163,17 @@ const DISPATCH: Record<string, [string, string]> = {
   CREW_DISABLED: ['Crew Member disabled', 'Crew Member dinonaktifkan'], AUTHORIZATION_REQUIRED: ['Needs your authorization for automatic execution', 'Perlu otorisasi Anda untuk eksekusi otomatis'],
   BACKOFF_ACTIVE: ['Waiting before the next attempt', 'Menunggu sebelum percobaan berikutnya'],
 };
+/** Why dispatch is blocked, in words the owner can act on. Unknown codes are shown as they are. */
+const BLOCKS: Record<string, [string, string]> = {
+  BRAIN_AUTHENTICATION_FAILED: ['the Brain rejected the credential. Fix the credential in Integrations', 'Brain menolak kredensial. Perbaiki kredensial di Integrasi'],
+  BRAIN_ACCESS_DENIED: ['the Brain denied access. Check the account permissions in Integrations', 'Brain menolak akses. Periksa izin akun di Integrasi'],
+  BRAIN_MODEL_UNAVAILABLE: ['the Model is not available from the Brain. Choose another Model for this Crew Member', 'Model tidak tersedia di Brain. Pilih Model lain untuk Crew Member ini'],
+};
 export const dispatchReason = (c: string | null, en: boolean) => {
   if (!c) return '';
-  if (c.startsWith('BLOCKED:')) return (en ? 'Blocked until you change the configuration (' : 'Terblokir sampai Anda mengubah konfigurasi (') + c.slice(8) + ')';
+  if (c.startsWith('BLOCKED:')) {
+    const code = c.slice(8), why = BLOCKS[code]?.[en ? 0 : 1] ?? (en ? `fix the configuration (${code})` : `perbaiki konfigurasi (${code})`);
+    return en ? `Blocked: ${why}, then select “I fixed it, unblock”.` : `Terblokir: ${why}, lalu pilih “Sudah diperbaiki, buka blokir”.`;
+  }
   return DISPATCH[c]?.[en ? 0 : 1] ?? reasonLabel(c, en);
 };

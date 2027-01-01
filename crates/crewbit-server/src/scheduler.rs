@@ -16,8 +16,8 @@ use crewbit_store::CrewRepository;
 use crewbit_store::repo::crew_exec::{CrewExecRepository, Limits};
 use crewbit_store::repo::crew_schedule::{CrewScheduleRepository, ScheduleRow};
 use crewbit_store::repo::crew_scheduler::{
-    Candidate, Claim, ClaimRequest, CrewSchedulerRepository as Repo, Evaluation, HeartbeatState,
-    PolicyRow,
+    Candidate, Claim, ClaimRequest, CrewSchedulerRepository as Repo, Evaluation, Finished,
+    HeartbeatState, PolicyRow,
 };
 use crewbit_store::repo::task_progress::TaskProgressRepository;
 use serde_json::{Value, json};
@@ -182,6 +182,23 @@ fn temporary(code: &str) -> bool {
         code,
         "INTERNAL" | "VAULT_UNAVAILABLE" | "CREW_BRAIN_UNAVAILABLE"
     )
+}
+/// A provider refusal that waiting cannot fix: the owner has to change the credential, the access or the Model.
+fn owner_block(f: &Finished) -> Option<&'static str> {
+    if f.state != "failed"
+        || !matches!(
+            f.outcome_code.as_deref(),
+            Some("BRAIN_REQUEST_FAILED" | "ATTEMPTS_EXHAUSTED")
+        )
+    {
+        return None;
+    }
+    match f.provider_class.as_deref()? {
+        "authentication_failed" => Some("BRAIN_AUTHENTICATION_FAILED"),
+        "access_denied" => Some("BRAIN_ACCESS_DENIED"),
+        "model_unavailable" => Some("BRAIN_MODEL_UNAVAILABLE"),
+        _ => None,
+    }
 }
 fn backoff_ms(failures: i64) -> i64 {
     let shift = u32::try_from((failures - 1).clamp(0, 12)).unwrap_or(12);
@@ -441,7 +458,8 @@ impl Scheduler {
                 .ok()
                 .flatten()
                 .map_or(0, |s| s.consecutive_failures);
-            let backoff = if ok {
+            let block = owner_block(&f);
+            let backoff = if ok || block.is_some() {
                 None
             } else {
                 Some(now + backoff_ms(failures + 1))
@@ -451,6 +469,7 @@ impl Scheduler {
                 &f.crew_id,
                 ok,
                 backoff,
+                block,
                 &f.execution_id,
                 now,
             )
@@ -463,7 +482,17 @@ impl Scheduler {
                 .ok()
                 .flatten()
                 .is_some_and(|p| p.continuation == "continuable");
-            if ok {
+            if block.is_some() {
+                notify_pool(
+                    &self.pool,
+                    "crew.schedule_failing",
+                    "warning",
+                    &format!("crew-sched:{}:blocked", f.crew_id),
+                    "Automatic dispatch is blocked: the Brain refused the credential, the access or the Model. Fix it in Integrations, then lift the block on the Crew schedule."
+                        .to_owned(),
+                )
+                .await;
+            } else if ok {
                 if !requeued {
                     self.request_at(&f.crew_id, "execution_finished", now);
                 }

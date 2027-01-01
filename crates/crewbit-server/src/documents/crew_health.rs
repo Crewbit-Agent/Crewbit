@@ -906,6 +906,9 @@ async fn retry(
     {
         return reject("NEW_LIMITS_REQUIRED", ErrorCode::InvalidRequest).await;
     }
+    if super::crew_run::task_claimed(&s, i.task_ref.as_deref()).await {
+        return reject("TASK_CLAIMED", ErrorCode::Conflict).await;
+    }
     note(
         "recovery_authorized",
         json!({"action": "retry", "by": "owner"}),

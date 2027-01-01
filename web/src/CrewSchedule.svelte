@@ -66,6 +66,19 @@
     zones=timeZones(s.time_zone);
     await tick();if(!dlg.open)dlg.showModal();
   }
+  /** Lifting a block is an owner configuration change: the unchanged schedule is saved again. */
+  async function unblock(i:ScheduleItem){
+    if(rowBusy)return;rowBusy=i.crew.id;notice='';
+    const s=i.schedule;
+    try{
+      const body:Parameters<typeof saveSchedule>[1]={mode:s.mode,row_version:s.row_version};
+      Object.assign(body,{enabled:s.enabled,time_zone:s.time_zone,all_day:s.all_day,heartbeat:{enabled:s.heartbeat.enabled,interval_s:s.heartbeat.interval_s||defaultHb}});
+      if(!s.all_day)Object.assign(body,{days:s.days,start:s.start,end:s.end});
+      const r=await saveSchedule(i.crew.id,body);
+      items=items.map(x=>x.crew.id===r.item.crew.id?r.item:x);notice=en?`Block lifted for ${i.crew.name}.`:`Blokir ${i.crew.name} dibuka.`;await load();
+    }catch(e){const p=crewProblem(e);if(p.status===401)reauth();else notice=scheduleError(p.code,en);}
+    finally{rowBusy='';}
+  }
   const toggleDay=(d:Day)=>{f.days=f.days.includes(d)?f.days.filter(x=>x!==d):DAYS.filter(x=>x===d||f.days.includes(x));delete errs.days;errs={...errs};};
   $: isAuto=f.mode!=='manual';
   function validate(){
@@ -258,13 +271,15 @@
                   <div><dt>{en?'Last outcome':'Hasil terakhir'}</dt><dd data-s-outcome={i.schedule.heartbeat.last_outcome??''}>{#if i.schedule.heartbeat.last_outcome}<span class={'pill '+outcomeTone(i.schedule.heartbeat.last_outcome)}>{outcomeLabel(i.schedule.heartbeat.last_outcome,en)}</span>{:else}{en?'None recorded':'Belum ada'}{/if}</dd></div>
                   <div><dt>{en?'Automatic execution':'Eksekusi otomatis'}</dt><dd data-s-auth={i.authorization.authorized?'authorized':'none'}>{i.authorization.authorized?(en?'Authorized by you':'Diotorisasi oleh Anda'):i.authorization.revoked_at?(en?'Revoked':'Dicabut'):(en?'Not authorized':'Belum diotorisasi')}</dd></div>
                 </dl>
-                {#if i.dispatch.reason&&i.dispatch.reason!=='OUTSIDE_WORKING_HOURS'&&i.dispatch.reason!=='SCHEDULE_PAUSED'&&i.dispatch.reason!=='SCHEDULE_DISABLED'}<p class="muted cs-reason" data-s-dispatch={i.dispatch.reason}>{dispatchReason(i.dispatch.reason,en)}</p>{/if}
+                {#if i.schedule.heartbeat.blocked_code}<p class="muted cs-reason" data-s-dispatch={'BLOCKED:'+i.schedule.heartbeat.blocked_code}>{dispatchReason('BLOCKED:'+i.schedule.heartbeat.blocked_code,en)}</p>
+                {:else if i.dispatch.reason&&i.dispatch.reason!=='OUTSIDE_WORKING_HOURS'&&i.dispatch.reason!=='SCHEDULE_PAUSED'&&i.dispatch.reason!=='SCHEDULE_DISABLED'}<p class="muted cs-reason" data-s-dispatch={i.dispatch.reason}>{dispatchReason(i.dispatch.reason,en)}</p>{/if}
                 {#if i.schedule.heartbeat.backoff_until}<p class="muted cs-reason" data-s-backoff>{en?'Waiting after a failure until ':'Menunggu setelah kegagalan hingga '}{inZone(i.schedule.heartbeat.backoff_until,i.schedule.time_zone,locale)}</p>{/if}
               {/if}
               <div class="od-row g8 cs-actions">
                 <button type="button" class="btn secondary compact" data-action="csEdit" aria-label={(en?'Edit schedule of ':'Ubah jadwal ')+i.crew.name} on:click={()=>void edit(i)}><Icon name="pencil" size={15}/><span>{en?'Edit schedule':'Ubah jadwal'}</span></button>
                 {#if i.schedule.mode!=='manual'}
                   <button type="button" class="btn secondary compact" data-action="csAuth" aria-label={(en?'Automatic execution settings of ':'Pengaturan eksekusi otomatis ')+i.crew.name} on:click={()=>void openAuth(i)}><Icon name="shield-check" size={15}/><span>{en?'Authorization':'Otorisasi'}</span></button>
+                  {#if i.schedule.heartbeat.blocked_code}<button type="button" class="btn secondary compact" data-action="csUnblock" disabled={rowBusy===i.crew.id} aria-label={(en?'Lift the dispatch block of ':'Buka blokir pengiriman ')+i.crew.name} on:click={()=>void unblock(i)}><Icon name="play" size={15}/><span>{en?'I fixed it, unblock':'Sudah diperbaiki, buka blokir'}</span></button>{/if}
                   <button type="button" class="btn quiet compact" data-action={i.schedule.paused?'csResume':'csPause'} disabled={rowBusy===i.crew.id} aria-label={(i.schedule.paused?(en?'Resume automatic operation of ':'Lanjutkan operasi otomatis '):(en?'Pause automatic operation of ':'Jeda operasi otomatis '))+i.crew.name} on:click={()=>void toggle(i)}><Icon name={i.schedule.paused?'play':'pause'} size={15}/><span>{i.schedule.paused?(en?'Resume':'Lanjutkan'):(en?'Pause':'Jeda')}</span></button>
                 {/if}
                 <button type="button" class="btn quiet compact" data-action="csHistory" aria-label={(en?'Scheduling history of ':'Riwayat penjadwalan ')+i.crew.name} on:click={()=>void history(i)}><Icon name="history" size={15}/><span>{en?'History':'Riwayat'}</span></button>
