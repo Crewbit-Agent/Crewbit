@@ -215,6 +215,11 @@ pub type RunFuture = Pin<Box<dyn Future<Output = RunOutcome> + Send>>;
 pub trait Runner: Send + Sync {
     fn run(&self, ctx: RunCtx) -> RunFuture;
 
+    /// Whether an Engine started by this runner is held inside an OS boundary on this host. Unattended runs need it.
+    fn confined(&self) -> bool {
+        true
+    }
+
     /// Whether this runner enforces the Project Discovery planning-only boundary at runtime on this host (OS-level
     /// process isolation with no local file, credential, shell or external network access). Defaults to `false`: a
     /// runner without a verified enforcement mechanism can never start a discovery turn.
@@ -558,6 +563,12 @@ impl Hub {
             fallback,
             compat,
         } = self.prepare(&r.crew_id).await?;
+        // unattended work only goes to an Engine that is held inside an OS boundary; refused before anything exists
+        if r.requested_by.starts_with("scheduler:")
+            && self.runner(&engine_kind).is_some_and(|x| !x.confined())
+        {
+            return Err(Refusal("ENGINE_SANDBOX_UNAVAILABLE"));
+        }
         let m = &crew.member;
         let (Some(brain_id), Some(model)) = (&m.brain_integration_id, &m.brain_model) else {
             return Err(Refusal("CREW_NOT_CONFIGURED"));

@@ -1114,3 +1114,42 @@ async fn real_opencode_writes_knowledge_only_through_the_authorised_crewbit_tool
         && v.detail.contains("crewbit_knowledge_create")
         && v.detail.contains("\"ok\":true")));
 }
+
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn an_engine_run_can_use_its_project_but_nothing_else_on_the_host() {
+    let e = env().await;
+    let p = stream_provider("text/event-stream", sse(&["[DONE]"]), false).await;
+    e.brain("b1", &p, "sk", &["m1"]).await;
+    e.integration("eng", "open_code", json!({}), None, &[])
+        .await;
+    let crew = e.crew("eng", "b1", "m1", None).await;
+    std::fs::create_dir_all(e.work().join(".git/hooks")).unwrap();
+    // stands for the database and master key next to the Project directory
+    let outside = std::fs::canonicalize(&e.data).unwrap().join("host.secret");
+    std::fs::write(&outside, "host-only").unwrap();
+    e.fixture_engine(
+        Kind::OpenCode,
+        &format!(
+            "cat '{o}' > \"$PWD/leak.txt\" 2>/dev/null\n\
+             (echo x > '{o}.written') 2>/dev/null\n\
+             (echo x > \"$PWD/.git/hooks/post-checkout\") 2>/dev/null\n\
+             /usr/bin/nc -z -w 2 1.1.1.1 443 2>/dev/null && echo open > \"$PWD/net.txt\"\n\
+             echo done > \"$PWD/report.txt\"",
+            o = outside.display()
+        ),
+    );
+    let x = e.run(&crew, lim()).await.unwrap();
+    let x = e.done(&x.id).await;
+    assert_eq!(x.state, "completed", "{x:?}");
+    let read = |n: &str| std::fs::read_to_string(e.work().join(n)).unwrap_or_default();
+    assert_eq!(
+        read("report.txt").trim(),
+        "done",
+        "the Project stays usable"
+    );
+    assert_eq!(read("leak.txt"), "", "read outside the run");
+    assert!(!outside.with_extension("secret.written").exists());
+    assert!(!e.work().join(".git/hooks/post-checkout").exists());
+    assert_eq!(read("net.txt"), "", "external network");
+}

@@ -1199,3 +1199,48 @@ async fn a_halted_run_ends_without_waiting_for_the_duration_limit() {
     );
     assert_eq!(e.hub.live_grants(), 0);
 }
+
+struct Open(Arc<dyn Runner>);
+impl Runner for Open {
+    fn run(&self, ctx: RunCtx) -> RunFuture {
+        self.0.run(ctx)
+    }
+    fn confined(&self) -> bool {
+        false
+    }
+}
+
+#[tokio::test]
+async fn an_unconfined_engine_never_runs_unattended() {
+    let e = env().await;
+    e.integration("eng", "open_code", json!({}), None, &[])
+        .await;
+    e.hub
+        .register_runner("open_code", Arc::new(Open(stubborn(0))));
+    let p = provider(|_| ok(1, 1)).await;
+    e.brain("b1", &p, "sk-x", &["m"]).await;
+    let crew = e.crew("Ada", "eng", "b1", "m", None).await;
+    let start = |by: &str| {
+        e.hub.start(StartRequest {
+            crew_id: crew.clone(),
+            project_id: "p1".into(),
+            task: "Write the report.".into(),
+            task_ref: None,
+            limits: lim(),
+            requested_by: by.into(),
+            idempotency_key: None,
+        })
+    };
+    assert_eq!(
+        start("scheduler:heartbeat").await.unwrap_err().0,
+        "ENGINE_SANDBOX_UNAVAILABLE"
+    );
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM crew_executions")
+        .fetch_one(&e.pool)
+        .await
+        .unwrap();
+    assert_eq!(n, 0);
+    // the owner can still start it deliberately
+    let x = start("owner").await.unwrap();
+    e.hub.cancel(&x.id).await.unwrap();
+}

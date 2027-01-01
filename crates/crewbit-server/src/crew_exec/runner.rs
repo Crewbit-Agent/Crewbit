@@ -176,6 +176,59 @@ pub fn planning_profile(bin: &Path, root: &Path) -> String {
     )
 }
 
+/// Code an Engine installation needs to read besides its own binary: the package tree it was installed in and, for a
+/// script launcher, its interpreter.
+fn install_paths(bin: &Path, search_path: Option<&OsStr>) -> Vec<PathBuf> {
+    let mut paths = Vec::new();
+    if let Some(root) = bin
+        .ancestors()
+        .filter(|a| a.file_name().is_some_and(|n| n == "node_modules"))
+        .last()
+    {
+        paths.push(root.to_path_buf());
+    }
+    let mut head = [0u8; 128];
+    let n = std::fs::File::open(bin)
+        .and_then(|mut f| std::io::Read::read(&mut f, &mut head))
+        .unwrap_or(0);
+    let text = String::from_utf8_lossy(&head[..n]);
+    if let Some(line) = text.strip_prefix("#!").and_then(|l| l.lines().next()) {
+        let mut words = line.split_whitespace();
+        let interpreter = match words.next() {
+            Some(env) if env.ends_with("/env") => {
+                words.next().and_then(|name| find_binary(name, search_path))
+            }
+            other => other.map(PathBuf::from),
+        };
+        if let Some(i) = interpreter.and_then(|i| std::fs::canonicalize(i).ok()) {
+            paths.push(i);
+        }
+    }
+    paths
+}
+
+/// macOS Seatbelt profile for a Crew run: the discovery boundary, widened by exactly what working on a Project needs.
+///
+/// Helpers may be started (they inherit the profile), and the Project directory is readable and writable except for
+/// `.git`, whose hooks the server's own git would run. Everything else on the host, and the external network, stays
+/// closed; the Model is reached through the loopback Gateway only.
+#[must_use]
+pub fn run_profile(bin: &Path, root: &Path, work: &Path, install: &[PathBuf]) -> String {
+    let w = seatbelt_path(work);
+    let git = seatbelt_path(&work.join(".git"));
+    let reads: Vec<String> = ["bin", "lib", "opt", "Cellar", "Caskroom", "share"]
+        .iter()
+        .map(|d| Path::new("/opt/homebrew").join(d))
+        .chain(install.iter().cloned())
+        .map(|p| format!("(subpath {})", seatbelt_path(&p)))
+        .collect();
+    let reads = reads.join(" ");
+    format!(
+        "{}(allow process-exec)\n(allow file-read-metadata)\n(allow user-preference-read)\n(allow ipc-posix-shm-read*)\n(allow file-read* (subpath {w}) {reads})\n(allow file-write* (subpath {w}))\n(deny file-write* (subpath {git}))\n(deny mach-lookup (global-name \"com.apple.SecurityServer\") (global-name \"com.apple.securityd\"))\n",
+        planning_profile(bin, root)
+    )
+}
+
 fn safe_task(task: &str) -> String {
     if task.starts_with('-') {
         format!("Task: {task}")
@@ -558,7 +611,8 @@ impl ProcessRunner {
         {
             return RunOutcome::Failed("EXEC_DIR_UNAVAILABLE");
         }
-        if discovery {
+        let confined = planning_boundary_available();
+        if confined {
             // The OS sandbox matches canonical paths: /var/folders is a symlink to /private/var/folders on macOS.
             // Hand every Engine path (workdir, HOME, TMPDIR, profile) in canonical form so the allowlist is usable
             // without widening it to the symlink target's parent.
@@ -581,7 +635,7 @@ impl ProcessRunner {
             self.search_path.as_deref(),
         );
         let engine_args = args(self.kind, &workdir, &ctx.gateway_base, &ctx.task);
-        let mut cmd = if discovery {
+        let mut cmd = if confined {
             let Ok(canon_bin) = std::fs::canonicalize(&bin) else {
                 self.event(
                     &ctx.grant,
@@ -591,8 +645,14 @@ impl ProcessRunner {
                 .await;
                 return RunOutcome::Failed("ENGINE_PLANNING_BOUNDARY_UNVERIFIED");
             };
-            let profile = layout.root.join("planning.sb");
-            if std::fs::write(&profile, planning_profile(&canon_bin, &layout.root)).is_err()
+            let profile = layout.root.join("engine.sb");
+            let rules = if discovery {
+                planning_profile(&canon_bin, &layout.root)
+            } else {
+                let install = install_paths(&canon_bin, self.search_path.as_deref());
+                run_profile(&canon_bin, &layout.root, &workdir, &install)
+            };
+            if std::fs::write(&profile, rules).is_err()
                 || std::fs::set_permissions(&profile, std::fs::Permissions::from_mode(0o600))
                     .is_err()
             {
@@ -634,7 +694,7 @@ impl ProcessRunner {
                 "engine_kind": self.kind.engine_kind(),
                 "working_dir": if discovery { "discovery_private" } else { "project" },
                 "process_group": true,
-                "planning_boundary": if discovery { "macos_seatbelt" } else { "none" },
+                "planning_boundary": if confined { "macos_seatbelt" } else { "none" },
             }),
         )
         .await;
@@ -710,6 +770,9 @@ impl Runner for ProcessRunner {
         Box::pin(async move { me.execute(ctx).await })
     }
 
+    fn confined(&self) -> bool {
+        planning_boundary_available()
+    }
     fn planning_boundary(&self) -> bool {
         planning_boundary_available()
     }

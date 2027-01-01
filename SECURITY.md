@@ -89,6 +89,8 @@ Enforced by the backend, not by the prompt:
 
 Boundary: on macOS, discovery OpenCode runs under `/usr/bin/sandbox-exec` with a deny-default Seatbelt profile. The profile allows only the canonical Engine binary, required system reads, the canonical private runtime root, `/dev/null`, process-group control, and loopback network traffic. It blocks unrelated files, global Engine configuration and credentials, unrelated Project repositories, shell or other executable launch, outside writes, and external network access. The process still uses the server OS user, and the prompt remains visible to same-user process inspection because it is passed as an Engine argument. All-loopback network access is intentional because OpenCode uses standalone helper listeners; it does not permit external destinations. On non-macOS hosts, discovery fails closed with `ENGINE_PLANNING_BOUNDARY_UNVERIFIED`; no sandbox claim applies. Automated tests exercise these denials with real Seatbelt processes. The boundary is OS enforcement, not model tool-list policy.
 
+Crew runs on macOS use the same deny-default profile, additionally allowing helper processes, the Engine's installation directory, path metadata lookups, read-only preferences, and the Project directory (never writes to its `.git`). Keychain services and the external network are denied. On other hosts unattended runs are refused. *Test Engine login* is not a Crew run: it uses the owner's own CLI sign-in and is not confined.
+
 | Host | Engine | Planning boundary | Discovery turn |
 |---|---|---|---|
 | macOS with executable `/usr/bin/sandbox-exec` | OpenCode | Seatbelt, exercised by tests | Allowed |
