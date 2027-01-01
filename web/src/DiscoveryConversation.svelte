@@ -239,6 +239,9 @@
     </div>
   {/if}
 
+  {#if session.state === 'provisioned'}
+    <div class="dod-composer"><p class="dod-hint" data-composer-closed>{en ? 'This conversation is closed: the Project was created from it.' : 'Percakapan ini ditutup: Proyek sudah dibuat darinya.'}</p></div>
+  {:else}
   <div class="dod-composer">
     <label class="sr" for="dod-message-input">{en ? 'Message to Crew' : 'Pesan untuk Crew'}</label>
     <textarea id="dod-message-input" data-composer rows="3" maxlength="8000" disabled={sending} bind:value={draft}
@@ -260,4 +263,5 @@
       </button>
     </div>
   </div>
+  {/if}
 </div>

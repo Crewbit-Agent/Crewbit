@@ -30,6 +30,7 @@
   export let reloadRevisions: () => void;
   export let loadMoreRevisions: () => void;
   export let refreshSession: () => Promise<DiscoverySessionView | null>;
+  export let review: () => void;
 
   $: en = locale === 'en';
   $: s = session.session;
@@ -65,7 +66,8 @@
   // reactive statement when a later one changes its inputs in the same update (a fresh proposal could not be accepted).
   $: if (brief !== lastBrief) syncServer(brief);
   $: dirty = briefDirty(editor, baseline);
-  $: editingLocked = saving || reloading || accepting || rejecting;
+  $: provisioned = session.state === 'provisioned';
+  $: editingLocked = provisioned || saving || reloading || accepting || rejecting;
   $: selectedChanged = changedSections.filter(k => selection[k] === true);
   $: selectedHasConflict = selectedChanged.some(k => conflictSections.includes(k));
 
@@ -796,7 +798,7 @@
             <small class="dod-error" data-budget-invalid>{en ? 'Enter whole numbers within the allowed ranges.' : 'Masukkan bilangan bulat dalam rentang yang diizinkan.'}</small>
           {/if}
           <div class="dod-actions">
-            <button type="button" class="btn primary compact" data-action="dodSaveBudget" disabled={budgetSaving || budgetInvalid || !budgetDirty} aria-busy={budgetSaving} on:click={saveBudget}>
+            <button type="button" class="btn primary compact" data-action="dodSaveBudget" disabled={provisioned || budgetSaving || budgetInvalid || !budgetDirty} aria-busy={budgetSaving} on:click={saveBudget}>
               <Icon name={budgetSaving ? 'loader-circle' : 'check'} size={15} tone={budgetSaving ? 'dod-spin' : ''} /><span>{budgetSaving ? (en ? 'Saving…' : 'Menyimpan…') : (en ? 'Save budget limits' : 'Simpan batas anggaran')}</span>
             </button>
             <button type="button" class="btn quiet compact" data-action="dodResetBudget" disabled={budgetSaving || !budgetDirty} on:click={resetBudgetFields}>{en ? 'Reset fields' : 'Atur ulang kolom'}</button>
@@ -922,6 +924,11 @@
         <Icon name={saving ? 'loader-circle' : 'check'} size={16} tone={saving ? 'dod-spin' : ''} />
         <span>{saving ? (en ? 'Saving…' : 'Menyimpan…') : (en ? 'Save brief' : 'Simpan brief')}</span>
       </button>
+      {#if current && !provisioned}
+        <button type="button" class="btn primary" data-action="dodReviewCreate" disabled={dirty || editingLocked || processing || !current.brief.overview?.name?.trim()} on:click={review}>
+          <Icon name="list-checks" size={16} /><span>{en ? 'Review and create' : 'Tinjau dan buat'}</span>
+        </button>
+      {/if}
     </div>
   {/if}
 </div>

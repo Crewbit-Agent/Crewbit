@@ -168,6 +168,7 @@ const MESSAGES: Record<string, Msg> = {
   VAULT_UNAVAILABLE: ['The credential vault is unavailable, so the Brain could not be used.', 'Brankas kredensial tidak tersedia, jadi Brain tidak dapat dipakai.'],
   INTERNAL: ['The server could not complete this. Try again.', 'Server tidak dapat menyelesaikan ini. Coba lagi.'],
   INVALID: ['Some values are not valid. Check the form and try again.', 'Ada nilai yang tidak valid. Periksa formulir lalu coba lagi.'],
+  SESSION_PROVISIONED: ['This draft already created its Project and is now read-only history.', 'Draf ini sudah membuat Proyek dan kini menjadi riwayat hanya baca.'],
   NOT_FOUND: ['That draft or turn was not found. It may have been deleted.', 'Draf atau giliran itu tidak ditemukan. Mungkin sudah dihapus.'],
   UNAUTHENTICATED: ['Your session expired. Sign in again.', 'Sesi Anda berakhir. Silakan masuk kembali.'],
   FORBIDDEN: ['You are not allowed to do that.', 'Anda tidak diizinkan melakukan itu.'],
@@ -386,6 +387,7 @@ export const DISCOVERY_STATE_LABEL: Record<string, [string, string]> = {
   cancelled: ['Last turn cancelled', 'Giliran terakhir dibatalkan'],
   interrupted: ['Interrupted', 'Terputus'],
   ready_for_review: ['Ready for review', 'Siap ditinjau'],
+  provisioned: ['Project created', 'Proyek dibuat'],
 };
 export const stateLabel = (state: string, en: boolean): string => {
   const m = DISCOVERY_STATE_LABEL[state];
@@ -395,7 +397,7 @@ export const stateTone = (state: string): string => {
   if (state === 'failed') return 'danger';
   if (state === 'processing') return 'info';
   if (state === 'cancelled' || state === 'interrupted') return 'warning';
-  if (state === 'ready_for_review') return 'success';
+  if (state === 'ready_for_review' || state === 'provisioned') return 'success';
   if (state === 'ready') return 'mint';
   return 'neutral';
 };

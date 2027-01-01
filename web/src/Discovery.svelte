@@ -9,6 +9,7 @@
   import DiscoveryDrafts from './DiscoveryDrafts.svelte';
   import DiscoveryConversation from './DiscoveryConversation.svelte';
   import DiscoveryBrief from './DiscoveryBrief.svelte';
+  import DiscoveryReview from './DiscoveryReview.svelte';
   import { listTemplates, type Project, type TemplateItem } from './lib/api/auth';
   import {
     crewSkills, defaultSetupDraft, discoveryMessage, discoveryProblem, formatNumber, formatWhen,
@@ -30,6 +31,8 @@
   export let close: () => void;
   export let manual: () => void;
   export let resumeLast = false;
+  export let openId = '';
+  export let openProject: (projectId: string) => Promise<void>;
 
   $: en = locale === 'en';
   let dialog: HTMLDialogElement;
@@ -38,6 +41,7 @@
   type Tab = 'setup' | 'drafts' | 'session';
   let tab: Tab = 'setup';
   let pane: 'chat' | 'brief' = 'chat';
+  let reviewing = false;
 
   // ---- Setup / dependencies ----
   let crew: DiscoveryCrew[] = [];
@@ -299,6 +303,7 @@
   function clearSession() {
     stopPoll();
     sessionToken++;
+    reviewing = false;
     sessionId = '';
     session = null;
     sessionLoading = false;
@@ -708,7 +713,9 @@
     setupKey++;
     void loadCrew();
     void loadTemplates();
-    if (resumeLast && last) {
+    if (openId) {
+      void openSession(openId);
+    } else if (resumeLast && last) {
       void openSession(last);
     } else {
       tab = 'setup';
@@ -808,7 +815,11 @@
             </div>
           </div>
         {:else if session}
-          <div class="dod-session" data-discovery-session>
+          {#if reviewing}
+            <DiscoveryReview {locale} {sessionId} {session} {brief} {openProject}
+              back={() => { reviewing = false; }} refresh={() => { void retryBrief(); void refreshSession(); }} />
+          {/if}
+          <div class="dod-session" class:dod-hidden={reviewing} data-discovery-session>
             <div class="dod-session-head">
               <div class="dod-session-title">
                 <h3 data-session-title>{session.session.title.trim() || (en ? 'Untitled discovery draft' : 'Draf discovery tanpa judul')}</h3>
@@ -822,6 +833,14 @@
                 <small class="dod-muted">{en ? 'Updated' : 'Diperbarui'} {formatWhen(session.session.updated_at, locale)}</small>
               </div>
             </div>
+            {#if session.state === 'provisioned'}
+              <div class="dod-banner tone-success" data-session-provisioned role="status">
+                <Icon name="check-check" size={17} /><div>
+                  <span>{en ? 'This draft created a Project. Its conversation and brief are kept as read-only history.' : 'Draf ini sudah membuat Proyek. Percakapan dan brief-nya disimpan sebagai riwayat hanya baca.'}</span>
+                  <div class="dod-actions"><button type="button" class="btn primary compact" data-action="dodProjectStatus" on:click={() => reviewing = true}><Icon name="arrow-right" size={15} /><span>{en ? 'Project status' : 'Status Proyek'}</span></button></div>
+                </div>
+              </div>
+            {/if}
             <div class="dod-pane-switch" role="group" aria-label={en ? 'Switch pane' : 'Ganti panel'}>
               <button type="button" class="dod-seg" data-action="dodPaneChat" aria-pressed={pane === 'chat'} on:click={() => pane = 'chat'}>
                 <Icon name="message-square" size={15} /><span>{en ? 'Conversation' : 'Percakapan'}</span>
@@ -851,7 +870,7 @@
                   <DiscoveryBrief {locale} {sessionId} {session} crewName={activeCrewName} {brief} {briefLoading} {briefError}
                     {revisions} {revisionsMore} {revisionsLoading} {revisionsError}
                     {applyBrief} {applySession} retryBrief={retryBrief} reloadRevisions={reloadRevisions}
-                    loadMoreRevisions={loadMoreRevisions} refreshSession={refreshSession} />
+                    loadMoreRevisions={loadMoreRevisions} refreshSession={refreshSession} review={() => { reviewing = true; }} />
                 {/key}
               </section>
             </div>
