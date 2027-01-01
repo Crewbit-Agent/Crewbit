@@ -864,7 +864,7 @@
               <section class="dod-pane" data-pane="brief" data-active={pane === 'brief'} aria-label={en ? 'Project Brief' : 'Project Brief'}>
                 <div class="dod-pane-head">
                   <h3 class="dod-pane-title"><Icon name="file-text" size={16} /><span>{en ? 'Project Brief' : 'Project Brief'}</span></h3>
-                  <small class="dod-muted">{en ? 'Editable; owner edits are never overwritten silently' : 'Dapat disunting; suntingan pemilik tidak pernah ditimpa diam-diam'}</small>
+                  <small class="dod-muted">{session.state === 'provisioned' ? (en ? 'Read only; kept with the Project' : 'Hanya baca; disimpan bersama Proyek') : (en ? 'Editable; owner edits are never overwritten silently' : 'Dapat disunting; suntingan pemilik tidak pernah ditimpa diam-diam')}</small>
                 </div>
                 {#key sessionId}
                   <DiscoveryBrief {locale} {sessionId} {session} crewName={activeCrewName} {brief} {briefLoading} {briefError}

@@ -265,12 +265,13 @@
           <div class="od-row between wrap g12"><h2>{active[lang]}</h2>
             {#if editing}<button class="btn secondary compact" data-action="reviseDoc" disabled><Icon name="wand-sparkles" /><span>{en ? 'Suggest revision' : 'Usulkan revisi'}</span></button>{/if}
           </div>
+          {#if discoveryId && !fields[active[0]]?.trim()}<p class="muted" data-section-unspecified>{en ? 'Not specified during discovery. Further planning is required.' : 'Belum ditentukan saat discovery. Perlu perencanaan lanjutan.'}</p>{/if}
           <div class={'editor-area '+view}>
             {#if view!=='preview'}
               <div class="od-stack g8">
                 <div class="od-cluster g4 format-bar">
                   {#each [['heading','## ','','Heading','Judul'],['bold','**','**','Bold','Tebal'],['bullet','- ','','List','Daftar'],['codeBlock','```\n','\n```','Code','Kode']] as choice,i (choice[0])}
-                    <button class="ib compact" disabled={busy} data-action="insertMd" data-value={choice[0]} aria-label={choice[lang+2]} title={choice[lang+2]} on:click={() => insert(choice[1]!,choice[2]!)}>
+                    <button class="ib compact" disabled={busy} data-action="insertMd" data-value={choice[0]} aria-label={(i===0 ? 'H₂ ' : '')+choice[lang+2]} title={choice[lang+2]} on:click={() => insert(choice[1]!,choice[2]!)}>
                       {#if i===0}H₂{:else if i===1}<b>B</b>{:else}<Icon name={i===2 ? 'list' : 'code-xml'} />{/if}
                     </button>
                   {/each}
@@ -278,10 +279,7 @@
                 <textarea id="md-source" spellcheck="false" aria-label={active[lang]} disabled={busy} bind:this={editor} value={fields[active[0]] ?? ''} on:input={event => {fields[active[0]]=event.currentTarget.value;dirty=true;}}></textarea>
               </div>
             {/if}
-            {#if view!=='write'}
-              {#if discoveryId && !fields[active[0]]?.trim()}<p class="muted" data-section-unspecified>{en ? 'Not specified during discovery. Further planning is required.' : 'Belum ditentukan saat discovery. Perlu perencanaan lanjutan.'}</p>
-              {:else}<PrdMarkdown source={fields[active[0]] ?? ''} {en} />{/if}
-            {/if}
+            {#if view!=='write'}<PrdMarkdown source={fields[active[0]] ?? ''} {en} />{/if}
           </div>
         </div>
         <div class="doc-bottom od-row between">

@@ -8,7 +8,7 @@ import { project, signIn, snap } from './ui-regressions';
 // Fixtures use only disposable E2E SQLite data. No provider call or inference is faked.
 type Json = Record<string, unknown>;
 
-function db(script: string, arg: Json = {}) {
+export function db(script: string, arg: Json = {}) {
   execFileSync('python3', ['-c', `
 import os,sqlite3,sys,json
 from pathlib import Path
@@ -21,7 +21,7 @@ c.commit()
 `, JSON.stringify(arg)]);
 }
 
-function seedDraft(id: string, title = 'Discovery fixture') {
+export function seedDraft(id: string, title = 'Discovery fixture') {
   db(`
 now=spec['now']; sid=spec['id']; cid=spec['crew']
 c.execute("INSERT OR REPLACE INTO crew_members(id,name,role,enabled,creation_source,created_by_kind,created_by_id,row_version,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)",(cid,'Discovery Crew','Crew',1,'human','owner','owner',1,now,now))
@@ -56,7 +56,7 @@ c.execute("INSERT INTO discovery_briefs(session_id,revision,source,status,base_r
 c.execute("UPDATE discovery_sessions SET brief_revision=2 WHERE id=?",(sid,))`, { id, now: Date.now() });
 }
 
-async function resume(page: Page, id: string) {
+export async function resume(page: Page, id: string) {
   await page.evaluate((sid) => localStorage.setItem('crewbit.discovery.last', sid), id);
   await page.locator('[data-action=createProject]').first().click();
   await page.locator('[data-action=resumeDraft]').click();
@@ -65,7 +65,7 @@ async function resume(page: Page, id: string) {
   return d;
 }
 
-function clean(ids: string[]) {
+export function clean(ids: string[]) {
   db(`
 for sid in spec['ids']:
  jobs=[r[0] for r in c.execute("SELECT job_id FROM discovery_turns WHERE session_id=?",(sid,))]

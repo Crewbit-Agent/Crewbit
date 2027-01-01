@@ -4,6 +4,7 @@
   import { onMount, tick } from 'svelte';
   import Icon from './Icon.svelte';
   import PrdMarkdown from './PrdMarkdown.svelte';
+  import Combobox from './Combobox.svelte';
   import { listIntegrations, type Integration } from './lib/api/auth';
   import {
     decisionLabel, discoveryProblem, sectionLabel, normalizeBrief, briefSectionText, BRIEF_SECTIONS,
@@ -309,10 +310,9 @@
             {/if}
             <div class="dod-field">
               <label for="dod-integration">{en ? 'GitHub integration' : 'Integrasi GitHub'}</label>
-              <select id="dod-integration" disabled={!!busy} bind:value={integrationId}>
-                <option value="">{en ? 'Select an integration' : 'Pilih integrasi'}</option>
-                {#each integrations as i (i.id)}<option value={i.id}>{i.name}</option>{/each}
-              </select>
+              <Combobox id="dod-integration" label={en ? 'GitHub integration' : 'Integrasi GitHub'} options={integrations.map(i => ({ value: i.id, label: i.name, glyph: 'git-branch' }))} value={integrationId}
+                placeholder={en ? 'Select an integration' : 'Pilih integrasi'} emptyText={en ? 'No GitHub integration' : 'Tidak ada integrasi GitHub'} clearable={false} disabled={!!busy} {en}
+                on:change={e => integrationId = e.detail} />
             </div>
             <div class="dod-field"><label for="dod-full-name">{en ? 'Repository (owner/name)' : 'Repositori (owner/name)'}</label><input id="dod-full-name" type="text" maxlength="140" autocomplete="off" spellcheck="false" placeholder="owner/name" disabled={!!busy} bind:value={fullName} /></div>
             {#if repoAction === 'new'}
