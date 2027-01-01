@@ -105,7 +105,7 @@ Apple M3 Pro (11 cores, 18 GiB), release build, macOS. The 2 vCPU / 4 GB referen
 Release binary 10,210,288 B (+216,000). Initial JS gzip 135,655 B (+17; budget 150,000), CSS 39,399 B. Idle server with no Crew: RSS 12,976 KiB at 8 s and 9,760 KiB 60 s later, CPU 0.0 (not a five-minute idle measurement). Reporting issues no provider request and starts no new worker.
 
 ## Project Discovery, Slice B (#226)
-Development host (Apple M3 Pro, 11 cores, 18 GB), release test build. Existing Slice A fixture measurements remain below. Slice B T01 size gate: initial JS gzip 135,971 B (budget 150,000), CSS gzip 42,314 B, release binary 11,007,456 B. Lazy Discovery chunk: 148.35 kB JS (43.16 kB gzip); CreateChooser: 4.31 kB (1.97 kB gzip). **Not reference-profile (2 vCPU / 4 GB) evidence**; Engine start-up and live provider inference are excluded.
+Development host (Apple M3 Pro, 11 cores, 18 GB), release test build. Existing Slice A fixture measurements remain below. Slice B T01 size gate: initial JS gzip 135,970 B (budget 150,000), CSS gzip 42,387 B, release binary 11,007,456 B. Lazy chunks (raw): Discovery 149,012 B, CreateChooser 4,306 B. Idle release server with an empty store: RSS 9,168 KiB at 8 s and 6,016 KiB 45 s later, with no CPU time used in between (one sample on a busy host, not a five-minute idle measurement). **Not reference-profile (2 vCPU / 4 GB) evidence**; Engine start-up and live provider inference are excluded.
 
 | Measurement | p50 | p95 |
 |---|---|---|

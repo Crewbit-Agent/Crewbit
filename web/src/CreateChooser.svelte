@@ -33,7 +33,7 @@
       <div class="dod-stack">
         <button type="button" class="dod-card dod-crew" data-action="createWithCrew" bind:this={primary} on:click={withCrew} style="text-align:start">
           <span class="dod-row-between" style="width:100%">
-            <span class="od-row g8">
+            <span class="dod-row">
               <span class="tile-icon mint"><Icon name="sparkles" size={20} /></span>
               <strong>{en ? 'Create with Crew' : 'Buat dengan Crew'}</strong>
             </span>
@@ -45,7 +45,7 @@
         </button>
         {#if lastDraftId}
           <button type="button" class="dod-card" data-action="resumeDraft" on:click={resumeLast} style="text-align:start">
-            <span class="od-row g8">
+            <span class="dod-row">
               <span class="tile-icon info"><Icon name="history" size={19} /></span>
               <strong>{en ? 'Resume last discovery draft' : 'Lanjutkan draf discovery terakhir'}</strong>
             </span>
@@ -53,7 +53,7 @@
           </button>
         {/if}
         <button type="button" class="dod-card" data-action="createManual" on:click={manual} style="text-align:start">
-          <span class="od-row g8">
+          <span class="dod-row">
             <span class="tile-icon neutral"><Icon name="file-text" size={19} /></span>
             <strong>{en ? 'Create Manually' : 'Buat Secara Manual'}</strong>
           </span>

@@ -122,7 +122,8 @@
       </div>
     </div>
   {:else if !messages.length}
-    <div class="dod-msgs" bind:this={listEl} role="log" aria-label={en ? 'Conversation' : 'Percakapan'}>
+    <!-- svelte-ignore a11y-no-noninteractive-tabindex (scrollable region must be reachable by keyboard) -->
+    <div class="dod-msgs" bind:this={listEl} role="log" tabindex="0" aria-label={en ? 'Conversation' : 'Percakapan'}>
       <div class="dod-empty" data-chat-empty>
         <span class="tile-icon neutral"><Icon name="message-square" size={21} /></span>
         <h4>{en ? 'No messages yet' : 'Belum ada pesan'}</h4>
@@ -132,7 +133,8 @@
       </div>
     </div>
   {:else}
-    <div class="dod-msgs" bind:this={listEl} role="log" aria-label={en ? 'Conversation' : 'Percakapan'}>
+    <!-- svelte-ignore a11y-no-noninteractive-tabindex (scrollable region must be reachable by keyboard) -->
+    <div class="dod-msgs" bind:this={listEl} role="log" tabindex="0" aria-label={en ? 'Conversation' : 'Percakapan'}>
       {#if hasOlder}
         <div class="dod-more">
           <button type="button" class="btn quiet compact" data-action="dodLoadOlder" disabled={olderLoading} aria-busy={olderLoading} on:click={loadOlder}>

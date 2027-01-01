@@ -1721,8 +1721,21 @@ async fn starting_point_source_is_bounded_read_only_and_never_copies_secrets_or_
     let item = &crew["items"][0];
     conforms("DiscoveryCrew", item);
     assert_eq!(item["relevant_skills"], json!(["project-discovery"]));
-    assert_eq!(item["recommended"], json!(true));
+    // The Engine is statically capable everywhere, but a Crew Member is only eligible (and so recommended) where this
+    // host enforces the OS-level boundary. Every other platform must fail closed with the exact reason.
+    let boundary = crewbit_server::crew_exec::runner::planning_boundary_available();
     assert_eq!(item["planning_boundary"]["static_blocked_by"], Value::Null);
+    assert_eq!(item["planning_boundary"]["enforced"], json!(boundary));
+    assert_eq!(item["eligible"], json!(boundary));
+    assert_eq!(item["recommended"], json!(boundary));
+    assert_eq!(
+        item["reason"],
+        if boundary {
+            Value::Null
+        } else {
+            json!("ENGINE_PLANNING_BOUNDARY_UNVERIFIED")
+        }
+    );
     assert_eq!(item["engine"]["kind"], json!("open_code"));
     assert_eq!(item["brain"]["kind"], json!("openai"));
     assert!(item["readiness"]["state"].is_string());

@@ -82,7 +82,7 @@
               <dt>{en ? 'Crew' : 'Crew'}</dt>
               <dd>{item.crew_name || (en ? 'Crew Member no longer available' : 'Crew Member sudah tidak tersedia')}</dd>
               <dt>{en ? 'Activity' : 'Aktivitas'}</dt>
-              <dd>{item.message_count} {en ? 'messages' : 'pesan'} · {item.turn_count} {en ? 'turns' : 'giliran'}</dd>
+              <dd>{item.message_count} {en ? (item.message_count === 1 ? 'message' : 'messages') : 'pesan'} · {item.turn_count} {en ? (item.turn_count === 1 ? 'turn' : 'turns') : 'giliran'}</dd>
               <dt>{en ? 'Brief' : 'Brief'}</dt>
               <dd>{item.brief_revision > 0 ? `v${item.brief_revision}` : (en ? 'No saved brief yet' : 'Belum ada brief tersimpan')}{item.review_ready ? (en ? ' · ready for review' : ' · siap ditinjau') : ''}</dd>
               <dt>{en ? 'Budget' : 'Anggaran'}</dt>

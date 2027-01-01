@@ -88,3 +88,13 @@ Enforced by the backend, not by the prompt:
 - Repository configuration is stored as intent (`owner/name`, no URLs); nothing contacts GitHub.
 
 Boundary: on macOS, discovery OpenCode runs under `/usr/bin/sandbox-exec` with a deny-default Seatbelt profile. The profile allows only the canonical Engine binary, required system reads, the canonical private runtime root, `/dev/null`, process-group control, and loopback network traffic. It blocks unrelated files, global Engine configuration and credentials, unrelated Project repositories, shell or other executable launch, outside writes, and external network access. The process still uses the server OS user, and the prompt remains visible to same-user process inspection because it is passed as an Engine argument. All-loopback network access is intentional because OpenCode uses standalone helper listeners; it does not permit external destinations. On non-macOS hosts, discovery fails closed with `ENGINE_PLANNING_BOUNDARY_UNVERIFIED`; no sandbox claim applies. Automated tests exercise these denials with real Seatbelt processes. The boundary is OS enforcement, not model tool-list policy.
+
+| Host | Engine | Planning boundary | Discovery turn |
+|---|---|---|---|
+| macOS with executable `/usr/bin/sandbox-exec` | OpenCode | Seatbelt, exercised by tests | Allowed |
+| macOS without it | OpenCode | None | Refused: `ENGINE_PLANNING_BOUNDARY_UNVERIFIED` |
+| Linux or any other OS | OpenCode | None implemented | Refused: `ENGINE_PLANNING_BOUNDARY_UNVERIFIED` |
+| Any | Codex, Claude Code | Unsupported | Refused: `ENGINE_PLANNING_BOUNDARY_UNVERIFIED` |
+| Any | Other or unknown Engine | Unknown | Refused: `ENGINE_PLANNING_BOUNDARY_UNVERIFIED` |
+
+A refused Crew Member is never `eligible` or `recommended`, and drafts, briefs and manual Project creation keep working.

@@ -61,6 +61,9 @@
   let reviewBusy = false;
   let reviewError = '';
 
+  // Must run before the values derived from `editor`, `baseline` and `selection`: Svelte does not re-run an earlier
+  // reactive statement when a later one changes its inputs in the same update (a fresh proposal could not be accepted).
+  $: if (brief !== lastBrief) syncServer(brief);
   $: dirty = briefDirty(editor, baseline);
   $: editingLocked = saving || reloading || accepting || rejecting;
   $: selectedChanged = changedSections.filter(k => selection[k] === true);
@@ -107,7 +110,6 @@
     const sig = `${view.proposal?.revision ?? 0}|${(view.changed_sections ?? []).join(',')}|${(view.owner_edit_conflicts ?? []).join(',')}`;
     if (sig !== lastProposalSig && !accepting) resetSelection(view);
   }
-  $: if (brief !== lastBrief) syncServer(brief);
 
   // ---- Save / conflict handling ----
   async function save() {
@@ -499,7 +501,8 @@
                         {/if}
                       </span>
                     </label>
-                    <pre class="dod-preview">{briefSectionText(normalizeBrief(proposal.brief), key as BriefSectionKey, en)}</pre>
+                    <!-- svelte-ignore a11y-no-noninteractive-tabindex (scrollable region must be reachable by keyboard) -->
+                    <pre class="dod-preview" role="group" tabindex="0" aria-label={sectionLabel(key, en)}>{briefSectionText(normalizeBrief(proposal.brief), key as BriefSectionKey, en)}</pre>
                   </li>
                 {/each}
               </ul>
@@ -822,7 +825,8 @@
                   {#if src.truncated}<span class="pill warning" data-source-truncated>{en ? 'Truncated excerpt' : 'Kutipan dipotong'}</span>{/if}
                   {#if src.digest}<span class="dod-mono">{src.digest.slice(0, 16)}…</span>{/if}
                 </div>
-                <pre class="dod-source-preview" data-source-excerpt>{src.excerpt}</pre>
+                <!-- svelte-ignore a11y-no-noninteractive-tabindex (scrollable region must be reachable by keyboard) -->
+                <pre class="dod-source-preview" data-source-excerpt role="group" tabindex="0" aria-label={en ? 'Source content' : 'Konten sumber'}>{src.excerpt}</pre>
               {/if}
             </dd>
             <dt>{en ? 'Repository intent' : 'Rencana repositori'}</dt>
@@ -884,7 +888,8 @@
                       {#if r.owner_sections.length}<span class="pill neutral">{en ? 'Owner sections' : 'Bagian pemilik'}: {r.owner_sections.length}</span>{/if}
                       <small class="dod-muted">{formatWhen(r.created_at, locale)}</small>
                     </summary>
-                    <pre class="dod-preview">{briefSummary(normalizeBrief(r.brief), en)}</pre>
+                    <!-- svelte-ignore a11y-no-noninteractive-tabindex (scrollable region must be reachable by keyboard) -->
+                    <pre class="dod-preview" role="group" tabindex="0" aria-label={en ? `Brief revision v${r.revision}` : `Revisi brief v${r.revision}`}>{briefSummary(normalizeBrief(r.brief), en)}</pre>
                   </details>
                 </li>
               {/each}

@@ -71,6 +71,11 @@
   }
   function boundaryNote(c: DiscoveryCrew): string {
     const pb = planningBoundary(c);
+    if (!integrationKind(c.engine)) {
+      return en
+        ? 'The planning boundary is checked once an Engine is assigned.'
+        : 'Batas perencanaan diperiksa setelah Engine ditetapkan.';
+    }
     if (pb.static_blocked_by) {
       return en
         ? `This Engine is not supported for Discovery (${pb.static_blocked_by}). Only an Engine with a verified planning-only boundary can run discovery.`
