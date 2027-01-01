@@ -8778,6 +8778,15 @@ export interface components {
             running: number;
             paused: number;
             sampled_at: number;
+            /** @description Running Engines and what their process groups use now. */
+            engines: {
+                execution_id: string;
+                crew_name: string;
+                engine_kind: string;
+                processes: number | null;
+                memory_bytes: number | null;
+                cpu_percent: number | null;
+            }[];
         };
         Notice: {
             sequence: string;

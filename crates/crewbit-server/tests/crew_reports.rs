@@ -1025,3 +1025,57 @@ async fn report_measurements() {
         );
     }
 }
+
+/// Crew alerts (#186) leave Crewbit only through a channel the owner opted in for them, once per notice.
+#[tokio::test]
+async fn a_crew_alert_reaches_only_a_channel_opted_in_for_crew_alerts_and_only_once() {
+    let h = harness().await;
+    let (chosen_url, chosen) = receiver(200).await;
+    let (other_url, other) = receiver(200).await;
+    channel(&h, "chosen", &chosen_url, true).await;
+    channel(&h, "other", &other_url, true).await;
+    // consent to integration alerts is not consent to Crew alerts
+    for (id, key) in [
+        ("chosen", "$.notify_crew_alerts"),
+        ("other", "$.notify_alerts"),
+    ] {
+        sqlx::query(
+            "UPDATE integrations SET config_json=json_set(config_json,?,json('true')) WHERE id=?",
+        )
+        .bind(key)
+        .bind(id)
+        .execute(&h.pool)
+        .await
+        .unwrap();
+    }
+    let notify = |kind, severity, entity: &'static str, text: &'static str| {
+        crewbit_server::crew_exec::notify_pool(&h.pool, kind, severity, entity, text.to_owned())
+    };
+    notify("crew.execution_completed", "info", "e0", "Routine success.").await;
+    notify(
+        "crew.recovery_required",
+        "warning",
+        "e1",
+        "Ada needs owner review.",
+    )
+    .await;
+    for _ in 0..200 {
+        if !chosen.lock().unwrap().is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    // the same notice again groups into the first one and is not sent a second time
+    notify(
+        "crew.recovery_required",
+        "warning",
+        "e1",
+        "Ada needs owner review.",
+    )
+    .await;
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    let got = chosen.lock().unwrap().clone();
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert!(got[0].contains("Ada needs owner review."), "{got:?}");
+    assert!(other.lock().unwrap().is_empty());
+}

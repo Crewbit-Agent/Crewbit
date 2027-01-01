@@ -361,20 +361,29 @@ fn github_config(m: &Map<String, Value>) -> Result<Value, Reject> {
 /// Returns `(field, code)` for the first invalid or unknown field.
 pub fn validate(def: &Def, config: &Value) -> Result<Value, Reject> {
     let m = config.as_object().ok_or(("config", "INVALID_VALUE"))?;
-    // Owner opt-in to route Crewbit alerts through a notification channel (default off, channels only).
-    if m.contains_key("notify_alerts") {
+    // Owner opt-ins to route Crewbit alerts through a notification channel (default off, channels only). Integration
+    // alerts and Crew alerts are separate consents.
+    let mut rest = m.clone();
+    let mut chosen = Vec::new();
+    for key in ["notify_alerts", "notify_crew_alerts"] {
+        if !m.contains_key(key) {
+            continue;
+        }
         if !matches!(
             def.class,
             Class::Telegram | Class::Discord | Class::Email | Class::Webhook
         ) {
-            return Err(("notify_alerts", "UNKNOWN_FIELD"));
+            return Err((key, "UNKNOWN_FIELD"));
         }
-        let on = flag(m, "notify_alerts")?;
-        let mut rest = m.clone();
-        rest.remove("notify_alerts");
+        if flag(m, key)? {
+            chosen.push(key);
+        }
+        rest.remove(key);
+    }
+    if rest.len() != m.len() {
         let mut out = validate_inner(def, &Value::Object(rest))?;
-        if on {
-            out["notify_alerts"] = json!(true);
+        for key in chosen {
+            out[key] = json!(true);
         }
         return Ok(out);
     }

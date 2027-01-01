@@ -498,6 +498,7 @@ async fn notify(
         )
         .await;
     }
+    super::alerts::raised();
 }
 
 /// Outcome of a tool call: `(is_error, json)`.
@@ -507,6 +508,8 @@ pub async fn call(hub: &Hub, g: &Grant, name: &str, args: &Value) -> (bool, Valu
         return discovery::propose_brief(hub, g, args, started).await;
     }
     let (is_err, value, target) = run(hub, g, name, args, started).await;
+    // a tool may have stored a notice of its own (a recruitment request awaiting approval)
+    super::alerts::raised();
     let mut text = value.to_string();
     if text.len() > MAX_RESULT {
         text = json!({"truncated": true, "note": "result exceeded the response bound; narrow the request"}).to_string();

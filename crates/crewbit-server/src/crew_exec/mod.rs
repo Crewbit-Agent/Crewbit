@@ -7,6 +7,7 @@
 //! * Lifecycle, leases, idempotency and usage reuse `execution_jobs` / `usage_events`; `crew_executions` adds the Crew,
 //!   Engine, Brain and Model attribution.
 //! * Everything fails closed: an Engine without a runner or without a usable scoped-provider mechanism never runs.
+mod alerts;
 pub mod context;
 pub mod discovery;
 pub mod ledger;
@@ -33,6 +34,7 @@ pub async fn notify_pool(
         )
         .await;
     }
+    alerts::raised();
 }
 /// Identify new incidents and notify the owner once for each that needs them. Idempotent.
 ///
@@ -313,6 +315,11 @@ impl Hub {
         key_file: PathBuf,
         gateway_base: String,
     ) -> Arc<Self> {
+        alerts::forward(alerts::Source {
+            net: net.clone(),
+            key_file: key_file.clone(),
+            pool: pool.clone(),
+        });
         Arc::new(Self {
             net,
             key_file,

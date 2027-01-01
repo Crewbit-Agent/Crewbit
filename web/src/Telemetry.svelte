@@ -299,9 +299,19 @@
           <div class="rs-workers">
             <div class="od-row between g8 wrap">
               <h3>{en?'Worker status':'Status worker'}</h3>
-              <small class="meta">{en?'Worker telemetry is unavailable.':'Telemetri worker tidak tersedia.'}</small>
+              <small class="meta">{sample.engines.length?(en?'Running Engines, sampled with this page.':'Engine yang berjalan, disampel bersama halaman ini.'):(en?'No Engine is running.':'Tidak ada Engine yang berjalan.')}</small>
             </div>
             <div class="rs-worker-grid">
+              {#each sample.engines as e (e.execution_id)}
+                <div class="rs-worker" data-rs-engine={e.execution_id}>
+                  <span class="tile-icon neutral"><Icon name="server" size={17}/></span>
+                  <div class="od-field od-fill g2">
+                    <strong>{e.crew_name}</strong>
+                    <small>{e.engine_kind==='codex'?'Codex':'OpenCode'} · {e.processes===null?(en?'Usage unavailable':'Pemakaian tidak tersedia'):`${e.processes} ${en?(e.processes===1?'process':'processes'):'proses'} · ${((e.memory_bytes??0)/1048576).toLocaleString(locale,{maximumFractionDigits:0})} MiB · CPU ${(e.cpu_percent??0).toLocaleString(locale,{maximumFractionDigits:1})}%`}</small>
+                  </div>
+                  <span class="pill neutral">{states.running}</span>
+                </div>
+              {:else}
               <div class="rs-worker">
                 <span class="tile-icon neutral"><Icon name="server" size={17}/></span>
                 <div class="od-field od-fill g2">
@@ -310,6 +320,7 @@
                 </div>
                 <span class="pill neutral">{unavailable}</span>
               </div>
+              {/each}
             </div>
           </div>
         </section>
