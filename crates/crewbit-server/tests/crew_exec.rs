@@ -1079,3 +1079,76 @@ async fn interrupted_executions_become_recoverable_incidents_without_automatic_r
     assert_eq!(runs, 1, "nothing was retried automatically");
     e.hub.cancel(&y.id).await.unwrap();
 }
+
+/// An Engine that ignores the Gateway's refusals and keeps asking until it is stopped, as `OpenCode` does.
+fn stubborn(calls: usize) -> Arc<dyn Runner> {
+    Arc::new(Fx(move |ctx: RunCtx| {
+        Box::pin(async move {
+            let net = Client::new(None);
+            let token = ctx.token.clone();
+            for _ in 0..calls {
+                call(&net, &ctx, ctx.alias_model, &token).await;
+            }
+            tokio::time::sleep(Duration::from_secs(30)).await;
+            RunOutcome::Completed
+        })
+    }))
+}
+
+#[tokio::test]
+async fn a_provider_failure_keeps_its_cause_and_stops_reaching_the_provider() {
+    let e = env().await;
+    e.integration("eng", "open_code", json!({}), None, &[])
+        .await;
+    e.hub.register_runner("open_code", stubborn(5));
+    // (status, provider requests the policy allows: one, plus one bounded retry when the failure is transient)
+    for (status, allowed) in [(400, 3), (401, 1), (403, 1), (404, 1), (500, 2)] {
+        let p = provider(move |_| fail(status)).await;
+        let id = format!("b{status}");
+        e.brain(&id, &p, "sk-x", &["m"]).await;
+        let crew = e.crew(&format!("C{status}"), "eng", &id, "m", None).await;
+        let x = e
+            .run(
+                &crew,
+                Lim {
+                    max_duration_s: 4,
+                    max_requests: 10,
+                    ..lim()
+                },
+            )
+            .await
+            .unwrap();
+        let x = e.done(&x.id).await;
+        assert_eq!(
+            (x.state.as_str(), x.outcome_code.as_deref()),
+            ("failed", Some("BRAIN_REQUEST_FAILED")),
+            "HTTP {status}"
+        );
+        assert_eq!(p.seen.lock().unwrap().len(), allowed, "HTTP {status}");
+    }
+}
+
+#[tokio::test]
+async fn a_rejected_request_does_not_lock_the_execution_and_a_later_hang_is_a_timeout() {
+    let e = env().await;
+    e.integration("eng", "open_code", json!({}), None, &[])
+        .await;
+    e.hub.register_runner("open_code", stubborn(2));
+    // the first request is refused as invalid, the Engine's next one succeeds, then it hangs
+    let p = provider(|n| if n == 1 { fail(400) } else { ok(1, 1) }).await;
+    e.brain("b1", &p, "sk-x", &["m"]).await;
+    let crew = e.crew("Ada", "eng", "b1", "m", None).await;
+    let x = e
+        .run(
+            &crew,
+            Lim {
+                max_duration_s: 3,
+                ..lim()
+            },
+        )
+        .await
+        .unwrap();
+    let x = e.done(&x.id).await;
+    assert_eq!(x.outcome_code.as_deref(), Some("TIMEOUT"), "{x:?}");
+    assert_eq!(p.seen.lock().unwrap().len(), 2);
+}

@@ -110,6 +110,10 @@ pub(crate) struct Flow {
     pub primary_retries: u8,
     pub fallbacks: i64,
     pub stop: Option<&'static str>,
+    /// The policy gave up on the provider: later Engine requests are refused without contacting it.
+    pub halted: bool,
+    /// Requests refused as invalid since the last successful reply.
+    pub rejected: u8,
 }
 
 pub struct Grant {
@@ -688,7 +692,8 @@ impl Hub {
         let (state, code): (&str, Option<&str>) = tokio::select! {
             () = grant.cancelled() => ("cancelled", Some("CANCELLED")),
             r = tokio::time::timeout(limit, runner.run(ctx)) => match r {
-                Err(_) => ("failed", Some("TIMEOUT")),
+                // an Engine that keeps retrying a refused request ends here: report why it was refused
+                Err(_) => ("failed", Some(grant.stop_reason().unwrap_or("TIMEOUT"))),
                 Ok(RunOutcome::Completed) => ("completed", None),
                 Ok(RunOutcome::Failed(c)) => ("failed", Some(grant.stop_reason().unwrap_or(c))),
             },
