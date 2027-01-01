@@ -195,6 +195,10 @@ pub fn routes(state: DocumentRouteState) -> Router {
             axum::routing::get(usage::summary),
         )
         .route(
+            "/api/v1/projects/{project_id}/usage/crew",
+            axum::routing::get(usage::crew),
+        )
+        .route(
             "/api/v1/projects/{project_id}/usage/events",
             axum::routing::post(usage::import),
         )

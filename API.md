@@ -270,13 +270,19 @@ Owner session required. Under /api/v1/projects/{project_id}/usage:
   consumed_units is the sum of cost_micros in that group. Monetary and token
   totals are decimal integer strings. Empty results mean no records. Do not
   add currencies together or interpret missing reports as free usage.
+- GET /usage/crew lists the Crew Members (id, name at their latest execution,
+  at most 200) with executions in the project. GET /summary?crew=<id> counts
+  only usage of that Member's executions. Imported receipts not bound to a Crew
+  execution appear only in the unfiltered totals.
 
 ### Local telemetry
 
 Owner session required. GET /api/v1/projects/{project_id}/logs returns the
 latest 200 scoped job changes in descending sequence order. Only sequence
-(decimal string), job ID, stored status, attempts and job update time (Unix
-ms) are projected. The browser filters and exports this window only.
+(decimal string), job ID, stored status, attempts, job update time (Unix
+ms) and, for Crew executions, crew_id and crew_name (null otherwise) are
+projected. ?crew=<id> returns the latest 200 changes of that Crew Member.
+The browser filters and exports this window only.
 GET /api/v1/resources/current reports global stored queued/running/paused
 counts, sample time (Unix ms), and logical SQLite bytes including free pages,
 excluding WAL. Running includes expired leases. Neither endpoint probes hosts.

@@ -341,13 +341,17 @@ export type RecoverySignal=components['schemas']['RecoverySignal'];
 export const recoverySignals=()=>request<RecoverySignal[]>('/api/v1/recovery/incidents');
 
 export type UsageTotal = components['schemas']['UsageTotal'];
-export const projectUsage = (id: string) =>
-  request<UsageTotal[]>(`/api/v1/projects/${encodeURIComponent(id)}/usage/summary`);
+const byCrew = (crew: string) => (crew ? '?crew=' + encodeURIComponent(crew) : '');
+export const projectUsage = (id: string, crew = '') =>
+  request<UsageTotal[]>(`/api/v1/projects/${encodeURIComponent(id)}/usage/summary${byCrew(crew)}`);
+export type CrewRef = components['schemas']['CrewRef'];
+export const projectCrew = (id: string) =>
+  request<CrewRef[]>(`/api/v1/projects/${encodeURIComponent(id)}/usage/crew`);
 
 export type ExecutionLog = components['schemas']['ExecutionLog'];
 export type ResourceSnapshot = components['schemas']['ResourceSnapshot'];
-export const executionLogs = (id:string) =>
-  request<ExecutionLog[]>('/api/v1/projects/'+encodeURIComponent(id)+'/logs');
+export const executionLogs = (id:string,crew='') =>
+  request<ExecutionLog[]>('/api/v1/projects/'+encodeURIComponent(id)+'/logs'+byCrew(crew));
 export const resourceSnapshot = () => request<ResourceSnapshot>('/api/v1/resources/current');
 
 export type Appearance = components['schemas']['Appearance'];

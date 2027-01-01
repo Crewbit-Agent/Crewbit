@@ -1149,6 +1149,45 @@ test('usage: precise project receipts, privacy, scope and replay',async({page,re
   expect(await summary(legacy)).toEqual([]);
 });
 
+// UI wiring only: attribution needs a real Crew execution, which this server cannot produce without an Engine, so the
+// responses are stubbed. Attribution and filtering themselves are verified in crew_recruitment.rs against real SQLite.
+test('usage and logs: the Crew Member filter narrows the request and clears with the project',async({page,baseURL})=>{
+  const {projectId,legacy}=await libraryFixture(page,baseURL!,'crewfilter');
+  const asked:string[]=[];
+  await page.route('**/api/v1/projects/*/usage/crew',route=>route.fulfill({json:route.request().url().includes(projectId)?[{id:'c-ada',name:'Ada'}]:[]}));
+  await page.route(/\/api\/v1\/projects\/[^/]+\/(usage\/summary|logs)(\?.*)?$/,async route=>{
+    const url=new URL(route.request().url());
+    asked.push(url.pathname.split('/').pop()+url.search);
+    const mine=url.searchParams.get('crew')==='c-ada';
+    await route.fulfill({json:url.pathname.endsWith('/logs')
+      ?[{sequence:'1',job_id:'job-ada',status:'succeeded',attempts:1,occurred_at:1000,crew_id:'c-ada',crew_name:'Ada'}]
+      :[{pricing_source:'provider',currency:null,consumed_units:null,requests:1,input_tokens:mine?'15':'122',output_tokens:'0'}]});
+  });
+
+  await page.goto('/#/usage');
+  await page.locator('#us-project').selectOption(projectId);
+  await expect(page.locator('.mon-kpi .num').first()).toHaveText('122');
+  await page.locator('#us-agent').selectOption('c-ada');
+  await expect(page.locator('.mon-kpi .num').first()).toHaveText('15');
+  expect(asked).toContain('summary?crew=c-ada');
+  asked.length=0;
+  await page.locator('#us-project').selectOption(legacy);
+  await expect(page.locator('#us-agent')).toBeDisabled();
+  await expect(page.locator('#us-agent')).toHaveValue('');
+  await expect(page.locator('.mon-kpi .num').first()).toHaveText('122');
+  expect(asked.filter(a=>a.includes('crew='))).toEqual([]);
+
+  await page.goto('/#/logs');
+  await page.locator('#lg-project').selectOption(projectId);
+  await page.locator('#lg-agent').selectOption('c-ada');
+  await expect.poll(()=>asked).toContain('logs?crew=c-ada');
+  await page.locator('[data-action=lgRow]').click();
+  await expect(page.locator('.lg-detail')).toContainText('Ada');
+  await page.locator('[data-action=lgReset]').first().click();
+  await expect(page.locator('#lg-agent')).toHaveValue('');
+  expect((await new AxeBuilder({page}).analyze()).violations).toEqual([]);
+});
+
 test('telemetry: scoped transitions, bounded private logs and queue observations',async({page,request,baseURL})=>{
   const {projectId,legacy}=await libraryFixture(page,baseURL!,'telemetry');
   const logs=(id:string)=>'/api/v1/projects/'+id+'/logs';
