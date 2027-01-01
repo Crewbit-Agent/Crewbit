@@ -918,3 +918,51 @@ async fn new_repository_outcomes_are_never_replayed_blindly() {
     assert_eq!(posts(), 5);
     assert_eq!(h.count("SELECT COUNT(*) FROM projects").await, 4);
 }
+
+/// Local latency only (no GitHub, no Engine): `cargo test --release -p crewbit-server --test provisioning -- --ignored --nocapture`.
+#[tokio::test]
+#[ignore = "measurement"]
+async fn provisioning_measurements() {
+    fn report(label: &str, mut v: Vec<std::time::Duration>) {
+        v.sort();
+        let at = |p: usize| v[(v.len() - 1) * p / 100].as_secs_f64() * 1000.0;
+        println!("{label}: p50 {:.2} ms, p95 {:.2} ms", at(50), at(95));
+    }
+    let h = harness().await;
+    let (mut preview, mut create, mut repeat, mut context, mut prd) =
+        (vec![], vec![], vec![], vec![], vec![]);
+    for n in 0..50 {
+        let id = h.draft(json!({}), brief()).await;
+        let cfg = config(&format!("measured-{n}"), none());
+        let t = std::time::Instant::now();
+        let (s, p) = h.preview(&id, &cfg).await;
+        preview.push(t.elapsed());
+        assert_eq!(s, StatusCode::OK, "{p}");
+        let digest = p["plan_digest"].as_str().unwrap();
+        let t = std::time::Instant::now();
+        let (s, v) = h.provision(&id, &cfg, digest).await;
+        create.push(t.elapsed());
+        assert_eq!(s, StatusCode::CREATED, "{v}");
+        let t = std::time::Instant::now();
+        let (s, _) = h.provision(&id, &cfg, digest).await;
+        repeat.push(t.elapsed());
+        assert_eq!(s, StatusCode::OK);
+        let project = v["provisioning"]["project_id"].as_str().unwrap();
+        let t = std::time::Instant::now();
+        h.get(&format!("/projects/{project}/provisioning")).await;
+        h.get(&format!("/discovery/sessions/{id}")).await;
+        context.push(t.elapsed());
+        let t = std::time::Instant::now();
+        h.get(&format!("/projects/{project}/prd/versions")).await;
+        prd.push(t.elapsed());
+    }
+    assert_eq!(
+        h.count("SELECT COUNT(*) FROM project_provisionings").await,
+        50
+    );
+    report("preview", preview);
+    report("create Project + PRD (one transaction)", create);
+    report("repeated confirmation", repeat);
+    report("Project to discovery context", context);
+    report("PRD versions read", prd);
+}

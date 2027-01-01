@@ -221,3 +221,6 @@ Additive. `crew_reports` (unique `dedupe_key`, historical recipient, bounded `bo
 
 ## Migration 0034: Project Discovery (#226)
 Additive. `discovery_sessions`, `discovery_messages` (immutable), `discovery_briefs` (every revision; at most one `current` and one `proposed`), `discovery_turns`, `discovery_turn_events` (append-only), `discovery_budget_audit`. Deleting a draft removes messages and briefs; turn, event and audit rows stay. Discovery usage is on `discovery_turns`, not `usage_events` (which requires a Project), so it is counted once. Rollback: an older binary ignores the tables; the database is not downgraded.
+
+## Migration 0035: Project provisioning (#226)
+Additive. `project_provisionings` has one row per provisioned discovery draft: `session_id` (primary key) and unique `project_id`, both `ON DELETE RESTRICT`, confirmed brief revision and plan digest, Crew/Skill/starting-point/provenance snapshots, and repository action, state (`none`, `pending`, `running`, `linked`, `failed`, `unknown`, `review`, `skipped`), error and verified facts. State changes are compare-and-swap. A provisioned draft cannot be changed or deleted. Rollback: an older binary ignores the table; created Projects stay ordinary Projects, but their drafts become editable again in that binary.

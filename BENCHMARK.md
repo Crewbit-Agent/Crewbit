@@ -116,3 +116,18 @@ Development host (Apple M3 Pro, 11 cores, 18 GB), release test build. Existing S
 | Brief retrieval | 0.33 ms | 0.56 ms |
 
 Context: 11,666 characters in the measured case. Database: about 16 KB per draft with one turn and an 11 KB brief.
+
+## Project provisioning, Slice C (#226)
+Development host (Apple M3 Pro, 11 cores, 18 GB), release build. Initial JS gzip 136,441 B (+471 over Slice B; budget 150,000), CSS gzip 42,387 B (unchanged), release binary 11,190,432 B (+182,976). The review UI is in the lazy Discovery chunk. Idle release server with an empty store, candidate against baseline `c55122a` started together: RSS 12,240–12,992 KiB against 12,432–12,928 KiB over six samples (30–68 s), CPU 0.0%; no measurable difference. Absolute RSS differs from the 6,016 KiB Slice B sample on both binaries, so that figure is not comparable across host conditions. **Not reference-profile (2 vCPU / 4 GB) evidence.**
+
+Local work, 50 drafts, in-process requests (no network, GitHub or Engine):
+
+| Measurement | p50 | p95 |
+|---|---|---|
+| Review preview | 0.16 ms | 0.20 ms |
+| Create Project and initialize PRD (one transaction) | 0.59 ms | 0.80 ms |
+| Repeated confirmation (returns the existing Project) | 0.14 ms | 0.17 ms |
+| Project to discovery context (two reads) | 0.16 ms | 0.20 ms |
+| PRD versions read | 0.08 ms | 0.11 ms |
+
+GitHub network latency is not measured: no live repository was used.
