@@ -49,10 +49,8 @@ pub const TOKEN_ENV: &str = "CREWBIT_EXEC_TOKEN";
 /// macOS Seatbelt executor used for the Project Discovery planning-only boundary (#226).
 pub const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
 
-/// Whether this host has a verified OS-level planning boundary implementation. Only macOS Seatbelt is verified;
-/// every other platform fails closed until a mechanism exists there.
-#[must_use]
-pub fn planning_boundary_available() -> bool {
+/// Whether macOS Seatbelt can be used on this host.
+fn seatbelt_available() -> bool {
     cfg!(target_os = "macos")
         && std::fs::metadata(SANDBOX_EXEC)
             .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
@@ -63,7 +61,13 @@ pub fn run_boundary_available() -> bool {
     #[cfg(target_os = "linux")]
     return super::landlock_run::available();
     #[cfg(not(target_os = "linux"))]
-    planning_boundary_available()
+    seatbelt_available()
+}
+/// Whether this host can hold a Project Discovery turn to planning only: the same mechanisms as a Crew run, with a
+/// stricter rule set. Every other host fails closed.
+#[must_use]
+pub fn planning_boundary_available() -> bool {
+    run_boundary_available()
 }
 /// Provider id the Engine sees; it is the Gateway, never a real provider.
 const PROVIDER: &str = "crewbit";
@@ -519,6 +523,7 @@ struct RunPaths<'a> {
     layout: &'a Layout,
     work: &'a Path,
     helper_port: Option<u16>,
+    planning: bool,
 }
 
 /// Drives one Engine binary as a short-lived child process through the Brain Gateway.
@@ -592,6 +597,7 @@ impl ProcessRunner {
             layout,
             work: workdir,
             helper_port,
+            planning,
         } = *at;
         if self.kind == Kind::OpenCode && helper_port.is_none() {
             return Err(no_boundary());
@@ -605,6 +611,7 @@ impl ProcessRunner {
             install: &install,
             gateway_port,
             helper_port,
+            planning,
         };
         let Some(port) = helper_port else {
             return spawn(cmd, &rules);
@@ -721,11 +728,10 @@ impl ProcessRunner {
             return RunOutcome::Failed("EXEC_DIR_UNAVAILABLE");
         }
         let confined = run_boundary_available();
-        let seatbelt = planning_boundary_available();
-        // Discovery keeps its own (macOS) boundary; a Crew run is also confined on Linux.
+        let seatbelt = seatbelt_available();
         let boundary = if seatbelt {
             "macos_seatbelt"
-        } else if confined && !discovery {
+        } else if confined {
             "linux_landlock"
         } else {
             "none"
@@ -754,15 +760,14 @@ impl ProcessRunner {
         );
         let mut engine_args = args(self.kind, &workdir, &ctx.gateway_base, &ctx.task);
         // Linux: `OpenCode` connects to a server Crewbit starts on a known port (see `spawn_landlocked`)
-        let helper_port =
-            if cfg!(target_os = "linux") && confined && !discovery && self.kind == Kind::OpenCode {
-                std::net::TcpListener::bind(("127.0.0.1", 0))
-                    .and_then(|l| l.local_addr())
-                    .ok()
-                    .map(|a| a.port())
-            } else {
-                None
-            };
+        let helper_port = if cfg!(target_os = "linux") && confined && self.kind == Kind::OpenCode {
+            std::net::TcpListener::bind(("127.0.0.1", 0))
+                .and_then(|l| l.local_addr())
+                .ok()
+                .map(|a| a.port())
+        } else {
+            None
+        };
         if let Some(port) = helper_port
             && let Some(i) = engine_args.iter().position(|a| a == "--standalone")
         {
@@ -811,12 +816,13 @@ impl ProcessRunner {
         #[cfg(not(target_os = "linux"))]
         let _ = helper_port;
         #[cfg(target_os = "linux")]
-        let spawned = if confined && !discovery {
+        let spawned = if confined {
             let at = RunPaths {
                 bin: &bin,
                 layout: &layout,
                 work: &workdir,
                 helper_port,
+                planning: discovery,
             };
             self.spawn_landlocked(&ctx, &mut cmd, &at, &mut cleanup)
                 .await

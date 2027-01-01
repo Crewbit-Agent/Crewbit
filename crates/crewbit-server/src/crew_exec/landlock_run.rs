@@ -37,7 +37,12 @@ pub struct Rules<'a> {
     pub gateway_port: u16,
     /// Port of the run's own helper server: the only one it may listen on.
     pub helper_port: Option<u16>,
+    /// A Project Discovery turn: nothing but the Engine itself (and what its installation needs) may be executed.
+    pub planning: bool,
 }
+
+/// Where the dynamic loader and shared libraries live; starting any dynamically linked Engine needs them executable.
+const LOADER: [&str; 3] = ["/lib", "/lib64", "/usr/lib"];
 
 fn restrict(r: &Rules<'_>) -> std::io::Result<()> {
     let status = apply(r).map_err(std::io::Error::other)?;
@@ -62,9 +67,24 @@ fn apply(r: &Rules<'_>) -> Result<RulesetStatus, RulesetError> {
         ])
         .chain(r.install.iter().map(PathBuf::as_path));
     let write = [r.root, Path::new("/dev/null")];
+    let mut readable = AccessFs::from_read(ABI_NEEDED);
+    let mut writable = AccessFs::from_all(ABI_NEEDED);
+    let mut programs: Vec<&Path> = Vec::new();
+    if r.planning {
+        // no shell or other helper: take execute away everywhere, then give it back to the Engine alone
+        readable.remove(AccessFs::Execute);
+        writable.remove(AccessFs::Execute);
+        programs.extend(LOADER.iter().map(Path::new));
+        programs.push(r.bin);
+        programs.extend(r.install.iter().map(PathBuf::as_path));
+    }
     let mut rules = ruleset()?
-        .add_rules(path_beneath_rules(read, AccessFs::from_read(ABI_NEEDED)))?
-        .add_rules(path_beneath_rules(write, AccessFs::from_all(ABI_NEEDED)))?
+        .add_rules(path_beneath_rules(read, readable))?
+        .add_rules(path_beneath_rules(
+            programs,
+            AccessFs::from_read(ABI_NEEDED),
+        ))?
+        .add_rules(path_beneath_rules(write, writable))?
         .add_rule(NetPort::new(r.gateway_port, AccessNet::ConnectTcp))?;
     if let Some(port) = r.helper_port {
         rules = rules.add_rule(NetPort::new(
@@ -91,4 +111,62 @@ pub fn spawn(
         .join()
         .unwrap_or_else(|_| Err(std::io::Error::other("confinement thread failed")))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    async fn output(rules: &Rules<'_>, program: &Path, args: &[&Path]) -> Option<(bool, Vec<u8>)> {
+        let mut cmd = tokio::process::Command::new(program);
+        cmd.args(args)
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null());
+        let out = spawn(&mut cmd, rules).ok()?.wait_with_output().await.ok()?;
+        Some((out.status.success(), out.stdout))
+    }
+
+    #[tokio::test]
+    async fn a_planning_run_can_execute_only_its_own_program() {
+        if !available() {
+            eprintln!("SKIP: Landlock unavailable");
+            return;
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let base = std::fs::canonicalize(tmp.path()).unwrap();
+        let root = base.join("run");
+        std::fs::create_dir_all(&root).unwrap();
+        let (inside, outside) = (root.join("in.txt"), base.join("out.txt"));
+        std::fs::write(&inside, "ok").unwrap();
+        std::fs::write(&outside, "host-only").unwrap();
+        let cat = std::fs::canonicalize("/bin/cat").unwrap();
+        let sh = std::fs::canonicalize("/bin/sh").unwrap();
+        let mut rules = Rules {
+            root: &root,
+            work: &root,
+            bin: &cat,
+            install: &[],
+            gateway_port: 9,
+            helper_port: None,
+            planning: true,
+        };
+        assert_eq!(
+            output(&rules, &cat, &[&inside]).await,
+            Some((true, b"ok".to_vec()))
+        );
+        let (ok, read) = output(&rules, &cat, &[&outside]).await.unwrap();
+        assert!(!ok && read.is_empty(), "read outside the run");
+        assert_eq!(
+            output(&rules, &sh, &[]).await,
+            None,
+            "a shell started during planning"
+        );
+        // a Crew run does use helper programs
+        rules.planning = false;
+        assert!(
+            output(&rules, &sh, &[Path::new("/dev/null")])
+                .await
+                .is_some()
+        );
+    }
 }
