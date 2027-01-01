@@ -104,6 +104,7 @@ fn refuse(code: &str, rid: &str) -> Response {
         | "OWNER_EDIT_CONFLICT"
         | "RETRY_NOT_ELIGIBLE"
         | "RETRY_LIMIT"
+        | "SESSION_PROVISIONED"
         | "DISCOVERY_BUDGET_EXHAUSTED"
         | "ENGINE_PLANNING_BOUNDARY_UNVERIFIED"
         | "ENGINE_RUNNER_UNAVAILABLE"
@@ -449,10 +450,16 @@ async fn list(
             .map_err(StoreError::from),
             rid
         );
-        let state = state_of(&session, latest.as_ref());
+        let project = attempt!(project_of(pool, &session.id).await, rid);
+        let state = if project.is_some() {
+            "provisioned"
+        } else {
+            state_of(&session, latest.as_ref())
+        };
         let mut item = serde_json::to_value(&session).unwrap_or_else(|_| json!({}));
         if let Some(obj) = item.as_object_mut() {
             obj.insert("state".into(), json!(state));
+            obj.insert("project_id".into(), json!(project));
             obj.insert("crew_name".into(), json!(crew_name));
             obj.insert("latest_turn".into(), json!(latest));
             obj.insert("message_count".into(), json!(message_count));
@@ -479,6 +486,16 @@ async fn create(
     (StatusCode::CREATED, Json(session)).into_response()
 }
 
+/// The Project this draft produced, if any.
+async fn project_of(pool: &sqlx::SqlitePool, session: &str) -> Result<Option<String>, StoreError> {
+    Ok(
+        sqlx::query_scalar("SELECT project_id FROM project_provisionings WHERE session_id=?")
+            .bind(session)
+            .fetch_optional(pool)
+            .await?,
+    )
+}
+
 /// The persisted state: never inferred from anything but the latest turn and the owner's review mark.
 fn state_of(session: &Session, latest: Option<&Turn>) -> &'static str {
     match latest.map(|t| t.state.as_str()) {
@@ -497,8 +514,10 @@ async fn view(s: &DocumentRouteState, id: &str) -> Result<Value, StoreError> {
     let session = Repo::get(pool, OWNER, id).await?;
     let latest = Repo::latest_turn(pool, id).await?;
     let budget = Repo::budget(pool, OWNER, id).await?;
+    let project = project_of(pool, id).await?;
     Ok(json!({
-        "state": state_of(&session, latest.as_ref()),
+        "state": if project.is_some() { "provisioned" } else { state_of(&session, latest.as_ref()) },
+        "project_id": project,
         "session": session, "latest_turn": latest, "budget": budget,
     }))
 }

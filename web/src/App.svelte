@@ -216,6 +216,7 @@
   let chooserLastTitle = '';
   let discoveryOpen = false;
   let discoveryResume = false;
+  let discoveryOpenId = '';
   function startProject() {
     notice = error = '';
     try {
@@ -230,6 +231,7 @@
   function closeChooser() { chooserOpen = false; }
   function openDiscoveryFromChooser(resume: boolean) {
     discoveryResume = resume;
+    discoveryOpenId = '';
     chooserOpen = false;
     discoveryOpen = true;
   }
@@ -240,6 +242,20 @@
     draft = newDraft(locale);
   }
   function closeDiscovery() { discoveryOpen = false; }
+  function openDiscoveryHistory(sessionId: string) {
+    discoveryResume = false;
+    discoveryOpenId = sessionId;
+    discoveryOpen = true;
+  }
+  // Activate the Project that provisioning just saved and continue in its PRD Studio.
+  async function openProvisionedProject(projectId: string): Promise<void> {
+    projects = await listProjects();
+    const project = projects.find(item => item.id === projectId);
+    if (!project) throw new Error('project not found');
+    discoveryOpen = false;
+    if (selectedProject?.id === project.id) await openDocuments(project);
+    navigate('prd', project);
+  }
 
   function messageFor(errorValue: unknown, operation: 'auth' | 'project' = 'auth'): string {
     if (!(errorValue instanceof AuthApiError)) return 'Tidak dapat terhubung ke Crewbit. Coba lagi.';
@@ -446,7 +462,7 @@
         <p role="status">{prdProblem || (locale === 'en' ? 'Loading…' : 'Memuat…')}</p>
       {:else}
         {#key prd.id}
-          <PrdStudio drafts={prdDrafts} project={selectedProject} {locale} {navigate} {resumePrd} pending={pendingPrd} consume={() => pendingPrd = undefined}
+          <PrdStudio drafts={prdDrafts} project={selectedProject} {locale} {navigate} {resumePrd} openDiscovery={openDiscoveryHistory} pending={pendingPrd} consume={() => pendingPrd = undefined}
             versions={prdVersions} tasks={taskState === 'ready' ? roadmapTasks.length : undefined}
             saved={version => {
               if (prd?.id === version.document_id) prdVersions = [version,...prdVersions.filter(v => v.id !== version.id)];
@@ -536,7 +552,8 @@
   {#if discoveryOpen}
     {#await import('./Discovery.svelte') then {default: Discovery}}
       <Discovery {locale} {theme} {toggleTheme} {toggleLocale} {projects} {navigate}
-        close={closeDiscovery} manual={openManualProject} resumeLast={discoveryResume} />
+        close={closeDiscovery} manual={openManualProject} resumeLast={discoveryResume}
+        openId={discoveryOpenId} openProject={openProvisionedProject} />
     {/await}
   {/if}
 {:else if view === 'loading'}

@@ -10,7 +10,8 @@ use crewbit_store::repo::ProjectStatus;
 use crewbit_store::{LocalStorageState, Project, ProjectRepository};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::path::PathBuf;
+use sqlx::SqliteConnection;
+use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
 
 use crate::app::RequestId;
@@ -173,6 +174,87 @@ async fn get(
     }
 }
 
+/// A local Project to create. Manual and Crew-assisted creation share this one path.
+pub(crate) struct NewProject<'a> {
+    pub name: &'a str,
+    pub slug: &'a str,
+    pub description: Option<&'a str>,
+    pub output_locale: Option<&'a str>,
+    pub template_origin: Option<&'a str>,
+}
+
+pub(crate) enum CreateError {
+    Invalid,
+    Store(crewbit_store::StoreError),
+    Io(std::io::ErrorKind),
+}
+
+impl NewProject<'_> {
+    pub(crate) fn is_valid(&self) -> bool {
+        let name = self.name.trim();
+        !name.is_empty() && name.len() <= 200 && valid_slug(self.slug)
+    }
+}
+
+/// Insert the row and write the storage manifest inside the caller's transaction. Returns the Project and its
+/// directory: the caller removes the directory if its commit fails.
+pub(crate) async fn create_local(
+    tx: &mut SqliteConnection,
+    data_dir: &FsPath,
+    new: &NewProject<'_>,
+) -> Result<(Project, PathBuf), CreateError> {
+    if !new.is_valid() {
+        return Err(CreateError::Invalid);
+    }
+    let name = new.name.trim();
+    let id = format!("proj_{}", uuid::Uuid::new_v4().simple());
+    let relpath = format!("projects/{id}");
+    let absolute = data_dir.join(&relpath);
+    let (manifest, digest) = manifest_digest(&id, new.slug, name);
+    let project = ProjectRepository
+        .create(
+            tx,
+            &id,
+            new.slug,
+            name,
+            new.description,
+            ProjectStatus::Active,
+            new.output_locale,
+            new.template_origin,
+            &relpath,
+            now_ms(),
+        )
+        .await
+        .map_err(CreateError::Store)?;
+    tokio::fs::create_dir_all(&absolute)
+        .await
+        .map_err(|e| CreateError::Io(e.kind()))?;
+    let written = async {
+        tokio::fs::write(absolute.join("manifest.json"), manifest)
+            .await
+            .map_err(|e| CreateError::Io(e.kind()))?;
+        ProjectRepository
+            .set_local_storage(
+                tx,
+                &id,
+                LocalStorageState::Ready,
+                Some(&digest),
+                project.row_version,
+                now_ms(),
+            )
+            .await
+            .map_err(CreateError::Store)
+    }
+    .await;
+    match written {
+        Ok(ready) => Ok((ready, absolute)),
+        Err(error) => {
+            let _ = tokio::fs::remove_dir_all(&absolute).await;
+            Err(error)
+        }
+    }
+}
+
 async fn create(
     State(state): State<ProjectRouteState>,
     Extension(request_id): Extension<RequestId>,
@@ -182,78 +264,37 @@ async fn create(
     if let Err(response) = require_mutation(&state, &headers, &request_id.0).await {
         return response;
     }
-    let name = payload.name.trim();
-    if name.is_empty() || name.len() > 200 || !valid_slug(&payload.slug) {
-        return problem_response(AuthProblem::new(ErrorCode::InvalidRequest, &request_id.0));
-    }
-    let id = format!("proj_{}", uuid::Uuid::new_v4().simple());
-    let relpath = format!("projects/{id}");
-    let absolute = state.data_dir.join(&relpath);
-    let (manifest, digest) = manifest_digest(&id, &payload.slug, name);
+    let internal = || problem_response(AuthProblem::new(ErrorCode::InternalError, &request_id.0));
     let Ok(mut conn) = state.auth.pool().acquire().await else {
-        return problem_response(AuthProblem::new(ErrorCode::InternalError, &request_id.0));
+        return internal();
     };
     let Ok(mut tx) = sqlx::Acquire::begin(&mut conn).await else {
-        return problem_response(AuthProblem::new(ErrorCode::InternalError, &request_id.0));
+        return internal();
     };
-    let project = match ProjectRepository
-        .create(
-            &mut tx,
-            &id,
-            &payload.slug,
-            name,
-            payload.description.as_deref(),
-            ProjectStatus::Active,
-            payload.output_locale.as_deref(),
-            None,
-            &relpath,
-            now_ms(),
-        )
-        .await
-    {
-        Ok(project) => project,
-        Err(error) => return problem_response(store_problem(&error, &request_id.0)),
+    let new = NewProject {
+        name: &payload.name,
+        slug: &payload.slug,
+        description: payload.description.as_deref(),
+        output_locale: payload.output_locale.as_deref(),
+        template_origin: None,
     };
-    if let Err(error) = tokio::fs::create_dir_all(&absolute).await {
-        let _ = tx.rollback().await;
-        return problem_response(AuthProblem::new(
-            if error.kind() == std::io::ErrorKind::PermissionDenied {
-                ErrorCode::Forbidden
-            } else {
-                ErrorCode::InternalError
-            },
-            &request_id.0,
-        ));
-    }
-    if tokio::fs::write(absolute.join("manifest.json"), manifest)
-        .await
-        .is_err()
-    {
-        let _ = tx.rollback().await;
-        let _ = tokio::fs::remove_dir_all(&absolute).await;
-        return problem_response(AuthProblem::new(ErrorCode::InternalError, &request_id.0));
-    }
-    let ready = match ProjectRepository
-        .set_local_storage(
-            &mut tx,
-            &id,
-            LocalStorageState::Ready,
-            Some(&digest),
-            project.row_version,
-            now_ms(),
-        )
-        .await
-    {
-        Ok(project) => project,
+    let (ready, absolute) = match create_local(&mut tx, &state.data_dir, &new).await {
+        Ok(created) => created,
         Err(error) => {
             let _ = tx.rollback().await;
-            let _ = tokio::fs::remove_dir_all(&absolute).await;
-            return problem_response(store_problem(&error, &request_id.0));
+            return problem_response(match error {
+                CreateError::Invalid => AuthProblem::new(ErrorCode::InvalidRequest, &request_id.0),
+                CreateError::Store(e) => store_problem(&e, &request_id.0),
+                CreateError::Io(std::io::ErrorKind::PermissionDenied) => {
+                    AuthProblem::new(ErrorCode::Forbidden, &request_id.0)
+                }
+                CreateError::Io(_) => AuthProblem::new(ErrorCode::InternalError, &request_id.0),
+            });
         }
     };
     if tx.commit().await.is_err() {
         let _ = tokio::fs::remove_dir_all(&absolute).await;
-        return problem_response(AuthProblem::new(ErrorCode::InternalError, &request_id.0));
+        return internal();
     }
     (axum::http::StatusCode::CREATED, Json(ready)).into_response()
 }

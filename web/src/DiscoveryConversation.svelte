@@ -127,7 +127,9 @@
       <div class="dod-empty" data-chat-empty>
         <span class="tile-icon neutral"><Icon name="message-square" size={21} /></span>
         <h4>{en ? 'No messages yet' : 'Belum ada pesan'}</h4>
-        <p>{en
+        <p>{session.state === 'provisioned'
+          ? (en ? 'This Project was created from the brief without a Crew conversation.' : 'Proyek ini dibuat dari brief tanpa percakapan Crew.')
+          : en
           ? 'Write the first message below to start the conversation. Nothing is sent to a model automatically, and opening or restoring this draft never starts inference.'
           : 'Tulis pesan pertama di bawah untuk memulai percakapan. Tidak ada yang dikirim ke model secara otomatis, dan membuka atau melanjutkan draf ini tidak pernah memulai inferensi.'}</p>
       </div>
@@ -239,6 +241,9 @@
     </div>
   {/if}
 
+  {#if session.state === 'provisioned'}
+    <div class="dod-composer"><p class="dod-hint" data-composer-closed>{en ? 'This conversation is closed: the Project was created from it.' : 'Percakapan ini ditutup: Proyek sudah dibuat darinya.'}</p></div>
+  {:else}
   <div class="dod-composer">
     <label class="sr" for="dod-message-input">{en ? 'Message to Crew' : 'Pesan untuk Crew'}</label>
     <textarea id="dod-message-input" data-composer rows="3" maxlength="8000" disabled={sending} bind:value={draft}
@@ -260,4 +265,5 @@
       </button>
     </div>
   </div>
+  {/if}
 </div>

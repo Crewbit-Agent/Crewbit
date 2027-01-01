@@ -98,3 +98,11 @@ Boundary: on macOS, discovery OpenCode runs under `/usr/bin/sandbox-exec` with a
 | Any | Other or unknown Engine | Unknown | Refused: `ENGINE_PLANNING_BOUNDARY_UNVERIFIED` |
 
 A refused Crew Member is never `eligible` or `recommended`, and drafts, briefs and manual Project creation keep working.
+
+## Crew-assisted provisioning boundary (#226, Slice C)
+- Owner session and CSRF; draft ownership is checked before any record is returned.
+- Creating a repository needs its own explicit authorization besides confirmation. No other account, integration, name or visibility is substituted.
+- Brief, Template and previous-Project text is untrusted data: lines are flattened or heading marks stripped, secret-looking content is refused or withheld, and it is never executed or sent to a model.
+- Integration credentials stay in the credential store; the provisioning record holds the integration ID only.
+- Repository names are `owner/name` only (no URLs). Branch protection is not verified, so coding dispatch stays blocked until the SCM rules verify it.
+- Provisioning works on hosts where discovery execution fails closed, because it starts no Engine.

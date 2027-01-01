@@ -4,6 +4,256 @@
  */
 
 export interface paths {
+    "/api/v1/discovery/sessions/{id}/provisioning": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Owner-only: the Project this draft produced and its repository step, or null */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description State */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProvisioningResponse"];
+                    };
+                };
+                /** @description Problem; field_errors[0].code carries the stable provisioning code */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /** Owner-only: create the Project and its PRD from the reviewed brief; idempotent per draft; no Engine or model is contacted */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        config: components["schemas"]["ProvisioningConfig"];
+                        plan_digest: string;
+                        confirm: boolean;
+                        authorize_external?: boolean;
+                    };
+                };
+            };
+            responses: {
+                /** @description Already created by the same confirmation */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProvisioningResponse"];
+                    };
+                };
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProvisioningResponse"];
+                    };
+                };
+                /** @description Problem; field_errors[0].code carries the stable provisioning code */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/discovery/sessions/{id}/provisioning/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Owner-only: exactly what provisioning would write, with the digest to confirm; writes nothing */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ProvisioningConfig"];
+                };
+            };
+            responses: {
+                /** @description Preview */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProvisioningPreview"];
+                    };
+                };
+                /** @description Problem; field_errors[0].code carries the stable provisioning code */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/discovery/sessions/{id}/provisioning/repository": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Owner-only: run, reconcile, adopt or skip the repository step */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        step: "run" | "reconcile" | "adopt" | "skip";
+                        full_name?: string | null;
+                        confirm: boolean;
+                    };
+                };
+            };
+            responses: {
+                /** @description State */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProvisioningResponse"];
+                    };
+                };
+                /** @description Problem; field_errors[0].code carries the stable provisioning code */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/provisioning": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Owner-only: the discovery provenance of a Project, or null */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    project_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description State */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProvisioningResponse"];
+                    };
+                };
+                /** @description Problem; field_errors[0].code carries the stable provisioning code */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/discovery/crew": {
         parameters: {
             query?: never;
@@ -7594,6 +7844,111 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        ProvisioningConfig: {
+            brief_revision: number;
+            name: string;
+            slug: string;
+            description?: string;
+            /** @enum {string} */
+            output_locale: "en" | "id";
+            repository: {
+                /** @constant */
+                action: "none";
+            } | {
+                /** @constant */
+                action: "existing";
+                integration_id: string;
+                full_name: string;
+            } | {
+                /** @constant */
+                action: "new";
+                integration_id: string;
+                full_name: string;
+                private: boolean;
+            };
+        };
+        ProvisioningSkill: {
+            id: string;
+            name: string;
+            revision: number;
+            digest: string;
+        };
+        ProvisioningStartingPoint: {
+            /** @enum {string} */
+            kind: "blank" | "template" | "project";
+            id?: string;
+            name?: string;
+            version?: number;
+            digest?: string;
+            prd_digest?: string | null;
+        };
+        ProvisioningSkipped: {
+            section: string;
+            /** @enum {string} */
+            reason: "BRIEF_TAKES_PRECEDENCE" | "SOURCE_CONTENT_TRUNCATED" | "SOURCE_CONTENT_WITHHELD_SECRET";
+        };
+        ProvisioningOrigins: {
+            [key: string]: {
+                /** @enum {string} */
+                source: "brief" | "template" | "project";
+                section?: string;
+                /** @enum {string} */
+                origin: "owner" | "crew_accepted" | "reused";
+            }[];
+        };
+        ProvisioningPreview: {
+            plan_digest: string;
+            brief_revision: number;
+            brief: components["schemas"]["ProjectBrief"];
+            owner_sections: string[];
+            crew: {
+                id: string;
+                name: string;
+            };
+            skills: components["schemas"]["ProvisioningSkill"][];
+            starting_point: components["schemas"]["ProvisioningStartingPoint"];
+            sections: {
+                [key: string]: string;
+            };
+            provenance: components["schemas"]["ProvisioningOrigins"];
+            skipped: components["schemas"]["ProvisioningSkipped"][];
+        };
+        Provisioning: {
+            session_id: string;
+            project_id: string;
+            brief_revision: number;
+            plan_digest: string;
+            crew_id: string;
+            crew_name: string;
+            skills: components["schemas"]["ProvisioningSkill"][];
+            starting_point: components["schemas"]["ProvisioningStartingPoint"];
+            provenance: {
+                sections: components["schemas"]["ProvisioningOrigins"];
+                skipped: components["schemas"]["ProvisioningSkipped"][];
+            };
+            /** @enum {string} */
+            repo_action: "none" | "existing" | "new";
+            repo_integration_id: string | null;
+            repo_full_name: string | null;
+            repo_private: boolean;
+            /** @enum {string} */
+            repo_state: "none" | "pending" | "running" | "linked" | "failed" | "unknown" | "review" | "skipped";
+            repo_error: string | null;
+            repo_facts: {
+                id?: number;
+                full_name?: string;
+                private?: boolean;
+                default_branch?: string;
+                can_push?: boolean;
+            };
+            created_at: number;
+            updated_at: number;
+            /** @enum {string} */
+            status: "completed" | "repository_pending" | "configuring_repository" | "failed" | "interrupted" | "owner_review_required";
+        };
+        ProvisioningResponse: {
+            provisioning: components["schemas"]["Provisioning"] | null;
+        };
         DiscoveryStartingPoint: {
             /** @enum {string} */
             kind: "blank" | "template" | "project";
@@ -7623,6 +7978,7 @@ export interface components {
             updated_at: number;
         };
         DiscoverySessionSummary: {
+            project_id: string | null;
             id: string;
             crew_id: string;
             title: string;
@@ -7636,7 +7992,7 @@ export interface components {
             created_at: number;
             updated_at: number;
             /** @enum {string} */
-            state: "draft" | "processing" | "ready" | "failed" | "cancelled" | "interrupted" | "ready_for_review";
+            state: "draft" | "processing" | "ready" | "failed" | "cancelled" | "interrupted" | "provisioned" | "ready_for_review";
             crew_name: string;
             latest_turn: components["schemas"]["DiscoveryTurn"] | null;
             message_count: number;
@@ -7683,8 +8039,9 @@ export interface components {
             used_tokens: number;
         };
         DiscoverySessionView: {
+            project_id: string | null;
             /** @enum {string} */
-            state: "draft" | "processing" | "ready" | "failed" | "cancelled" | "interrupted" | "ready_for_review";
+            state: "draft" | "processing" | "ready" | "failed" | "cancelled" | "interrupted" | "provisioned" | "ready_for_review";
             session: components["schemas"]["DiscoverySession"];
             latest_turn: components["schemas"]["DiscoveryTurn"] | null;
             budget: components["schemas"]["DiscoveryBudget"];

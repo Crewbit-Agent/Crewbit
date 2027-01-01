@@ -86,26 +86,6 @@ pub(super) fn exec(
 ) -> Result<String, &'static str> {
     exec_in(binary, args, path, extra_env, Duration::from_secs(3), None)
 }
-/// Like `exec`, with a longer limit, a larger output cap and optional stdin (used for `gh api` calls).
-pub(super) fn exec_data(
-    binary: &str,
-    args: &[&str],
-    path: Option<&std::ffi::OsStr>,
-    extra_env: &[(&str, OsString)],
-    stdin: Option<Vec<u8>>,
-) -> Result<String, &'static str> {
-    run_cmd(
-        binary,
-        args,
-        path,
-        extra_env,
-        Duration::from_secs(30),
-        None,
-        stdin,
-        1024 * 1024,
-        false,
-    )
-}
 fn exec_in(
     binary: &str,
     args: &[&str],
@@ -124,6 +104,25 @@ fn exec_in(
         None,
         16 * 1024,
         false,
+    )
+}
+/// `gh api` with the HTTP status of a refusal classified from its stderr (never returned or logged).
+pub(super) fn exec_gh(
+    args: &[&str],
+    path: Option<&std::ffi::OsStr>,
+    extra_env: &[(&str, OsString)],
+    stdin: Option<Vec<u8>>,
+) -> Result<String, &'static str> {
+    run_cmd(
+        "gh",
+        args,
+        path,
+        extra_env,
+        Duration::from_secs(30),
+        None,
+        stdin,
+        1024 * 1024,
+        true,
     )
 }
 /// Like `exec_in`, but classifies an expired/rejected CLI login from stderr (never returned or logged).
@@ -163,6 +162,18 @@ fn looks_unauthenticated(stderr: &str) -> bool {
     ]
     .iter()
     .any(|m| s.contains(m))
+}
+/// `gh: <message> (HTTP 404)` is how the GitHub CLI reports an API refusal.
+fn gh_http_status(stderr: &str) -> Option<&'static str> {
+    [
+        ("(HTTP 401)", "AUTH_FAILED"),
+        ("(HTTP 403)", "FORBIDDEN"),
+        ("(HTTP 404)", "NOT_FOUND"),
+        ("(HTTP 422)", "VALIDATION_FAILED"),
+        ("(HTTP 429)", "RATE_LIMITED"),
+    ]
+    .into_iter()
+    .find_map(|(marker, code)| stderr.contains(marker).then_some(code))
 }
 #[allow(clippy::too_many_arguments)]
 fn run_cmd(
@@ -244,6 +255,12 @@ fn run_cmd(
     let out = reader.join().unwrap_or_default();
     let err_text = err_reader.join().unwrap_or_default();
     if !status.success() {
+        if classify_auth
+            && binary == "gh"
+            && let Some(code) = gh_http_status(&err_text)
+        {
+            return Err(code);
+        }
         if classify_auth && looks_unauthenticated(&err_text) {
             return Err("EXECUTION_AUTH_FAILED");
         }

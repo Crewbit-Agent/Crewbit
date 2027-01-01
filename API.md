@@ -344,3 +344,17 @@ Owner session on every route, CSRF on every change. Base `/api/v1/discovery`; sh
 | `POST /sessions/{id}/brief/accept`, `/reject` | apply named sections (`overwrite_owner_edits` to replace owner-written ones) or discard |
 
 A refusal carries its stable code in `field_errors[0].code` (for example `ENGINE_PLANNING_BOUNDARY_UNVERIFIED`, `CREW_BUSY`, `DISCOVERY_BUDGET_EXHAUSTED`, `OWNER_EDIT_CONFLICT`).
+
+### Crew-assisted Project provisioning (#226, Slice C)
+Owner session on every route, CSRF on every change. Shapes in `contracts/openapi.json`. No route contacts an Engine, Brain or model.
+
+| Route | Purpose |
+|---|---|
+| `POST /api/v1/discovery/sessions/{id}/provisioning/preview` | compute what would be written from the persisted draft and the given configuration; returns `plan_digest`; writes nothing |
+| `POST /api/v1/discovery/sessions/{id}/provisioning` | create the Project, its PRD and the link (`config`, `plan_digest`, `confirm`; `authorize_external` for a new repository). `201` on creation, `200` when the same digest is repeated |
+| `GET /api/v1/discovery/sessions/{id}/provisioning` | stored outcome and status |
+| `POST /api/v1/discovery/sessions/{id}/provisioning/repository` | `step` = `run`, `reconcile`, `adopt` (with `full_name`) or `skip`; needs `confirm` |
+| `GET /api/v1/projects/{project_id}/provisioning` | provenance for a Project created from discovery, or `null` |
+
+Confirmation binds to the digest of the session, brief revision, configuration, repository plan, Crew Member, Skills, starting point and resulting PRD sections. Any change yields `REVIEW_STALE` or `BRIEF_REVISION_CONFLICT`. A draft creates at most one Project (`ALREADY_PROVISIONED`), and afterwards refuses changes with `SESSION_PROVISIONED`. Other codes include `SLUG_TAKEN`, `TURN_ACTIVE`, `EXTERNAL_AUTHORIZATION_REQUIRED`, `REPOSITORY_INTEGRATION_UNAVAILABLE` and `SKILL_NOT_ASSIGNED`.
+Status is derived from stored state: `completed`, `repository_pending`, `configuring_repository`, `failed`, `interrupted`, `owner_review_required`.

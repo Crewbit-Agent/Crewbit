@@ -303,3 +303,15 @@ Needs configured OpenCode Engine, Brain and Crew Member, and spends provider tok
 6. Ask the Crew to create a repository or write a file. It must be unable to.
 7. Cancel a running turn; restart the server during another: states `cancelled` and `interrupted`, no re-run.
 Record results here. Fixture tests do not count as any of these steps.
+
+## Crew-assisted Project creation live acceptance runbook (#226, Slice C) — owner-run, NOT performed
+Follows the discovery runbook above, on macOS with real OpenCode, Brain and Model. Repository steps write to real GitHub and need the owner's authorization and a disposable repository name.
+1. Hold a real discovery conversation; record Crew Member, Engine, Brain and Model from the turn.
+2. Accept and edit the brief; open **Review and create**; check confirmed decisions and recommendations are separate.
+3. Edit the brief after review: the confirmation must be withdrawn.
+4. Create without a repository. Expect one Project, PRD Studio open with the approved content and unsupported sections empty, and no new provider usage.
+5. Open **Discovery conversation** from PRD Studio: history is read-only, usage unchanged.
+6. On a second draft, link an existing repository; verify GitHub shows no change.
+7. On a third draft, create a new private repository; verify name, visibility and that it is empty.
+8. Restart the server during repository creation on a further draft: expect `interrupted`, then reconcile without a second repository.
+Linux discovery execution remains an unresolved release requirement.

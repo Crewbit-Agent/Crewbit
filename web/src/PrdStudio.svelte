@@ -3,7 +3,7 @@
   import Icon from './Icon.svelte';
   import DialogClose from './DialogClose.svelte';
   import PrdMarkdown from './PrdMarkdown.svelte';
-  import {AuthApiError,writePrd,type Project,type PrdVersion} from './lib/api/auth';
+  import {AuthApiError,apiRequest,writePrd,type Project,type PrdVersion} from './lib/api/auth';
 
   export let project:Project;
   export let locale:'en'|'id';
@@ -15,6 +15,10 @@
   export let pending:{project:string;base:string;fields:Record<string,string>}|undefined;
   export let resumePrd:(project:string,base:string,fields?:Record<string,string>)=>void;
   export let consume:()=>void;
+  export let openDiscovery:(sessionId:string)=>void;
+
+  // Context from the discovery this Project was created from, if any.
+  let discoveryId = '';
 
   const sections = [
     ['overview','Overview','Ringkasan'],['requirements','Requirements','Persyaratan'],
@@ -50,6 +54,9 @@
   $: document.body.classList.toggle('studio-focus',focus);
 
   onMount(() => {
+    void apiRequest<{provisioning:{session_id:string}|null}>('/api/v1/projects/'+encodeURIComponent(project.id)+'/provisioning')
+      .then(r => { discoveryId = r.provisioning?.session_id ?? ''; })
+      .catch(() => { /* the link is optional context; the document stays usable */ });
     const buffered = drafts.get(project.id);
     const recovery = pending?.project === project.id ? pending : buffered;
     if (recovery) {
@@ -174,6 +181,9 @@
     {/if}
   </div>
   <div class="od-cluster g8">
+    {#if discoveryId}
+      <button class="btn secondary compact" data-action="prdDiscovery" disabled={busy || dirty} on:click={() => openDiscovery(discoveryId)}><Icon name="message-square" size={15} /><span>{en ? 'Discovery conversation' : 'Percakapan discovery'}</span></button>
+    {/if}
     {#if current || editing}
       <button class="ib" data-action="exportDoc" aria-label={en ? 'Export Markdown' : 'Ekspor Markdown'} on:click={download}><Icon name="download" /></button>
       <button class="ib" data-action="focusStudio" aria-label={en ? 'Focus mode' : 'Mode fokus'} aria-pressed={focus} on:click={() => focus=!focus}><Icon name={focus ? 'minimize-2' : 'maximize-2'} /></button>
@@ -255,12 +265,13 @@
           <div class="od-row between wrap g12"><h2>{active[lang]}</h2>
             {#if editing}<button class="btn secondary compact" data-action="reviseDoc" disabled><Icon name="wand-sparkles" /><span>{en ? 'Suggest revision' : 'Usulkan revisi'}</span></button>{/if}
           </div>
+          {#if discoveryId && !fields[active[0]]?.trim()}<p class="muted" data-section-unspecified>{en ? 'Not specified during discovery. Further planning is required.' : 'Belum ditentukan saat discovery. Perlu perencanaan lanjutan.'}</p>{/if}
           <div class={'editor-area '+view}>
             {#if view!=='preview'}
               <div class="od-stack g8">
                 <div class="od-cluster g4 format-bar">
                   {#each [['heading','## ','','Heading','Judul'],['bold','**','**','Bold','Tebal'],['bullet','- ','','List','Daftar'],['codeBlock','```\n','\n```','Code','Kode']] as choice,i (choice[0])}
-                    <button class="ib compact" disabled={busy} data-action="insertMd" data-value={choice[0]} aria-label={choice[lang+2]} title={choice[lang+2]} on:click={() => insert(choice[1]!,choice[2]!)}>
+                    <button class="ib compact" disabled={busy} data-action="insertMd" data-value={choice[0]} aria-label={(i===0 ? 'H₂ ' : '')+choice[lang+2]} title={choice[lang+2]} on:click={() => insert(choice[1]!,choice[2]!)}>
                       {#if i===0}H₂{:else if i===1}<b>B</b>{:else}<Icon name={i===2 ? 'list' : 'code-xml'} />{/if}
                     </button>
                   {/each}

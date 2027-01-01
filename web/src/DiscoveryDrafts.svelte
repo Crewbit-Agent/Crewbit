@@ -100,9 +100,11 @@
               <button type="button" class="btn primary compact" data-action="dodOpenDraft" data-id={item.id} on:click={() => open(item)}>
                 <Icon name="message-square" size={15} /><span>{en ? 'Open draft' : 'Buka draf'}</span>
               </button>
-              <button type="button" class="btn secondary compact danger" data-action="dodDeleteDraft" data-id={item.id} on:click={() => remove(item)}>
-                <Icon name="trash-2" size={15} /><span>{en ? 'Delete' : 'Hapus'}</span>
-              </button>
+              {#if item.state !== 'provisioned'}
+                <button type="button" class="btn secondary compact danger" data-action="dodDeleteDraft" data-id={item.id} on:click={() => remove(item)}>
+                  <Icon name="trash-2" size={15} /><span>{en ? 'Delete' : 'Hapus'}</span>
+                </button>
+              {/if}
             </div>
           </article>
         {/each}

@@ -6,6 +6,274 @@
     "description": "T03-A: adds owner authentication endpoints. Remaining product endpoints in API.md are planned, not implemented."
   },
   "paths": {
+    "/api/v1/discovery/sessions/{id}/provisioning": {
+      "get": {
+        "summary": "Owner-only: the Project this draft produced and its repository step, or null",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "State",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProvisioningResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem; field_errors[0].code carries the stable provisioning code",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Owner-only: create the Project and its PRD from the reviewed brief; idempotent per draft; no Engine or model is contacted",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "config",
+                  "plan_digest",
+                  "confirm"
+                ],
+                "properties": {
+                  "config": {
+                    "$ref": "#/components/schemas/ProvisioningConfig"
+                  },
+                  "plan_digest": {
+                    "type": "string"
+                  },
+                  "confirm": {
+                    "type": "boolean"
+                  },
+                  "authorize_external": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProvisioningResponse"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Already created by the same confirmation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProvisioningResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem; field_errors[0].code carries the stable provisioning code",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/discovery/sessions/{id}/provisioning/preview": {
+      "post": {
+        "summary": "Owner-only: exactly what provisioning would write, with the digest to confirm; writes nothing",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProvisioningConfig"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Preview",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProvisioningPreview"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem; field_errors[0].code carries the stable provisioning code",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/discovery/sessions/{id}/provisioning/repository": {
+      "post": {
+        "summary": "Owner-only: run, reconcile, adopt or skip the repository step",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "step",
+                  "confirm"
+                ],
+                "properties": {
+                  "step": {
+                    "type": "string",
+                    "enum": [
+                      "run",
+                      "reconcile",
+                      "adopt",
+                      "skip"
+                    ]
+                  },
+                  "full_name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "confirm": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "State",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProvisioningResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem; field_errors[0].code carries the stable provisioning code",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project_id}/provisioning": {
+      "get": {
+        "summary": "Owner-only: the discovery provenance of a Project, or null",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "State",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProvisioningResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem; field_errors[0].code carries the stable provisioning code",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/discovery/crew": {
       "get": {
         "summary": "Owner-only: Crew Members with discovery eligibility; none is preselected",
@@ -8751,6 +9019,459 @@
       }
     },
     "schemas": {
+      "ProvisioningConfig": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "brief_revision",
+          "name",
+          "slug",
+          "output_locale",
+          "repository"
+        ],
+        "properties": {
+          "brief_revision": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "output_locale": {
+            "type": "string",
+            "enum": [
+              "en",
+              "id"
+            ]
+          },
+          "repository": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "action"
+                ],
+                "properties": {
+                  "action": {
+                    "const": "none"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "action",
+                  "integration_id",
+                  "full_name"
+                ],
+                "properties": {
+                  "action": {
+                    "const": "existing"
+                  },
+                  "integration_id": {
+                    "type": "string"
+                  },
+                  "full_name": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "action",
+                  "integration_id",
+                  "full_name",
+                  "private"
+                ],
+                "properties": {
+                  "action": {
+                    "const": "new"
+                  },
+                  "integration_id": {
+                    "type": "string"
+                  },
+                  "full_name": {
+                    "type": "string"
+                  },
+                  "private": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      "ProvisioningSkill": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "revision",
+          "digest"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer"
+          },
+          "digest": {
+            "type": "string"
+          }
+        }
+      },
+      "ProvisioningStartingPoint": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "blank",
+              "template",
+              "project"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "digest": {
+            "type": "string"
+          },
+          "prd_digest": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ProvisioningSkipped": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "section",
+          "reason"
+        ],
+        "properties": {
+          "section": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "BRIEF_TAKES_PRECEDENCE",
+              "SOURCE_CONTENT_TRUNCATED",
+              "SOURCE_CONTENT_WITHHELD_SECRET"
+            ]
+          }
+        }
+      },
+      "ProvisioningOrigins": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source",
+              "origin"
+            ],
+            "properties": {
+              "source": {
+                "type": "string",
+                "enum": [
+                  "brief",
+                  "template",
+                  "project"
+                ]
+              },
+              "section": {
+                "type": "string"
+              },
+              "origin": {
+                "type": "string",
+                "enum": [
+                  "owner",
+                  "crew_accepted",
+                  "reused"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "ProvisioningPreview": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "plan_digest",
+          "brief_revision",
+          "brief",
+          "owner_sections",
+          "crew",
+          "skills",
+          "starting_point",
+          "sections",
+          "provenance",
+          "skipped"
+        ],
+        "properties": {
+          "plan_digest": {
+            "type": "string"
+          },
+          "brief_revision": {
+            "type": "integer"
+          },
+          "brief": {
+            "$ref": "#/components/schemas/ProjectBrief"
+          },
+          "owner_sections": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "crew": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "name"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            }
+          },
+          "skills": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProvisioningSkill"
+            }
+          },
+          "starting_point": {
+            "$ref": "#/components/schemas/ProvisioningStartingPoint"
+          },
+          "sections": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/ProvisioningOrigins"
+          },
+          "skipped": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProvisioningSkipped"
+            }
+          }
+        }
+      },
+      "Provisioning": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "session_id",
+          "project_id",
+          "brief_revision",
+          "plan_digest",
+          "crew_id",
+          "crew_name",
+          "skills",
+          "starting_point",
+          "provenance",
+          "repo_action",
+          "repo_integration_id",
+          "repo_full_name",
+          "repo_private",
+          "repo_state",
+          "repo_error",
+          "repo_facts",
+          "created_at",
+          "updated_at",
+          "status"
+        ],
+        "properties": {
+          "session_id": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "brief_revision": {
+            "type": "integer"
+          },
+          "plan_digest": {
+            "type": "string"
+          },
+          "crew_id": {
+            "type": "string"
+          },
+          "crew_name": {
+            "type": "string"
+          },
+          "skills": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProvisioningSkill"
+            }
+          },
+          "starting_point": {
+            "$ref": "#/components/schemas/ProvisioningStartingPoint"
+          },
+          "provenance": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "sections",
+              "skipped"
+            ],
+            "properties": {
+              "sections": {
+                "$ref": "#/components/schemas/ProvisioningOrigins"
+              },
+              "skipped": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ProvisioningSkipped"
+                }
+              }
+            }
+          },
+          "repo_action": {
+            "type": "string",
+            "enum": [
+              "none",
+              "existing",
+              "new"
+            ]
+          },
+          "repo_integration_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "repo_full_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "repo_private": {
+            "type": "boolean"
+          },
+          "repo_state": {
+            "type": "string",
+            "enum": [
+              "none",
+              "pending",
+              "running",
+              "linked",
+              "failed",
+              "unknown",
+              "review",
+              "skipped"
+            ]
+          },
+          "repo_error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "repo_facts": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [],
+            "properties": {
+              "id": {
+                "type": "integer"
+              },
+              "full_name": {
+                "type": "string"
+              },
+              "private": {
+                "type": "boolean"
+              },
+              "default_branch": {
+                "type": "string"
+              },
+              "can_push": {
+                "type": "boolean"
+              }
+            }
+          },
+          "created_at": {
+            "type": "integer"
+          },
+          "updated_at": {
+            "type": "integer"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "completed",
+              "repository_pending",
+              "configuring_repository",
+              "failed",
+              "interrupted",
+              "owner_review_required"
+            ]
+          }
+        }
+      },
+      "ProvisioningResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "provisioning"
+        ],
+        "properties": {
+          "provisioning": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Provisioning"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "DiscoveryStartingPoint": {
         "type": "object",
         "additionalProperties": false,
@@ -8861,6 +9582,7 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
+          "project_id",
           "id",
           "crew_id",
           "title",
@@ -8881,6 +9603,7 @@
           "budget"
         ],
         "properties": {
+          "project_id": {"type": ["string", "null"]},
           "id": {
             "type": "string"
           },
@@ -8929,7 +9652,7 @@
               "failed",
               "cancelled",
               "interrupted",
-              "ready_for_review"
+              "provisioned", "ready_for_review"
             ]
           },
           "crew_name": {
@@ -9140,12 +9863,14 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
+          "project_id",
           "state",
           "session",
           "latest_turn",
           "budget"
         ],
         "properties": {
+          "project_id": {"type": ["string", "null"]},
           "state": {
             "type": "string",
             "enum": [
@@ -9155,7 +9880,7 @@
               "failed",
               "cancelled",
               "interrupted",
-              "ready_for_review"
+              "provisioned", "ready_for_review"
             ]
           },
           "session": {

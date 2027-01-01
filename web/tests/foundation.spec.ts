@@ -21,6 +21,7 @@ import {registerModalTests} from './modals';
 import {registerBannerTests} from './banners';
 import {registerIntegrationRuntimeTests} from './integration-runtime';
 import {registerDiscoveryUiTests} from './discovery-ui';
+import {registerProvisioningUiTests} from './provisioning-ui';
 import {registerIsolationGuard} from './isolation';
 import { settled } from './settle';
 import {registerRecruitmentUiTests, registerRecruitmentVisualTests} from './recruitment-ui';
@@ -1293,6 +1294,7 @@ registerModalTests();
 registerBannerTests();
 registerIntegrationRuntimeTests();
 registerDiscoveryUiTests();
+registerProvisioningUiTests();
 
 test('system: inbox persistence, manual registry and scoped appearance revision',async({page,request,baseURL})=>{
   const {projectId,headers,origin}=await libraryFixture(page,baseURL!,'system');

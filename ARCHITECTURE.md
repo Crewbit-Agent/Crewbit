@@ -337,4 +337,25 @@ Planning before a Project exists. No placeholder Project or Task is created.
 - **Execution boundary:** macOS OpenCode discovery runs under deny-default Seatbelt with canonical binary/runtime allowlists, outside filesystem and external network denial, and loopback-only transport. Codex and unverified Engines fail closed. Non-macOS hosts report `ENGINE_PLANNING_BOUNDARY_UNVERIFIED`.
 - **UI:** lazy Create Project chooser offers Create with Crew or unchanged Create Manually. Discovery dialog provides actual Crew eligibility and authorized Skill selection, saved drafts, conversation, cancel/retry, editable brief, proposal accept/reject, stale revision handling, budget edits, source limitations, repository intent and compact pane switching. Opening/restoring reads stored state only; it never starts inference. Crew text renders as plain text.
 - **No streaming:** reply stores when Engine finishes. Idle drafts run nothing. Project/repository/Issue/branch/PR provisioning remains outside this slice.
-- **Not in Slice B:** Project creation, GitHub provisioning, PRD Studio handoff.
+- **Creation:** Project creation, repository provisioning and the PRD Studio handoff are Slice C, below.
+
+## Crew-assisted Project provisioning (#226, Slice C)
+Discovery draft → brief → owner review → configuration → provisioning → PRD Studio.
+- **One creation service.** Manual and Crew-assisted creation both call `create_local`, so slug, validation and workspace rules are shared. Manual creation is unchanged and needs no Crew, Engine or Brain.
+- **Atomic local step.** Project, PRD version 1, `project_provisionings` link and audit row are one `BEGIN IMMEDIATE` transaction. The draft is the idempotency key.
+- **Deterministic PRD mapping** (no model). The brief wins; a starting point only fills a section the brief left empty, or is appended to the overview as labelled reference; unsupported sections stay empty. Crew recommendations are labelled "not approved". Wiki Codebase, Roadmap and Tasks are separate modules: nothing is created in them and milestones remain PRD text.
+
+| PRD section | Brief content |
+|---|---|
+| overview | description, problem, vision, users, objectives, milestones, risks, assumptions, dependencies, open questions, next steps, recommendations |
+| requirements | confirmed decisions, functional, non-functional, constraints, exclusions |
+| core_features | features with priority and behaviour |
+| architecture | architecture, platforms, deployment, integrations |
+| tech_stack | technology |
+| acceptance_criteria | success criteria |
+| user_flow, database_schema, security_requirements, performance_budget, testing_strategy | starting point only, otherwise empty |
+
+- **Starting points.** Template: latest version markdown, by heading. Previous Project: its description and current PRD sections only. Sources are read, never modified; no credentials, sessions, integration or SCM configuration, permissions, jobs, budgets or repository files are copied; secret-looking content is withheld.
+- **Crew and Skills** are recorded as provenance. Crewbit has no Project membership for Crew yet; nothing is assigned, granted, scheduled or made autonomous.
+- **Discovery history** stays on the session (conversation, brief revisions, attribution and usage) and is reached from PRD Studio by persisted IDs. It is not copied into the PRD or into Project usage.
+- **Repository step** runs detached after the local commit, because GitHub cannot be atomic with SQLite. A restart marks an open attempt `unknown`. An ambiguous creation is never replayed: Crewbit reads GitHub, and an existing repository is linked only by the owner. A linked connection is stored with `policy_verified = 0`. Crewbit creates no commit, branch, issue, pull request or protection rule, and never deletes a repository.

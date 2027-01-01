@@ -37,6 +37,49 @@ fn convert_sections(value: &serde_json::Value) -> Result<(serde_json::Value, ser
     Ok((sections.into(), legacy.into()))
 }
 
+/// Append one immutable schema-2 snapshot and move the document head; the caller owns the transaction.
+async fn insert_version(
+    conn: &mut SqliteConnection,
+    document_id: &str,
+    sections: serde_json::Value,
+    legacy_id: Option<String>,
+    preserved: serde_json::Value,
+    source: &str,
+    now: i64,
+) -> Result<PrdVersion> {
+    let version_no: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(MAX(version_no),0)+1 FROM prd_versions WHERE document_id=?1",
+    )
+    .bind(document_id)
+    .fetch_one(&mut *conn)
+    .await?;
+    let raw = serde_json::to_vec(&sections)
+        .map_err(|e| StoreError::Invalid(format!("PRD sections: {e}")))?;
+    let mut h = Sha256::new();
+    h.update(b"crewbit:prd:v2:");
+    h.update(&raw);
+    h.update(preserved.to_string().as_bytes());
+    let digest = format!("{:x}", h.finalize());
+    let id = uuid::Uuid::new_v4().to_string();
+    sqlx::query("INSERT INTO prd_versions(id,document_id,version_no,sections_json,digest,source,created_at) VALUES(?1,?2,?3,?4,?5,?6,?7)")
+        .bind(&id).bind(document_id).bind(version_no).bind(String::from_utf8_lossy(&raw).to_string()).bind(&digest).bind(source).bind(now).execute(&mut *conn).await?;
+    sqlx::query("INSERT INTO prd_version_schema(version_id,schema_version,legacy_id,preserved_json) VALUES(?,2,?,?)").bind(&id).bind(&legacy_id).bind(preserved.to_string()).execute(&mut *conn).await?;
+    sqlx::query("UPDATE prd_documents SET current_version_id=?2,status='draft',updated_at=?3,row_version=row_version+1 WHERE id=?1").bind(document_id).bind(&id).bind(now).execute(&mut *conn).await?;
+    Ok(PrdVersion {
+        id,
+        document_id: document_id.to_owned(),
+        version_no,
+        sections,
+        schema_version: 2,
+        legacy_id,
+        preserved,
+        digest,
+        source: source.to_owned(),
+        approved_at: None,
+        created_at: now,
+    })
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
 pub struct PrdDocument {
     pub id: String,
@@ -170,38 +213,58 @@ impl PrdRepository {
                     .or_insert_with(|| serde_json::Value::String(String::new()));
             }
         }
-        let version_no: i64 = sqlx::query_scalar(
-            "SELECT COALESCE(MAX(version_no),0)+1 FROM prd_versions WHERE document_id=?1",
-        )
-        .bind(document_id)
-        .fetch_one(&mut *conn)
-        .await?;
-        let raw = serde_json::to_vec(&sections)
-            .map_err(|e| StoreError::Invalid(format!("PRD sections: {e}")))?;
-        let mut h = Sha256::new();
-        h.update(b"crewbit:prd:v2:");
-        h.update(&raw);
-        h.update(preserved.to_string().as_bytes());
-        let digest = format!("{:x}", h.finalize());
-        let id = uuid::Uuid::new_v4().to_string();
-        sqlx::query("INSERT INTO prd_versions(id,document_id,version_no,sections_json,digest,source,created_at) VALUES(?1,?2,?3,?4,?5,?6,?7)")
-            .bind(&id).bind(document_id).bind(version_no).bind(String::from_utf8_lossy(&raw).to_string()).bind(&digest).bind(source).bind(now).execute(&mut *conn).await?;
-        sqlx::query("INSERT INTO prd_version_schema(version_id,schema_version,legacy_id,preserved_json) VALUES(?,2,?,?)").bind(&id).bind(&legacy_id).bind(preserved.to_string()).execute(&mut *conn).await?;
-        sqlx::query("UPDATE prd_documents SET current_version_id=?2,status='draft',updated_at=?3,row_version=row_version+1 WHERE id=?1").bind(document_id).bind(&id).bind(now).execute(&mut *conn).await?;
-        tx.commit().await?;
-        Ok(PrdVersion {
-            id,
-            document_id: document_id.to_owned(),
-            version_no,
+        let version = insert_version(
+            conn,
+            document_id,
             sections,
-            schema_version: 2,
             legacy_id,
             preserved,
-            digest,
-            source: source.to_owned(),
-            approved_at: None,
-            created_at: now,
-        })
+            source,
+            now,
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(version)
+    }
+
+    /// Create the PRD of a new project with its first version, inside the caller's transaction.
+    ///
+    /// # Errors
+    /// Validation, a conflict when the project already has a PRD, or query errors.
+    pub async fn initialize(
+        &self,
+        conn: &mut SqliteConnection,
+        project_id: &str,
+        title: &str,
+        sections: &serde_json::Value,
+        source: &str,
+        now: i64,
+    ) -> Result<PrdVersion> {
+        validate_sections(sections)?;
+        let mut sections = sections.clone();
+        if let Some(fields) = sections.as_object_mut() {
+            for key in PRD_SECTION_KEYS {
+                fields
+                    .entry(key)
+                    .or_insert_with(|| serde_json::Value::String(String::new()));
+            }
+        }
+        let id = format!("prd_{}", uuid::Uuid::new_v4().simple());
+        let made = sqlx::query("INSERT OR IGNORE INTO prd_documents(id,project_id,title,status,created_at,updated_at) VALUES(?1,?2,?3,'draft',?4,?4)")
+            .bind(&id).bind(project_id).bind(title).bind(now).execute(&mut *conn).await?;
+        if made.rows_affected() == 0 {
+            return Err(StoreError::Conflict("PRD_ALREADY_EXISTS".into()));
+        }
+        insert_version(
+            conn,
+            &id,
+            sections,
+            None,
+            serde_json::json!({}),
+            source,
+            now,
+        )
+        .await
     }
     /// # Errors
     /// Returns not-found or conflict when the expected version is stale.
