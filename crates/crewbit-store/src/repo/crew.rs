@@ -9,6 +9,7 @@ use super::crew_compat;
 use crate::error::StoreError;
 use serde::Serialize;
 use sqlx::{Connection, SqlitePool};
+use std::collections::{HashMap, HashSet};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Who performs an operation. Crew actors never receive owner capabilities; the server derives this from the
@@ -270,6 +271,37 @@ fn text(v: &str, field: &'static str, min: usize, max: usize) -> R<String> {
 }
 
 pub struct CrewRepository;
+
+/// Rows that derivation reads, loaded once per request.
+struct Refs {
+    integrations: HashMap<String, RefRow>,
+    /// Selected models that the integration actually discovered.
+    models: HashSet<(String, String)>,
+}
+struct RefRow {
+    kind: String,
+    enabled: bool,
+    status: String,
+    config_json: String,
+    details_json: String,
+}
+impl Refs {
+    /// Same rule as [`CrewRepository::model_known`]: discovered, or the one the owner configured.
+    fn model_known(&self, integration: &str, model: &str) -> bool {
+        self.models
+            .contains(&(integration.to_owned(), model.to_owned()))
+            || self.integrations.get(integration).is_some_and(|i| {
+                serde_json::from_str::<serde_json::Value>(&i.config_json)
+                    .is_ok_and(|v| v["model"].as_str() == Some(model))
+            })
+    }
+}
+#[derive(sqlx::FromRow)]
+struct SkillOf {
+    crew_id: String,
+    #[sqlx(flatten)]
+    skill: AssignedSkill,
+}
 
 impl CrewRepository {
     async fn audit(
@@ -1112,32 +1144,14 @@ impl CrewRepository {
         Ok(())
     }
 
-    async fn skills_of(c: &mut sqlx::SqliteConnection, id: &str) -> R<Vec<AssignedSkill>> {
-        Ok(sqlx::query_as(
-            "SELECT cs.skill_id,s.slug,r.title AS name,s.origin,s.enabled,cs.pinned_revision,cs.pinned_digest,
-                    s.current_revision,(s.current_revision<>cs.pinned_revision) AS stale,cs.assigned_at
-             FROM crew_member_skills cs JOIN skills s ON s.id=cs.skill_id
-             JOIN skill_revisions r ON r.skill_id=s.id AND r.revision=s.current_revision
-             WHERE cs.crew_id=? ORDER BY r.title COLLATE NOCASE,s.id",
-        )
-        .bind(id).fetch_all(c).await?)
-    }
-
     /// Truthful configuration readiness. `ready` needs an enabled Engine whose integration records verified execution
     /// and a verified Brain with a known model (or an engine-managed Brain); detection alone is never enough.
-    ///
-    /// # Errors
-    /// Storage failures.
-    pub async fn readiness(
-        c: &mut sqlx::SqliteConnection,
-        m: &CrewMember,
-        skills: &[AssignedSkill],
-    ) -> R<Readiness> {
+    fn readiness(refs: &Refs, m: &CrewMember, skills: &[AssignedSkill]) -> Readiness {
         if !m.enabled || m.archived_at.is_some() {
-            return Ok(Readiness {
+            return Readiness {
                 state: "disabled",
                 reasons: vec![],
-            });
+            };
         }
         let mut missing = vec![];
         let mut unavailable = vec![];
@@ -1149,25 +1163,19 @@ impl CrewRepository {
             }),
             Some(id) => {
                 draft = false;
-                let row: Option<(bool, String, String)> = sqlx::query_as(
-                    "SELECT enabled,status,details_json FROM integrations WHERE id=?",
-                )
-                .bind(id)
-                .fetch_optional(&mut *c)
-                .await?;
-                match row {
+                match refs.integrations.get(id) {
                     None => unavailable.push(Reason {
                         code: "ENGINE_INTEGRATION_MISSING",
                         fix: "integrations",
                     }),
-                    Some((false, ..)) => unavailable.push(Reason {
+                    Some(e) if !e.enabled => unavailable.push(Reason {
                         code: "ENGINE_DISABLED",
                         fix: "integrations",
                     }),
-                    Some((_, status, details)) => {
-                        let ok = serde_json::from_str::<serde_json::Value>(&details)
+                    Some(e) => {
+                        let ok = serde_json::from_str::<serde_json::Value>(&e.details_json)
                             .is_ok_and(|d| d["execution_ready"] == true);
-                        if status == "unavailable" {
+                        if e.status == "unavailable" {
                             unavailable.push(Reason {
                                 code: "ENGINE_UNAVAILABLE",
                                 fix: "integrations",
@@ -1197,7 +1205,7 @@ impl CrewRepository {
             }
             (_, Some(id), model) => {
                 draft = false;
-                match Self::integration_info(c, id).await? {
+                match refs.integrations.get(id) {
                     None => unavailable.push(Reason {
                         code: "BRAIN_INTEGRATION_MISSING",
                         fix: "integrations",
@@ -1219,7 +1227,7 @@ impl CrewRepository {
                             code: "BRAIN_MODEL_NOT_SELECTED",
                             fix: "crew",
                         }),
-                        Some(mo) if !Self::model_known(c, id, mo).await? => {
+                        Some(mo) if !refs.model_known(id, mo) => {
                             unavailable.push(Reason {
                                 code: "BRAIN_MODEL_REMOVED",
                                 fix: "crew",
@@ -1234,10 +1242,7 @@ impl CrewRepository {
                 fix: "crew",
             }),
         }
-        if Self::compatibility(c, m)
-            .await?
-            .is_some_and(|k| k.state == "incompatible")
-        {
+        if Self::compatibility(refs, m).is_some_and(|k| k.state == "incompatible") {
             missing.push(Reason {
                 code: "ENGINE_BRAIN_INCOMPATIBLE",
                 fix: "crew",
@@ -1251,21 +1256,21 @@ impl CrewRepository {
         }
         if !unavailable.is_empty() {
             unavailable.extend(missing);
-            return Ok(Readiness {
+            return Readiness {
                 state: "unavailable",
                 reasons: unavailable,
-            });
+            };
         }
         if missing.is_empty() {
-            return Ok(Readiness {
+            return Readiness {
                 state: "ready",
                 reasons: vec![],
-            });
+            };
         }
-        Ok(Readiness {
+        Readiness {
             state: if draft { "draft" } else { "incomplete" },
             reasons: missing,
-        })
+        }
     }
 
     /// Registry verdict for every enabled Engine instance against every enabled Brain instance (the backend's
@@ -1298,50 +1303,39 @@ impl CrewRepository {
     }
 
     /// Compatibility of the primary Engine/Brain pair from the registry (documented/observed, not assumed).
-    async fn compatibility(
-        conn: &mut sqlx::SqliteConnection,
-        m: &CrewMember,
-    ) -> R<Option<crew_compat::Compat>> {
-        let (Some(engine_id), Some(brain_id)) = (&m.engine_integration_id, &m.brain_integration_id)
-        else {
-            return Ok(None);
-        };
-        let (Some(engine), Some(brain)) = (
-            Self::integration_info(conn, engine_id).await?,
-            Self::integration_info(conn, brain_id).await?,
-        ) else {
-            return Ok(None);
-        };
+    fn compatibility(refs: &Refs, m: &CrewMember) -> Option<crew_compat::Compat> {
+        let engine = refs.integrations.get(m.engine_integration_id.as_ref()?)?;
+        let brain = refs.integrations.get(m.brain_integration_id.as_ref()?)?;
         let proto = crew_compat::protocol_of(&brain.kind, &brain.config_json);
-        Ok(Some(crew_compat::evaluate(&engine.kind, proto, false)))
+        Some(crew_compat::evaluate(&engine.kind, proto, false))
     }
 
-    async fn fallback_state(c: &mut sqlx::SqliteConnection, m: &CrewMember) -> R<FallbackState> {
+    fn fallback_state(refs: &Refs, m: &CrewMember) -> FallbackState {
         const OFF: FallbackState = FallbackState {
             state: "off",
             code: None,
         };
         if !m.fallback_enabled {
-            return Ok(OFF);
+            return OFF;
         }
         let bad = |code| FallbackState {
             state: "unavailable",
             code: Some(code),
         };
         let (Some(id), Some(model)) = (&m.fallback_brain_integration_id, &m.fallback_model) else {
-            return Ok(bad("FALLBACK_INCOMPLETE"));
+            return bad("FALLBACK_INCOMPLETE");
         };
-        let Some(b) = Self::integration_info(c, id).await? else {
-            return Ok(bad("FALLBACK_BRAIN_MISSING"));
+        let Some(b) = refs.integrations.get(id) else {
+            return bad("FALLBACK_BRAIN_MISSING");
         };
         if !b.enabled || b.status != "connected" {
-            return Ok(bad("FALLBACK_BRAIN_UNAVAILABLE"));
+            return bad("FALLBACK_BRAIN_UNAVAILABLE");
         }
-        if !Self::model_known(c, id, model).await? {
-            return Ok(bad("FALLBACK_MODEL_REMOVED"));
+        if !refs.model_known(id, model) {
+            return bad("FALLBACK_MODEL_REMOVED");
         }
         if let Some(e) = &m.engine_integration_id
-            && let Some(engine) = Self::integration_info(c, e).await?
+            && let Some(engine) = refs.integrations.get(e)
             && crew_compat::evaluate(
                 &engine.kind,
                 crew_compat::protocol_of(&b.kind, &b.config_json),
@@ -1350,30 +1344,94 @@ impl CrewRepository {
             .state
                 == "incompatible"
         {
-            return Ok(bad("FALLBACK_INCOMPATIBLE"));
+            return bad("FALLBACK_INCOMPATIBLE");
         }
-        Ok(FallbackState {
+        FallbackState {
             state: "ready",
             code: None,
-        })
+        }
     }
 
-    async fn detail_of(c: &mut sqlx::SqliteConnection, mut m: CrewMember) -> R<CrewDetail> {
-        m.avatar = initials(&m.name);
-        let skills = Self::skills_of(c, &m.id).await?;
-        let direct_reports = sqlx::query_scalar("SELECT id FROM crew_members WHERE manager_id=? AND archived_at IS NULL ORDER BY name COLLATE NOCASE,id")
-            .bind(&m.id).fetch_all(&mut *c).await?;
-        let readiness = Self::readiness(c, &m, &skills).await?;
-        let compatibility = Self::compatibility(c, &m).await?;
-        let fallback = Self::fallback_state(c, &m).await?;
-        Ok(CrewDetail {
-            member: m,
-            skills,
-            direct_reports,
-            readiness,
-            compatibility,
-            fallback,
-        })
+    /// Derive the full view of several members with a fixed number of queries, however many members there are.
+    async fn details_of(
+        c: &mut sqlx::SqliteConnection,
+        members: Vec<CrewMember>,
+    ) -> R<Vec<CrewDetail>> {
+        let ids = serde_json::Value::from(members.iter().map(|m| m.id.clone()).collect::<Vec<_>>())
+            .to_string();
+        let integrations: Vec<(String, String, bool, String, String, String)> = sqlx::query_as(
+            "SELECT id,kind,enabled,status,config_json,details_json FROM integrations",
+        )
+        .fetch_all(&mut *c)
+        .await?;
+        let models: Vec<(String, String)> = sqlx::query_as(
+            "SELECT DISTINCT im.integration_id,im.model_id FROM crew_members m
+             JOIN integration_models im
+               ON (im.integration_id=m.brain_integration_id AND im.model_id=m.brain_model)
+               OR (im.integration_id=m.fallback_brain_integration_id AND im.model_id=m.fallback_model)
+             WHERE m.id IN (SELECT value FROM json_each(?))",
+        )
+        .bind(&ids)
+        .fetch_all(&mut *c)
+        .await?;
+        let refs = Refs {
+            integrations: integrations
+                .into_iter()
+                .map(|(id, kind, enabled, status, config_json, details_json)| {
+                    (
+                        id,
+                        RefRow {
+                            kind,
+                            enabled,
+                            status,
+                            config_json,
+                            details_json,
+                        },
+                    )
+                })
+                .collect(),
+            models: models.into_iter().collect(),
+        };
+        let mut skills: HashMap<String, Vec<AssignedSkill>> = HashMap::new();
+        let rows: Vec<SkillOf> = sqlx::query_as(
+            "SELECT cs.crew_id,cs.skill_id,s.slug,r.title AS name,s.origin,s.enabled,cs.pinned_revision,cs.pinned_digest,
+                    s.current_revision,(s.current_revision<>cs.pinned_revision) AS stale,cs.assigned_at
+             FROM crew_member_skills cs JOIN skills s ON s.id=cs.skill_id
+             JOIN skill_revisions r ON r.skill_id=s.id AND r.revision=s.current_revision
+             WHERE cs.crew_id IN (SELECT value FROM json_each(?)) ORDER BY r.title COLLATE NOCASE,s.id",
+        )
+        .bind(&ids)
+        .fetch_all(&mut *c)
+        .await?;
+        for row in rows {
+            skills.entry(row.crew_id).or_default().push(row.skill);
+        }
+        let mut reports: HashMap<String, Vec<String>> = HashMap::new();
+        let rows: Vec<(String, String)> = sqlx::query_as(
+            "SELECT manager_id,id FROM crew_members WHERE manager_id IN (SELECT value FROM json_each(?))
+             AND archived_at IS NULL ORDER BY name COLLATE NOCASE,id",
+        )
+        .bind(&ids)
+        .fetch_all(&mut *c)
+        .await?;
+        for (manager, id) in rows {
+            reports.entry(manager).or_default().push(id);
+        }
+        Ok(members
+            .into_iter()
+            .map(|mut m| {
+                m.avatar = initials(&m.name);
+                let skills = skills.remove(&m.id).unwrap_or_default();
+                CrewDetail {
+                    direct_reports: reports.remove(&m.id).unwrap_or_default(),
+                    readiness: Self::readiness(&refs, &m, &skills),
+                    compatibility: Self::compatibility(&refs, &m),
+                    fallback: Self::fallback_state(&refs, &m),
+                    member: m,
+                    skills,
+                }
+            })
+            .collect())
     }
 
     /// Recorded events for one member from the shared append-only audit trail (newest first).
@@ -1396,7 +1454,10 @@ impl CrewRepository {
     pub async fn get(pool: &SqlitePool, id: &str) -> R<CrewDetail> {
         let mut c = pool.acquire().await?;
         let m = Self::load(&mut c, id).await?;
-        Self::detail_of(&mut c, m).await
+        Self::details_of(&mut c, vec![m])
+            .await?
+            .pop()
+            .ok_or_else(|| sqlx::Error::RowNotFound.into())
     }
 
     /// # Errors
@@ -1416,11 +1477,7 @@ impl CrewRepository {
         ))
         .bind(f.archived).bind(like).bind(&f.role).bind(f.enabled).bind(&f.engine_kind)
         .fetch_all(&mut *c).await?;
-        let mut out = Vec::with_capacity(rows.len());
-        for m in rows {
-            out.push(Self::detail_of(&mut c, m).await?);
-        }
-        Ok(out)
+        Self::details_of(&mut c, rows).await
     }
 }
 
@@ -1736,6 +1793,62 @@ mod tests {
                 .unwrap()
                 .is_some()
         );
+    }
+
+    /// The listing loads supporting rows once for all members; each member must come out exactly as when read alone.
+    #[tokio::test]
+    async fn listing_derives_the_same_view_as_reading_one_member() {
+        let (s, _d) = store().await;
+        let p = &s.pool;
+        integration(
+            p,
+            "eng",
+            "codex",
+            "connected",
+            r#"{"execution_ready":true}"#,
+        )
+        .await;
+        integration(p, "brain", "openai", "connected", "{}").await;
+        integration(p, "own", "openai", "connected", "{}").await;
+        sqlx::query("UPDATE integrations SET config_json='{\"model\":\"typed\"}' WHERE id='own'")
+            .execute(p)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO integration_models(integration_id,position,model_id) VALUES('brain',0,'gpt-x'),('brain',1,'gpt-y')").execute(p).await.unwrap();
+        let lead = CrewRepository::create(p, Actor::OWNER, &f("Ada", "Lead"), "human", None)
+            .await
+            .unwrap();
+        for (name, brain, model) in [("Bo", "brain", "gpt-x"), ("Cy", "own", "typed")] {
+            let fields = Fields {
+                manager_id: Some(lead.id.clone()),
+                engine_integration_id: Some("eng".into()),
+                brain_integration_id: Some(brain.into()),
+                brain_model: Some(model.into()),
+                fallback_enabled: Some(true),
+                fallback_brain_integration_id: Some("brain".into()),
+                fallback_model: Some("gpt-y".into()),
+                ..f(name, "Dev")
+            };
+            CrewRepository::create(p, Actor::OWNER, &fields, "human", None)
+                .await
+                .unwrap();
+        }
+        // a Model that disappears later must show on both paths
+        sqlx::query("UPDATE crew_members SET fallback_model='gone' WHERE name='Cy'")
+            .execute(p)
+            .await
+            .unwrap();
+        let listed = CrewRepository::list(p, &Filter::default()).await.unwrap();
+        assert_eq!(listed.len(), 3);
+        for d in &listed {
+            let one = CrewRepository::get(p, &d.member.id).await.unwrap();
+            assert_eq!(
+                serde_json::to_value(d).unwrap(),
+                serde_json::to_value(&one).unwrap()
+            );
+        }
+        assert_eq!(listed[0].direct_reports.len(), 2);
+        assert_eq!(listed[2].fallback.code, Some("FALLBACK_MODEL_REMOVED"));
     }
 
     #[tokio::test]
