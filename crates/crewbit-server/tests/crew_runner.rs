@@ -654,7 +654,8 @@ async fn cancel_and_timeout_kill_the_whole_process_tree_and_remove_the_runtime_d
         let crew = e.crew("eng", "b1", "m1", None).await;
         e.fixture_engine(Kind::OpenCode, "(sleep 300 &\necho $! > \"$PWD/grandchild.pid\")\nsleep 300 &\necho $! > \"$PWD/child.pid\"\nwait");
         let mut l = lim();
-        l.max_duration_s = if cancel { 30 } else { 2 };
+        // the timeout must outlast a slow process start on a loaded machine, or the script dies before writing its pids
+        l.max_duration_s = if cancel { 30 } else { 10 };
         let x = e.run(&crew, l).await.unwrap();
         let child = wait_for(&e.work().join("child.pid"))
             .await
