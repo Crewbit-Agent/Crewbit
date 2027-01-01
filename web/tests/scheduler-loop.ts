@@ -230,6 +230,11 @@ export function registerSchedulerLoopTests() {
         await page.keyboard.press('Escape');
         await relogin(page); // a reload drops the in-memory CSRF token; write below needs a fresh UI session
         await page.goto('/#/agents/schedule');
+        // a block says what to do and waits for the owner; lifting it re-evaluates (and blocks again while unfixed)
+        await expect(card(page, a).locator('[data-s-dispatch]')).toContainText('Blocked: fix the configuration (CREW_NOT_CONFIGURED)');
+        await card(page, a).locator('[data-action=csUnblock]').click();
+        await expect(page.locator('[data-schedule-notice]')).toContainText('Block lifted for Auth Ada');
+        await expect.poll(async () => (await (await page.request.get(`/api/v1/crew-schedule/${a}`)).json()).item.schedule.heartbeat.blocked_code, { timeout: 20_000 }).toBe('CREW_NOT_CONFIGURED');
         const hb = await (await page.request.get(`/api/v1/crew-scheduler/heartbeat/${a}?limit=2`)).json();
         expect(hb.items.length).toBeGreaterThan(0);
         expect(hb.items[0].outcome).toBe('dispatch_failed');
