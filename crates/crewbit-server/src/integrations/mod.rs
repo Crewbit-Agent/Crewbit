@@ -7,7 +7,7 @@
 //!   row revision and rate-limited per instance with exponential backoff. Nothing polls in the background.
 mod catalog;
 mod github;
-mod github_ops;
+pub(crate) mod github_ops;
 pub(crate) mod infer;
 mod mcp;
 pub(crate) mod notifications;
@@ -1443,7 +1443,7 @@ async fn call_tool(
 }
 
 /// Connected instance of `kind` with its decrypted credential, or the response to return.
-async fn live_input(
+pub(crate) async fn live_input(
     state: &IntegrationRouteState,
     rid: &str,
     id: &str,

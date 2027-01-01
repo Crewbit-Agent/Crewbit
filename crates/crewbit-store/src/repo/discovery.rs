@@ -351,6 +351,19 @@ async fn require_current(
 
 pub struct DiscoveryRepository;
 
+/// A draft that already produced its Project is read-only history. Call inside the writing transaction.
+async fn require_open(conn: &mut SqliteConnection, session: &str) -> Result<()> {
+    let done: Option<i64> =
+        sqlx::query_scalar("SELECT 1 FROM project_provisionings WHERE session_id=?")
+            .bind(session)
+            .fetch_optional(conn)
+            .await?;
+    if done.is_some() {
+        return Err(conflict("SESSION_PROVISIONED"));
+    }
+    Ok(())
+}
+
 impl DiscoveryRepository {
     /// # Errors
     /// Query errors.
@@ -408,6 +421,7 @@ impl DiscoveryRepository {
         let mut conn = pool.acquire().await?;
         let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
         let row = session_row(&mut tx, owner, id).await?;
+        require_open(&mut tx, id).await?;
         if row.row_version != row_version {
             return Err(conflict("REVISION_CONFLICT"));
         }
@@ -431,6 +445,7 @@ impl DiscoveryRepository {
     pub async fn delete(pool: &SqlitePool, owner: &str, id: &str, row_version: i64) -> Result<()> {
         let mut conn = pool.acquire().await?;
         let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
+        require_open(&mut tx, id).await?;
         if session_row(&mut tx, owner, id).await?.row_version != row_version {
             return Err(conflict("REVISION_CONFLICT"));
         }
@@ -473,6 +488,7 @@ impl DiscoveryRepository {
         let mut conn = pool.acquire().await?;
         let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
         let row = session_row(&mut tx, owner, id).await?;
+        require_open(&mut tx, id).await?;
         if row.row_version != row_version {
             return Err(conflict("REVISION_CONFLICT"));
         }
@@ -552,6 +568,7 @@ impl DiscoveryRepository {
         let mut conn = pool.acquire().await?;
         let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
         let row = session_row(&mut tx, owner, session).await?;
+        require_open(&mut tx, session).await?;
         if row.crew_id != n.crew_id {
             return Err(conflict("REVISION_CONFLICT"));
         }
@@ -1011,6 +1028,7 @@ impl DiscoveryRepository {
         let mut conn = pool.acquire().await?;
         let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
         session_row(&mut tx, owner, session).await?;
+        require_open(&mut tx, session).await?;
         let current = require_current(&mut tx, session, expected).await?;
         let mut authored = current
             .as_ref()
@@ -1093,6 +1111,7 @@ impl DiscoveryRepository {
         let mut conn = pool.acquire().await?;
         let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
         session_row(&mut tx, owner, session).await?;
+        require_open(&mut tx, session).await?;
         let current = require_current(&mut tx, session, expected).await?;
         let body: Option<String> = sqlx::query_scalar(
             "SELECT body_json FROM discovery_briefs WHERE session_id=? AND revision=? AND status='proposed'",
@@ -1139,6 +1158,7 @@ impl DiscoveryRepository {
     ) -> Result<()> {
         let mut c = pool.acquire().await?;
         session_row(&mut c, owner, session).await?;
+        require_open(&mut c, session).await?;
         let done = sqlx::query("UPDATE discovery_briefs SET status='rejected' WHERE session_id=? AND revision=? AND status='proposed'")
             .bind(session).bind(proposal).execute(&mut *c).await?;
         if done.rows_affected() == 0 {

@@ -7,7 +7,7 @@
 //! reduced to compact, secret-free DTOs. Nothing here edits files, pushes commits, merges or deletes, and
 //! co-author attribution stays pending until the maintainer manifest exists (see `GITHUB_ATTRIBUTION.md`).
 use super::github::{api_headers, app_jwt};
-use super::probe::{Input, exec_data, refs};
+use super::probe::{Input, exec_gh, refs};
 use crate::outbound::Limits;
 use serde_json::{Value, json};
 use std::ffi::OsString;
@@ -239,8 +239,8 @@ async fn call(
         if data.is_some() {
             args.extend(["--input", "-"]);
         }
-        exec_data("gh", &args, search.as_deref(), &env, data).map_err(|e| match e {
-            "PROBE_FAILED" => "GITHUB_REQUEST_FAILED",
+        exec_gh(&args, search.as_deref(), &env, data).map_err(|e| match e {
+            "PROBE_FAILED" | "EXECUTION_AUTH_FAILED" => "GITHUB_REQUEST_FAILED",
             other => other,
         })
     })
@@ -330,6 +330,110 @@ pub async fn read(i: &Input, resource: &str) -> Result<Value, &'static str> {
     .await;
     close(i, &sess).await;
     out
+}
+
+/// Verified identity of a repository as GitHub reports it.
+pub struct Repository {
+    pub id: i64,
+    pub full_name: String,
+    pub private: bool,
+    pub default_branch: String,
+    pub can_push: bool,
+}
+
+fn repository_of(v: &Value) -> Option<Repository> {
+    Some(Repository {
+        id: v["id"].as_i64()?,
+        full_name: v["full_name"]
+            .as_str()
+            .filter(|r| valid_repo(r))?
+            .to_owned(),
+        private: v["private"] == true,
+        default_branch: v["default_branch"]
+            .as_str()
+            .filter(|b| valid_ref(b))
+            .unwrap_or("main")
+            .to_owned(),
+        can_push: v["permissions"]["push"] == true,
+    })
+}
+
+/// The actor an external write is performed as. An App has no user: it is named by its id.
+///
+/// # Errors
+/// A stable error code.
+pub async fn actor(i: &Input) -> Result<String, &'static str> {
+    if i.config["mode"] == "own_app" {
+        return i.config["app_id"]
+            .as_str()
+            .map(|id| format!("app:{id}"))
+            .ok_or("CREDENTIAL_REQUIRED");
+    }
+    let sess = open(i, false).await?;
+    let v = call(i, &sess, "GET", "/user", None).await;
+    close(i, &sess).await;
+    v?["login"]
+        .as_str()
+        .filter(|l| {
+            !l.is_empty()
+                && l.len() <= 64
+                && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        })
+        .map(str::to_owned)
+        .ok_or("BAD_RESPONSE")
+}
+
+/// Read one repository by `owner/name`; `Ok(None)` only when GitHub answered that it is not there.
+///
+/// # Errors
+/// A stable error code; the existence of the repository is then unknown.
+pub async fn repository(i: &Input, full_name: &str) -> Result<Option<Repository>, &'static str> {
+    if !valid_repo(full_name) {
+        return Err("INVALID_INPUT");
+    }
+    let sess = open(i, false).await?;
+    let v = call(i, &sess, "GET", &format!("/repos/{full_name}"), None).await;
+    close(i, &sess).await;
+    match v {
+        Ok(v) => repository_of(&v).map(Some).ok_or("BAD_RESPONSE"),
+        Err("NOT_FOUND") => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+pub enum Created {
+    Done(Repository),
+    /// GitHub (or the integration, before anything was sent) refused: nothing was created.
+    Refused(&'static str),
+    /// The request may or may not have taken effect. Never replay without reading GitHub first.
+    Unknown(&'static str),
+}
+
+/// Create one empty repository (no initial commit, branch or settings change).
+pub async fn create_repository(i: &Input, full_name: &str, private: bool) -> Created {
+    let Some((owner, name)) = full_name.split_once('/').filter(|_| valid_repo(full_name)) else {
+        return Created::Refused("INVALID_INPUT");
+    };
+    let path = match actor(i).await {
+        Ok(login) if login.eq_ignore_ascii_case(owner) => "/user/repos".to_owned(),
+        Ok(_) => format!("/orgs/{owner}/repos"),
+        Err(e) => return Created::Refused(e),
+    };
+    let sess = match open(i, false).await {
+        Ok(s) => s,
+        Err(e) => return Created::Refused(e),
+    };
+    let body = json!({"name": name, "private": private, "auto_init": false});
+    let v = call(i, &sess, "POST", &path, Some(&body)).await;
+    close(i, &sess).await;
+    match v {
+        Ok(v) => repository_of(&v).map_or(Created::Unknown("BAD_RESPONSE"), Created::Done),
+        Err(
+            e @ ("AUTH_FAILED" | "FORBIDDEN" | "NOT_FOUND" | "CONFLICT" | "VALIDATION_FAILED"
+            | "RATE_LIMITED" | "BINARY_NOT_FOUND"),
+        ) => Created::Refused(e),
+        Err(e) => Created::Unknown(e),
+    }
 }
 
 /// Perform one owner-confirmed write action; the caller has already validated `confirm`.

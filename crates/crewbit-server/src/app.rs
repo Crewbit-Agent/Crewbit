@@ -21,6 +21,7 @@ use crate::integrations::{
 };
 use crate::projects::{ProjectRouteState, routes as project_routes};
 use crate::prototype::{PrototypeRouteState, routes as prototype_routes};
+use crate::provisioning::{ProvisioningRouteState, routes as provisioning_routes};
 use crate::roadmap::{RoadmapState, routes as roadmap_routes};
 use crate::scm::{ScmRouteState, routes as scm_routes};
 
@@ -81,6 +82,12 @@ pub async fn build_app_runtime(
         crewbit_store::repo::discovery::DiscoveryRepository::interrupt_open(&store.pool).await
     {
         tracing::warn!(error = ?error, "discovery turn recovery failed; will retry on next start");
+    }
+    // An interrupted repository step has an unknown external outcome: it is reconciled by the owner, never replayed.
+    if let Err(error) =
+        crewbit_store::repo::provisioning::ProvisioningRepository::interrupt_open(&store.pool).await
+    {
+        tracing::warn!(error = ?error, "provisioning recovery failed; will retry on next start");
     }
     Ok(build_parts(
         config,
@@ -182,6 +189,10 @@ fn build_parts(
     ));
     let roadmap_routes = roadmap_routes(RoadmapState { auth: auth.clone() });
     let scm_routes = scm_routes(ScmRouteState { auth: auth.clone() });
+    let provisioning_routes = provisioning_routes(ProvisioningRouteState {
+        data_dir: config.data_dir.clone(),
+        integrations: integration_state.clone(),
+    });
     let integration_routes = integration_routes(integration_state);
     let prototype_routes = prototype_routes(PrototypeRouteState { auth });
 
@@ -196,6 +207,7 @@ fn build_parts(
         Some(
             auth_routes
                 .merge(project_routes)
+                .merge(provisioning_routes)
                 .merge(agent_routes)
                 .merge(document_routes)
                 .merge(gateway_routes)

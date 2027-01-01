@@ -25,6 +25,7 @@ pub mod planning;
 pub mod prd;
 pub mod project;
 pub mod prototype;
+pub mod provisioning;
 pub mod recruitment;
 pub mod roadmap;
 pub mod scm;
