@@ -64,6 +64,17 @@ Other Slice 3b operations are unchanged by 3c (3c adds no write path): Task budg
 
 **Binary and frontend.** Release binary 9,695,008 B (3b) → 9,711,680 B (+16,672 B). Initial JavaScript (`scripts/benchmark.py`, entry + static imports, gzip level 9): 132,860 B (3b) → **135,489 B (+2,629 B)**, budget 150,000 B (14,511 B headroom); CSS 39,354 B gzip. The panel, Execution context and Continue dialog are lazy chunks; the increase is the notification/Kanban/Crew/Health wiring in the entry chunk.
 
+## Crew listing queries (#213)
+The Crew listing behind `GET /crew`, `/crew-health` and `/crew-schedule` now loads integrations, selected Models, Skills and direct reports once per request instead of about six queries per Crew Member. Same host and method as above (`scripts/bench_crew_scale.py`, release, Apple M3 Pro; **the 2 vCPU / 4 GB reference host was NOT tested**), `development` at `2a56203` against the change, milliseconds:
+
+| Crew | 10 clients on `/crew-health` p50/p95, before → after | one client `/crew-health` p50 | one client `/crew` p95 |
+| --- | --- | --- | --- |
+| 10 | 9.1/11.1 → 3.7/8.1 | 1.52 → 1.20 | 3.07 → 4.12 |
+| 50 | 36.2/49.4 → 11.0/16.9 | 4.54 → 3.73 | 6.29 → 4.38 |
+| 100 | 78.5/107.1 → 18.6/25.8 | 8.50 → 5.02 | 10.13 → 5.61 |
+
+The 100-Crew miss of the ≤50 ms p95 target recorded above is resolved on this machine. The response still covers the whole fleet, so its cost still grows with Crew count.
+
 ## Recruitment approval, Slice A (#216)
 
 Baseline `8ee03d8` (Slice 3c). Apple M3 Pro, release build, in-process production router and real SQLite (`cargo test --release -p crewbit-server --test crew_recruitment -- --include-ignored recruitment_measurements --nocapture`). The 2 vCPU / 4 GB reference host was **not** measured. Each Crew Member holds one pending proposal; latencies are single-run, in µs, and informational (no gate).
