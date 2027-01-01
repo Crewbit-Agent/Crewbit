@@ -525,9 +525,10 @@ impl CrewExecRepository {
         let mut conn = pool.acquire().await?;
         let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
         let t = now();
+        // A queued row is picked up at once; one that is still queued a minute later has no supervisor left.
         let ids: Vec<String> = sqlx::query_scalar(
             "SELECT e.id FROM crew_executions e JOIN execution_jobs j ON j.id=e.job_id
-             WHERE e.state='running' AND j.lease_expires_at<=?",
+             WHERE (e.state='running' AND j.lease_expires_at<=?1) OR (e.state='queued' AND e.created_at<=?1-60000)",
         )
         .bind(t)
         .fetch_all(&mut *tx)
