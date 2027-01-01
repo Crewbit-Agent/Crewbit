@@ -57,6 +57,14 @@ pub fn planning_boundary_available() -> bool {
         && std::fs::metadata(SANDBOX_EXEC)
             .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
 }
+/// Whether Crew runs are held inside an OS boundary on this host: Seatbelt on macOS, Landlock on Linux.
+#[must_use]
+pub fn run_boundary_available() -> bool {
+    #[cfg(target_os = "linux")]
+    return super::landlock_run::available();
+    #[cfg(not(target_os = "linux"))]
+    planning_boundary_available()
+}
 /// Provider id the Engine sees; it is the Gateway, never a real provider.
 const PROVIDER: &str = "crewbit";
 const OUTPUT_CAP: usize = 16 * 1024;
@@ -173,6 +181,58 @@ pub fn planning_profile(bin: &Path, root: &Path) -> String {
     let r = seatbelt_path(root);
     format!(
         "(version 1)\n(deny default)\n(allow process-exec (literal {b}))\n(allow process-fork)\n(allow mach*)\n(allow sysctl-read)\n(allow file-read* (literal \"/\") (subpath \"/usr\") (subpath \"/bin\") (subpath \"/sbin\") (subpath \"/System\") (subpath \"/Library\") (subpath \"/private/etc\") (subpath \"/private/var/db\") (subpath \"/dev\") (literal {b}) (subpath {r}))\n(allow file-write* (subpath {r}) (literal \"/dev/null\"))\n(allow network-bind (local ip \"localhost:*\"))\n(allow network-inbound (local ip \"localhost:*\"))\n(allow network-outbound (remote ip \"localhost:*\"))\n"
+    )
+}
+
+/// Code an Engine installation needs to read besides its own binary: the package tree it was installed in and, for a
+/// script launcher, its interpreter.
+fn install_paths(bin: &Path, search_path: Option<&OsStr>) -> Vec<PathBuf> {
+    let mut paths = Vec::new();
+    if let Some(root) = bin
+        .ancestors()
+        .filter(|a| a.file_name().is_some_and(|n| n == "node_modules"))
+        .last()
+    {
+        paths.push(root.to_path_buf());
+    }
+    let mut head = [0u8; 128];
+    let n = std::fs::File::open(bin)
+        .and_then(|mut f| std::io::Read::read(&mut f, &mut head))
+        .unwrap_or(0);
+    let text = String::from_utf8_lossy(&head[..n]);
+    if let Some(line) = text.strip_prefix("#!").and_then(|l| l.lines().next()) {
+        let mut words = line.split_whitespace();
+        let interpreter = match words.next() {
+            Some(env) if env.ends_with("/env") => {
+                words.next().and_then(|name| find_binary(name, search_path))
+            }
+            other => other.map(PathBuf::from),
+        };
+        if let Some(i) = interpreter.and_then(|i| std::fs::canonicalize(i).ok()) {
+            paths.push(i);
+        }
+    }
+    paths
+}
+
+/// macOS Seatbelt profile for a Crew run: the discovery boundary, widened by exactly what working on a Project needs.
+///
+/// Helpers may be started (they inherit the profile) and the Project directory is readable, never writable: native
+/// Engine tools are off, and a writable `.git` would reach the server's and the owner's git. Everything else on the
+/// host, and the external network, stays closed; the Model is reached through the loopback Gateway only.
+#[must_use]
+pub fn run_profile(bin: &Path, root: &Path, work: &Path, install: &[PathBuf]) -> String {
+    let w = seatbelt_path(work);
+    let reads: Vec<String> = ["bin", "lib", "opt", "Cellar", "Caskroom", "share"]
+        .iter()
+        .map(|d| Path::new("/opt/homebrew").join(d))
+        .chain(install.iter().cloned())
+        .map(|p| format!("(subpath {})", seatbelt_path(&p)))
+        .collect();
+    let reads = reads.join(" ");
+    format!(
+        "{}(allow process-exec)\n(allow file-read-metadata)\n(allow user-preference-read)\n(allow ipc-posix-shm-read*)\n(allow file-read* (subpath {w}) {reads})\n(deny mach-lookup (global-name \"com.apple.SecurityServer\") (global-name \"com.apple.securityd\"))\n",
+        planning_profile(bin, root)
     )
 }
 
@@ -451,6 +511,16 @@ fn redact(s: &str, token: &str) -> String {
     s.replace(token, "[redacted]")
 }
 
+/// Where one run lives on disk, and the port of its helper server.
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy)]
+struct RunPaths<'a> {
+    bin: &'a Path,
+    layout: &'a Layout,
+    work: &'a Path,
+    helper_port: Option<u16>,
+}
+
 /// Drives one Engine binary as a short-lived child process through the Brain Gateway.
 pub struct ProcessRunner {
     kind: Kind,
@@ -495,6 +565,98 @@ impl ProcessRunner {
 
     async fn event(&self, g: &Grant, kind: &'static str, d: Value) {
         let _ = g.ledger.event(&self.pool, &g.exec_id, kind, &d).await;
+    }
+
+    /// Start the Engine inside the Linux boundary. `OpenCode` normally picks a random port for its private server,
+    /// which a port-based boundary cannot allow, so here the server is started on a port chosen by Crewbit (with a
+    /// password of its own) and the Engine connects to it. Both share one process group.
+    #[cfg(target_os = "linux")]
+    async fn spawn_landlocked(
+        &self,
+        ctx: &RunCtx,
+        cmd: &mut tokio::process::Command,
+        at: &RunPaths<'_>,
+        cleanup: &mut Cleanup,
+    ) -> std::io::Result<tokio::process::Child> {
+        use super::landlock_run::{Rules, spawn};
+        let no_boundary = || std::io::Error::other("no boundary for this run");
+        let gateway_port = ctx
+            .gateway_base
+            .split('/')
+            .nth(2)
+            .and_then(|host| host.rsplit(':').next())
+            .and_then(|p| p.parse().ok())
+            .ok_or_else(no_boundary)?;
+        let RunPaths {
+            bin,
+            layout,
+            work: workdir,
+            helper_port,
+        } = *at;
+        if self.kind == Kind::OpenCode && helper_port.is_none() {
+            return Err(no_boundary());
+        }
+        let canon_bin = std::fs::canonicalize(bin)?;
+        let install = install_paths(&canon_bin, self.search_path.as_deref());
+        let rules = Rules {
+            root: &layout.root,
+            work: workdir,
+            bin: &canon_bin,
+            install: &install,
+            gateway_port,
+            helper_port,
+        };
+        let Some(port) = helper_port else {
+            return spawn(cmd, &rules);
+        };
+        let password = uuid::Uuid::new_v4().simple().to_string();
+        let mut server = tokio::process::Command::new(bin);
+        server
+            .args(["serve", "--hostname", "127.0.0.1", "--port"])
+            .arg(port.to_string())
+            .env_clear()
+            .envs(env(
+                self.kind,
+                layout,
+                &ctx.token,
+                &ctx.gateway_base,
+                ctx.protocol,
+                self.search_path.as_deref(),
+            ))
+            .env("OPENCODE_PASSWORD", &password)
+            .current_dir(workdir)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .kill_on_drop(true)
+            .process_group(0);
+        let mut server = spawn(&mut server, &rules)?;
+        let group = server.id().ok_or_else(no_boundary)?;
+        cleanup.pgid = Some(group);
+        // the server stays until the group is killed; wait (bounded) until it listens
+        let mut listening = false;
+        for _ in 0..300 {
+            if server.try_wait()?.is_some() {
+                break;
+            }
+            if tokio::net::TcpStream::connect(("127.0.0.1", port))
+                .await
+                .is_ok()
+            {
+                listening = true;
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        if !listening {
+            return Err(std::io::Error::other("the Engine server did not start"));
+        }
+        tokio::spawn(async move {
+            let _ = server.wait().await;
+        });
+        cmd.env("OPENCODE_PASSWORD", &password)
+            .process_group(i32::try_from(group).map_err(|_| no_boundary())?);
+        spawn(cmd, &rules)
     }
 
     #[allow(clippy::too_many_lines)]
@@ -558,7 +720,17 @@ impl ProcessRunner {
         {
             return RunOutcome::Failed("EXEC_DIR_UNAVAILABLE");
         }
-        if discovery {
+        let confined = run_boundary_available();
+        let seatbelt = planning_boundary_available();
+        // Discovery keeps its own (macOS) boundary; a Crew run is also confined on Linux.
+        let boundary = if seatbelt {
+            "macos_seatbelt"
+        } else if confined && !discovery {
+            "linux_landlock"
+        } else {
+            "none"
+        };
+        if confined {
             // The OS sandbox matches canonical paths: /var/folders is a symlink to /private/var/folders on macOS.
             // Hand every Engine path (workdir, HOME, TMPDIR, profile) in canonical form so the allowlist is usable
             // without widening it to the symlink target's parent.
@@ -580,8 +752,24 @@ impl ProcessRunner {
             ctx.protocol,
             self.search_path.as_deref(),
         );
-        let engine_args = args(self.kind, &workdir, &ctx.gateway_base, &ctx.task);
-        let mut cmd = if discovery {
+        let mut engine_args = args(self.kind, &workdir, &ctx.gateway_base, &ctx.task);
+        // Linux: `OpenCode` connects to a server Crewbit starts on a known port (see `spawn_landlocked`)
+        let helper_port =
+            if cfg!(target_os = "linux") && confined && !discovery && self.kind == Kind::OpenCode {
+                std::net::TcpListener::bind(("127.0.0.1", 0))
+                    .and_then(|l| l.local_addr())
+                    .ok()
+                    .map(|a| a.port())
+            } else {
+                None
+            };
+        if let Some(port) = helper_port
+            && let Some(i) = engine_args.iter().position(|a| a == "--standalone")
+        {
+            let url = format!("http://127.0.0.1:{port}");
+            engine_args.splice(i..=i, ["--server".into(), OsString::from(url)]);
+        }
+        let mut cmd = if seatbelt {
             let Ok(canon_bin) = std::fs::canonicalize(&bin) else {
                 self.event(
                     &ctx.grant,
@@ -591,8 +779,14 @@ impl ProcessRunner {
                 .await;
                 return RunOutcome::Failed("ENGINE_PLANNING_BOUNDARY_UNVERIFIED");
             };
-            let profile = layout.root.join("planning.sb");
-            if std::fs::write(&profile, planning_profile(&canon_bin, &layout.root)).is_err()
+            let profile = layout.root.join("engine.sb");
+            let rules = if discovery {
+                planning_profile(&canon_bin, &layout.root)
+            } else {
+                let install = install_paths(&canon_bin, self.search_path.as_deref());
+                run_profile(&canon_bin, &layout.root, &workdir, &install)
+            };
+            if std::fs::write(&profile, rules).is_err()
                 || std::fs::set_permissions(&profile, std::fs::Permissions::from_mode(0o600))
                     .is_err()
             {
@@ -614,7 +808,24 @@ impl ProcessRunner {
             .stderr(Stdio::piped())
             .kill_on_drop(true)
             .process_group(0);
-        let Ok(mut child) = cmd.spawn() else {
+        #[cfg(not(target_os = "linux"))]
+        let _ = helper_port;
+        #[cfg(target_os = "linux")]
+        let spawned = if confined && !discovery {
+            let at = RunPaths {
+                bin: &bin,
+                layout: &layout,
+                work: &workdir,
+                helper_port,
+            };
+            self.spawn_landlocked(&ctx, &mut cmd, &at, &mut cleanup)
+                .await
+        } else {
+            cmd.spawn()
+        };
+        #[cfg(not(target_os = "linux"))]
+        let spawned = cmd.spawn();
+        let Ok(mut child) = spawned else {
             self.event(
                 &ctx.grant,
                 "engine_start_failed",
@@ -623,7 +834,9 @@ impl ProcessRunner {
             .await;
             return RunOutcome::Failed("ENGINE_START_FAILED");
         };
-        cleanup.pgid = child.id();
+        if cleanup.pgid.is_none() {
+            cleanup.pgid = child.id();
+        }
         if let Some(p) = cleanup.pgid {
             record_group(&layout.root, p);
         }
@@ -634,7 +847,7 @@ impl ProcessRunner {
                 "engine_kind": self.kind.engine_kind(),
                 "working_dir": if discovery { "discovery_private" } else { "project" },
                 "process_group": true,
-                "planning_boundary": if discovery { "macos_seatbelt" } else { "none" },
+                "planning_boundary": boundary,
             }),
         )
         .await;
@@ -710,6 +923,9 @@ impl Runner for ProcessRunner {
         Box::pin(async move { me.execute(ctx).await })
     }
 
+    fn confined(&self) -> bool {
+        run_boundary_available()
+    }
     fn planning_boundary(&self) -> bool {
         planning_boundary_available()
     }

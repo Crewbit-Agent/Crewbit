@@ -167,6 +167,7 @@ const DISPATCH: Record<string, [string, string]> = {
 const BLOCKS: Record<string, [string, string]> = {
   BRAIN_AUTHENTICATION_FAILED: ['the Brain rejected the credential. Fix the credential in Integrations', 'Brain menolak kredensial. Perbaiki kredensial di Integrasi'],
   BRAIN_ACCESS_DENIED: ['the Brain denied access. Check the account permissions in Integrations', 'Brain menolak akses. Periksa izin akun di Integrasi'],
+  ENGINE_SANDBOX_UNAVAILABLE: ['this server cannot isolate the Engine, so work runs only when you start it yourself', 'server ini tidak dapat mengisolasi Engine, jadi pekerjaan hanya berjalan saat Anda memulainya sendiri'],
   BRAIN_MODEL_UNAVAILABLE: ['the Model is not available from the Brain. Choose another Model for this Crew Member', 'Model tidak tersedia di Brain. Pilih Model lain untuk Crew Member ini'],
 };
 export const dispatchReason = (c: string | null, en: boolean) => {

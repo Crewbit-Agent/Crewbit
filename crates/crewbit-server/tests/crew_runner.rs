@@ -252,7 +252,9 @@ impl Env {
     }
     fn fixture_engine(&self, kind: Kind, script: &str) {
         let bin = self.data.join(format!("fixture-{}", kind.binary()));
-        std::fs::write(&bin, format!("#!/bin/sh\n{script}\n")).unwrap();
+        // where the runner starts an OpenCode helper server (Linux), the fixture listens like the real one does
+        let serve = "if [ \"$1\" = serve ]; then exec python3 -c 'import socket,sys,time; s=socket.socket(); s.bind((\"127.0.0.1\",int(sys.argv[1]))); s.listen(); time.sleep(600)' \"$5\"; fi";
+        std::fs::write(&bin, format!("#!/bin/sh\n{serve}\n{script}\n")).unwrap();
         std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
         let path = std::env::var_os("PATH");
         self.hub.register_runner(
@@ -361,13 +363,15 @@ async fn stream_call(
 
 /// Starts an execution whose fixture Engine just waits (so the test can drive the Gateway with the real token).
 fn hold_engine(e: &Env) {
-    // The fixture writes its token to the project dir so the test can act as the Engine.
+    // The fixture leaves its token in the run's temp directory so the test can act as the Engine.
     e.fixture_engine(
         Kind::OpenCode,
-        "printf '%s' \"$CREWBIT_EXEC_TOKEN\" > \"$PWD/token.txt\"\nsleep 20",
+        "printf '%s' \"$CREWBIT_EXEC_TOKEN\" > \"$TMPDIR/token.txt\"\nsleep 20",
     );
-    let p = &e.work();
-    let _ = std::fs::remove_file(p.join("token.txt"));
+}
+/// The private temp directory of one run.
+fn scratch(e: &Env, x: &CrewExecution) -> PathBuf {
+    exec_root(&e.data).join(&x.id).join("tmp")
 }
 
 #[tokio::test]
@@ -388,7 +392,7 @@ async fn streaming_is_incremental_byte_exact_and_usage_is_measured() {
     let crew = e.crew("eng", "b1", "m1", None).await;
     hold_engine(&e);
     let x = e.run(&crew, lim()).await.unwrap();
-    let token = wait_for(&e.work().join("token.txt")).await;
+    let token = wait_for(&scratch(&e, &x).join("token.txt")).await;
     let req = json!({"model":"crewbit-assigned","stream":true,"messages":[{"role":"user","content":"hi"}]});
     let (status, at, got, broken) = stream_call(&e.base, "/chat/completions", &token, &req).await;
     assert_eq!(status, 200);
@@ -446,7 +450,7 @@ async fn responses_endpoint_is_pinned_clamped_and_usage_read_from_completed_even
     let mut l = lim();
     l.max_tokens = 1000;
     let x = e.run(&crew, l).await.unwrap();
-    let token = wait_for(&e.work().join("token.txt")).await;
+    let token = wait_for(&scratch(&e, &x).join("token.txt")).await;
     let req = json!({"model":"crewbit-assigned","stream":true,"max_output_tokens":999_999,"input":[{"type":"message","role":"user","content":"hi"}]});
     let (status, _, got, _) = stream_call(&e.base, "/responses", &token, &req).await;
     assert_eq!(status, 200);
@@ -487,7 +491,7 @@ async fn protocol_mismatch_is_rejected_with_an_actionable_error() {
     let crew = e.crew("eng", "b1", "m1", None).await;
     hold_engine(&e);
     let x = e.run(&crew, lim()).await.unwrap();
-    let token = wait_for(&e.work().join("token.txt")).await;
+    let token = wait_for(&scratch(&e, &x).join("token.txt")).await;
     let (s, _, body, _) = stream_call(
         &e.base,
         "/messages",
@@ -522,7 +526,7 @@ async fn a_stream_that_breaks_after_bytes_were_sent_is_never_replayed_or_sent_to
     let crew = e.crew("eng", "b1", "m1", Some(("b2", "m2"))).await;
     hold_engine(&e);
     let x = e.run(&crew, lim()).await.unwrap();
-    let token = wait_for(&e.work().join("token.txt")).await;
+    let token = wait_for(&scratch(&e, &x).join("token.txt")).await;
     let req = json!({"model":"crewbit-assigned","stream":true,"messages":[{"role":"user","content":"hi"}]});
     let (_, _, got, broke) = stream_call(&e.base, "/chat/completions", &token, &req).await;
     assert!(
@@ -554,19 +558,34 @@ async fn fixture_engine_runs_isolated_with_scoped_token_and_everything_is_cleane
         .await;
     let crew = e.crew("eng", "b1", "m1", None).await;
     let script = format!(
-        r#"env > "$PWD/env.txt"
-printf '%s' "$CREWBIT_EXEC_TOKEN" > "$PWD/token.txt"
-echo "$@" > "$PWD/args.txt"
-curl -s -N -H "Authorization: Bearer $CREWBIT_EXEC_TOKEN" -H 'Content-Type: application/json' -d '{{"model":"crewbit-assigned","stream":true,"messages":[{{"role":"user","content":"hi"}}]}}' {}/chat/completions > "$PWD/reply.txt"
+        r#"env > "$TMPDIR/env.txt"
+printf '%s' "$CREWBIT_EXEC_TOKEN" > "$TMPDIR/token.txt"
+echo "$@" > "$TMPDIR/args.txt"
+curl -s -N -H "Authorization: Bearer $CREWBIT_EXEC_TOKEN" -H 'Content-Type: application/json' -d '{{"model":"crewbit-assigned","stream":true,"messages":[{{"role":"user","content":"hi"}}]}}' {}/chat/completions > "$TMPDIR/reply.txt"
 echo '{{"type":"text","part":{{"text":"fixture says done"}}}}'
+: > "$TMPDIR/written"
+while [ ! -e "$TMPDIR/go" ]; do sleep 0.05; done
 "#,
         e.base
     );
     e.fixture_engine(Kind::OpenCode, &script);
     let x = e.run(&crew, lim()).await.unwrap();
+    // keep what the Engine wrote before its run directory is removed
+    let tmp = scratch(&e, &x);
+    for _ in 0..600 {
+        if tmp.join("written").exists() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let kept = tempfile::tempdir().unwrap();
+    let w = kept.path();
+    for f in ["env.txt", "token.txt", "args.txt", "reply.txt"] {
+        std::fs::copy(tmp.join(f), w.join(f)).unwrap();
+    }
+    std::fs::write(tmp.join("go"), "").unwrap();
     let x = e.done(&x.id).await;
     assert_eq!(x.state, "completed", "{x:?}");
-    let w = e.work();
     let envtxt = std::fs::read_to_string(w.join("env.txt")).unwrap();
     let names: Vec<&str> = envtxt
         .lines()
@@ -583,6 +602,7 @@ echo '{{"type":"text","part":{{"text":"fixture says done"}}}}'
         "TERM",
         "NO_COLOR",
         "CREWBIT_EXEC_TOKEN",
+        "OPENCODE_PASSWORD",
         "OPENCODE_CONFIG_CONTENT",
         "OPENCODE_DISABLE_PROJECT_CONFIG",
         "OPENCODE_CONFIG_PROJECT_DISABLE",
@@ -652,16 +672,16 @@ async fn cancel_and_timeout_kill_the_whole_process_tree_and_remove_the_runtime_d
         e.integration("eng", "open_code", json!({}), None, &[])
             .await;
         let crew = e.crew("eng", "b1", "m1", None).await;
-        e.fixture_engine(Kind::OpenCode, "(sleep 300 &\necho $! > \"$PWD/grandchild.pid\")\nsleep 300 &\necho $! > \"$PWD/child.pid\"\nwait");
+        e.fixture_engine(Kind::OpenCode, "(sleep 300 &\necho $! > \"$TMPDIR/grandchild.pid\")\nsleep 300 &\necho $! > \"$TMPDIR/child.pid\"\nwait");
         let mut l = lim();
         // the timeout must outlast a slow process start on a loaded machine, or the script dies before writing its pids
         l.max_duration_s = if cancel { 30 } else { 10 };
         let x = e.run(&crew, l).await.unwrap();
-        let child = wait_for(&e.work().join("child.pid"))
+        let child = wait_for(&scratch(&e, &x).join("child.pid"))
             .await
             .trim()
             .to_owned();
-        let grand = wait_for(&e.work().join("grandchild.pid"))
+        let grand = wait_for(&scratch(&e, &x).join("grandchild.pid"))
             .await
             .trim()
             .to_owned();
@@ -1113,4 +1133,53 @@ async fn real_opencode_writes_knowledge_only_through_the_authorised_crewbit_tool
     assert!(ev.iter().any(|v| v.kind == "tool_call"
         && v.detail.contains("crewbit_knowledge_create")
         && v.detail.contains("\"ok\":true")));
+}
+
+#[tokio::test]
+async fn an_engine_run_can_read_its_project_but_nothing_else_on_the_host() {
+    if !crewbit_server::crew_exec::runner::run_boundary_available() {
+        eprintln!("SKIP: no OS run boundary on this host");
+        return;
+    }
+    let e = env().await;
+    let p = stream_provider("text/event-stream", sse(&["[DONE]"]), false).await;
+    e.brain("b1", &p, "sk", &["m1"]).await;
+    e.integration("eng", "open_code", json!({}), None, &[])
+        .await;
+    let crew = e.crew("eng", "b1", "m1", None).await;
+    std::fs::create_dir_all(e.work().join(".git/hooks")).unwrap();
+    std::fs::write(e.work().join("notes.txt"), "project-notes").unwrap();
+    // stands for the database and master key next to the Project directory
+    let outside = std::fs::canonicalize(&e.data).unwrap().join("host.secret");
+    std::fs::write(&outside, "host-only").unwrap();
+    e.fixture_engine(
+        Kind::OpenCode,
+        &format!(
+            "echo \"project=$(cat \"$PWD/notes.txt\")\"\n\
+             echo \"leak=$(cat '{o}' 2>/dev/null)\"\n\
+             (echo x > '{o}.written') 2>/dev/null\n\
+             (echo x > \"$PWD/new.txt\") 2>/dev/null\n\
+             (echo x > \"$PWD/.git/hooks/post-checkout\") 2>/dev/null\n\
+             curl -s -m 3 -o /dev/null https://1.1.1.1 2>/dev/null && echo net=open\n\
+             echo end",
+            o = outside.display()
+        ),
+    );
+    let x = e.run(&crew, lim()).await.unwrap();
+    let x = e.done(&x.id).await;
+    assert_eq!(x.state, "completed", "{x:?}");
+    let events = CrewExecRepository::events(&e.pool, &x.id, 100)
+        .await
+        .unwrap();
+    let out = events.iter().find(|v| v.kind == "engine_output").unwrap();
+    let out = format!("{:?}", out.detail);
+    assert!(
+        out.contains("project=project-notes"),
+        "Project readable: {out}"
+    );
+    assert!(!out.contains("host-only"), "read outside the run: {out}");
+    assert!(!out.contains("net=open"), "external network: {out}");
+    assert!(!outside.with_extension("secret.written").exists());
+    assert!(!e.work().join("new.txt").exists());
+    assert!(!e.work().join(".git/hooks/post-checkout").exists());
 }
