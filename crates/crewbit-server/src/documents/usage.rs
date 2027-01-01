@@ -1,7 +1,7 @@
 //! Final per-request billing records, never client estimates or checkpoint units.
 use super::{
     Connection, Deserialize, DocumentRouteState, Extension, HeaderMap, IntoResponse, Json, Path,
-    RequestId, Response, Serialize, State, StatusCode, err, now_ms, owner,
+    Query, RequestId, Response, Serialize, State, StatusCode, err, now_ms, owner,
 };
 use crewbit_store::StoreError;
 
@@ -132,6 +132,7 @@ pub(super) async fn summary(
     Extension(req): Extension<RequestId>,
     headers: HeaderMap,
     Path(project): Path<String>,
+    Query(q): Query<CrewFilter>,
 ) -> Response {
     if let Err(response) = owner(&state, &headers, &req.0, false).await {
         return response;
@@ -140,13 +141,60 @@ pub(super) async fn summary(
         "SELECT currency,pricing_source,
         CAST(sum(cost_micros) AS TEXT) consumed_units, CAST(sum(input_tokens) AS TEXT) input_tokens,
         CAST(sum(output_tokens) AS TEXT) output_tokens, count(*) requests FROM usage_events
-        WHERE project_id=? GROUP BY currency,pricing_source ORDER BY currency,pricing_source",
+        WHERE project_id=?1 AND (?2 IS NULL OR job_id IN
+        (SELECT job_id FROM crew_executions WHERE crew_id=?2 AND project_id=?1))
+        GROUP BY currency,pricing_source ORDER BY currency,pricing_source",
+    )
+    .bind(project)
+    .bind(q.crew)
+    .fetch_all(state.auth.pool())
+    .await;
+    match result {
+        Ok(rows) => Json(rows).into_response(),
+        Err(e) => err(&e.into(), &req.0),
+    }
+}
+
+/// `crew` narrows a project view to one Crew Member. Attribution comes only from `crew_executions`: imported
+/// receipts without a Crew execution belong to no Crew Member and are only in the unfiltered totals.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct CrewFilter {
+    pub(super) crew: Option<String>,
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+struct CrewRef {
+    id: String,
+    name: String,
+}
+
+/// Crew Members with an execution in this project, named as recorded at their latest execution (kept after
+/// deletion).
+pub(super) async fn crew(
+    State(state): State<DocumentRouteState>,
+    Extension(req): Extension<RequestId>,
+    headers: HeaderMap,
+    Path(project): Path<String>,
+) -> Response {
+    if let Err(response) = owner(&state, &headers, &req.0, false).await {
+        return response;
+    }
+    // SQLite takes the bare crew_name from the row that supplies max(created_at).
+    let result = sqlx::query_as::<_, (String, String, i64)>(
+        "SELECT crew_id,crew_name,max(created_at) FROM crew_executions WHERE project_id=?
+         GROUP BY crew_id ORDER BY crew_name COLLATE NOCASE,crew_id LIMIT 200",
     )
     .bind(project)
     .fetch_all(state.auth.pool())
     .await;
     match result {
-        Ok(rows) => Json(rows).into_response(),
+        Ok(rows) => Json(
+            rows.into_iter()
+                .map(|(id, name, _)| CrewRef { id, name })
+                .collect::<Vec<_>>(),
+        )
+        .into_response(),
         Err(e) => err(&e.into(), &req.0),
     }
 }

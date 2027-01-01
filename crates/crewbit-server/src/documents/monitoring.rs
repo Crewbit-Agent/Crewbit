@@ -45,6 +45,8 @@ struct Log {
     status: String,
     attempts: i64,
     occurred_at: i64,
+    crew_id: Option<String>,
+    crew_name: Option<String>,
 }
 
 pub(super) async fn logs(
@@ -52,15 +54,18 @@ pub(super) async fn logs(
     Extension(req): Extension<RequestId>,
     headers: HeaderMap,
     super::Path(project): super::Path<String>,
+    super::Query(q): super::Query<super::usage::CrewFilter>,
 ) -> Response {
     if let Err(r) = owner(&state, &headers, &req.0, false).await {
         return r;
     }
     match sqlx::query_as::<_, Log>(
-        "SELECT CAST(l.sequence AS TEXT) sequence,job_id,status,attempts,occurred_at
-         FROM execution_logs l WHERE project_id=? ORDER BY l.sequence DESC LIMIT 200",
+        "SELECT CAST(l.sequence AS TEXT) sequence,l.job_id,l.status,l.attempts,l.occurred_at,c.crew_id,c.crew_name
+         FROM execution_logs l LEFT JOIN crew_executions c ON c.job_id=l.job_id
+         WHERE l.project_id=?1 AND (?2 IS NULL OR c.crew_id=?2) ORDER BY l.sequence DESC LIMIT 200",
     )
     .bind(project)
+    .bind(q.crew)
     .fetch_all(state.auth.pool())
     .await
     {

@@ -1,16 +1,17 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
-  import {projectUsage, type Project, type UsageTotal} from './lib/api/auth';
+  import {projectCrew, projectUsage, type CrewRef, type Project, type UsageTotal} from './lib/api/auth';
   export let locale: 'en'|'id';
   export let projects: Project[];
   export let initial: string|undefined;
   let project = initial ?? '';
+  let crew = '', members: CrewRef[] = [], membersOf = '';
   let rows: UsageTotal[] = [];
   let loading = false, failed = false, generation = 0;
   $: en = locale === 'en';
   $: unavailable=en?'Unavailable':'Belum tersedia';
   $: budgetTitle=en?'Budget protection':'Perlindungan anggaran';
-  $: if (project) void load(project);
+  $: if (project) void load(project, project === membersOf ? crew : '');
   $: input = rows.reduce((n,r)=>n+BigInt(r.input_tokens),0n);
   $: output = rows.reduce((n,r)=>n+BigInt(r.output_tokens),0n);
   $: tokens = input + output;
@@ -19,14 +20,15 @@
   $: total = currencies.length===1 && currencies[0] && rows.every(r=>r.consumed_units!==null)
     ? money(rows.reduce((n,r)=>n+BigInt(r.consumed_units!),0n).toString(),currencies[0],locale) : '—';
 
-  async function load(id:string) {
+  async function load(id:string, member:string) {
     const current = ++generation;
+    if (id !== membersOf) { crew = ''; members = []; membersOf = id; }
     loading = true;
     failed = false;
     rows = [];
     try {
-      const result = await projectUsage(id);
-      if (current === generation) rows = result;
+      const [result, found] = await Promise.all([projectUsage(id, member), projectCrew(id)]);
+      if (current === generation) { rows = result; members = found; }
     } catch {
       if (current === generation) failed = true;
     } finally {
@@ -72,16 +74,21 @@
         {#each projects as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
       </select><Icon name="chevron-down" size={14}/>
     </label>
-    {#each ([['agent','bot','All Crew Members','Semua Crew Member'],['provider','network','All providers','Semua provider'],['role','git-fork','All Brains','Semua Brain']] as const) as [key,icon,english,indo] (key)}
+    <label class="drop"><Icon name="bot" size={16}/><span class="sr">{en?'All Crew Members':'Semua Crew Member'}</span>
+      <select id="us-agent" bind:value={crew} disabled={!members.length} title={members.length?undefined:unavailable}>
+        <option value="">{en?'All Crew Members':'Semua Crew Member'}</option>
+        {#each members as m (m.id)}<option value={m.id}>{m.name}</option>{:else}<option disabled value="-">{en?'No Crew Member data':'Crew Member belum tersedia'}</option>{/each}
+      </select><Icon name="chevron-down" size={14}/>
+    </label>
+    {#each ([['provider','network','All providers','Semua provider'],['role','git-fork','All Brains','Semua Brain']] as const) as [key,icon,english,indo] (key)}
       <label class="drop"><Icon name={icon} size={16}/><span class="sr">{en?english:indo}</span>
         <select id={'us-'+key} disabled title={unavailable}>
           <option>{en?english:indo}</option>
-          {#if key==='agent'}<option disabled>{en?'No Crew Member data':'Crew Member belum tersedia'}</option>{/if}
           {#if key==='provider' && en}<option disabled>No provider info</option>{/if}
         </select><Icon name="chevron-down" size={14}/>
       </label>
     {/each}
-    <button class="btn quiet compact" data-action="usReset" disabled={!project||loading} on:click={()=>load(project)}><Icon name="rotate-ccw" size={16}/><span>{en?'Reload usage data':'Muat ulang data'}</span></button>
+    <button class="btn quiet compact" data-action="usReset" disabled={!project||loading} on:click={()=>load(project,crew)}><Icon name="rotate-ccw" size={16}/><span>{en?'Reload usage data':'Muat ulang data'}</span></button>
   </div></div>
   <div id="us-body">
     {#if !project}<p>{en?'Select a project to view usage.':'Pilih proyek untuk melihat pemakaian.'}</p>
@@ -97,7 +104,7 @@
       {#if !count}
         <div class="panel mon-pad"><div class="empty"><span class="tile-icon neutral"><Icon name="chart-column" size={22}/></span><h3>{en?'No usage records in this range':'Tidak ada catatan pemakaian di rentang ini'}</h3>
           <p>{en?'Select another project or refresh to check for new usage records.':'Pilih proyek lain atau muat ulang untuk memeriksa catatan pemakaian baru.'}</p>
-          <button class="btn secondary" on:click={()=>load(project)}><Icon name="rotate-ccw"/><span>{en?'Reload usage data':'Muat ulang data'}</span></button>
+          <button class="btn secondary" on:click={()=>load(project,crew)}><Icon name="rotate-ccw"/><span>{en?'Reload usage data':'Muat ulang data'}</span></button>
         </div></div>
       {:else}
         <div class="us-main-grid"><section class="panel mon-pad us-break">

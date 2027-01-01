@@ -3904,6 +3904,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "crew",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Narrow to one Crew Member, attributed through its recorded executions"
           }
         ],
         "responses": {
@@ -3986,6 +3995,44 @@
         }
       }
     },
+    "/api/v1/projects/{project_id}/usage/crew": {
+      "get": {
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "200": {
+            "description": "Crew Members with recorded executions in this project",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "maxItems": 200,
+                  "items": {
+                    "$ref": "#/components/schemas/CrewRef"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects/{project_id}/logs": {
       "get": {
         "parameters": [
@@ -3996,6 +4043,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "crew",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Narrow to one Crew Member, attributed through its recorded executions"
           }
         ],
         "security": [
@@ -12696,6 +12752,22 @@
           "pricing_source"
         ]
       },
+      "CrewRef": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "ExecutionLog": {
         "type": "object",
         "additionalProperties": false,
@@ -12704,7 +12776,9 @@
           "job_id",
           "status",
           "attempts",
-          "occurred_at"
+          "occurred_at",
+          "crew_id",
+          "crew_name"
         ],
         "properties": {
           "sequence": {
@@ -12728,6 +12802,14 @@
           },
           "occurred_at": {
             "type": "integer"
+          },
+          "crew_id": {
+            "type": "string",
+            "nullable": true
+          },
+          "crew_name": {
+            "type": "string",
+            "nullable": true
           }
         }
       },

@@ -1815,3 +1815,105 @@ async fn recruitment_measurements() {
         );
     }
 }
+
+/// #186: usage and execution logs are attributed to a Crew Member only through a recorded execution, and the
+/// `crew` filter never counts imported or unrelated rows.
+#[tokio::test]
+async fn usage_and_logs_are_attributed_and_filtered_by_crew_member_within_one_project() {
+    let h = harness().await;
+    // (job, project, crew id, crew name, created_at)
+    for (job, project, crew, name, at) in [
+        ("j1", "p1", "c-ada", "Ada", 1),
+        ("j2", "p1", "c-ada", "Ada Renamed", 2),
+        ("j3", "p1", "c-bob", "bob", 3),
+        ("j4", "p2", "c-ada", "Ada Renamed", 4),
+    ] {
+        sqlx::query("INSERT INTO execution_jobs(id,kind,payload_json,project_id,idempotency_key,status,max_attempts,created_at,updated_at) VALUES(?1,'crew','{}',?2,?1,'queued',1,?3,?3)")
+            .bind(job).bind(project).bind(at).execute(&h.pool).await.unwrap();
+        sqlx::query("INSERT INTO crew_executions(id,job_id,crew_id,crew_name,project_id,engine_integration_id,engine_kind,brain_integration_id,model,compat_state,state,max_duration_s,max_requests,max_tokens,max_fallbacks,requested_by,created_at)
+             VALUES('x-'||?1,?1,?3,?4,?2,'eng','open_code','b1','m1','unverified','queued',60,1,100,0,'owner',?5)")
+            .bind(job).bind(project).bind(crew).bind(name).bind(at).execute(&h.pool).await.unwrap();
+    }
+    // a job that is not a Crew execution
+    sqlx::query("INSERT INTO execution_jobs(id,kind,payload_json,project_id,idempotency_key,status,max_attempts,created_at,updated_at) VALUES('plain','other','{}','p1','plain','queued',1,5,5)")
+        .execute(&h.pool).await.unwrap();
+    for (n, (project, job, tokens)) in [
+        ("p1", Some("j1"), 10),
+        ("p1", Some("j2"), 5),
+        ("p1", Some("j3"), 100),
+        ("p2", Some("j4"), 1000),
+        ("p1", None, 7),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        sqlx::query("INSERT INTO usage_events(provider,request_id,project_id,job_id,model,input_tokens,output_tokens,pricing_source,occurred_at) VALUES('fixture',?,?,?,'m1',?,0,'provider',1)")
+            .bind(format!("r{n}")).bind(project).bind(job).bind(tokens).execute(&h.pool).await.unwrap();
+    }
+
+    let (s, crew) = h.get("/api/v1/projects/p1/usage/crew").await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(
+        crew,
+        json!([{"id":"c-ada","name":"Ada Renamed"},{"id":"c-bob","name":"bob"}])
+    );
+    let input = |v: &Value| v[0]["input_tokens"].as_str().unwrap().to_owned();
+    assert_eq!(
+        input(&h.get("/api/v1/projects/p1/usage/summary").await.1),
+        "122"
+    );
+    assert_eq!(
+        input(
+            &h.get("/api/v1/projects/p1/usage/summary?crew=c-ada")
+                .await
+                .1
+        ),
+        "15"
+    );
+    assert_eq!(
+        input(
+            &h.get("/api/v1/projects/p1/usage/summary?crew=c-bob")
+                .await
+                .1
+        ),
+        "100"
+    );
+    assert_eq!(
+        h.get("/api/v1/projects/p1/usage/summary?crew=nobody")
+            .await
+            .1,
+        json!([])
+    );
+
+    let (_, logs) = h.get("/api/v1/projects/p1/logs").await;
+    let plain = logs
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["job_id"] == "plain")
+        .unwrap();
+    assert_eq!(
+        (&plain["crew_id"], &plain["crew_name"]),
+        (&Value::Null, &Value::Null)
+    );
+    let (_, mine) = h.get("/api/v1/projects/p1/logs?crew=c-ada").await;
+    let jobs: Vec<&str> = mine
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| l["job_id"].as_str().unwrap())
+        .collect();
+    assert_eq!(jobs, ["j2", "j1"]);
+    assert_eq!(mine[0]["crew_name"], "Ada Renamed");
+
+    for uri in [
+        "/api/v1/projects/p1/usage/crew",
+        "/api/v1/projects/p1/usage/summary?crew=c-ada",
+        "/api/v1/projects/p1/logs?crew=c-ada",
+    ] {
+        let (s, _) = h.call("GET", uri, None, false, false).await;
+        assert_eq!(s, StatusCode::UNAUTHORIZED, "{uri}");
+    }
+    let (s, _) = h.get("/api/v1/projects/p1/usage/summary?unknown=1").await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+}

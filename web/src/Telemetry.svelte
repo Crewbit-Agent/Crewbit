@@ -1,13 +1,14 @@
 <script lang="ts">
   import {onMount} from 'svelte';
   import Icon from './Icon.svelte';
-  import {executionLogs,resourceSnapshot,type Project,type ExecutionLog,type ResourceSnapshot} from './lib/api/auth';
+  import {executionLogs,projectCrew,resourceSnapshot,type CrewRef,type Project,type ExecutionLog,type ResourceSnapshot} from './lib/api/auth';
   export let logs:boolean;
   export let projects:Project[];
   export let initial:string|undefined;
   export let locale:'en'|'id';
   let project=initial??'', query='', level='', expanded='';
   let advanced=false, date='';
+  let crew='', members:CrewRef[]=[];
   $: resetLabel=en?'Reset filters':'Reset filter';
   function localDay(timestamp:number){
     const day=new Date(timestamp);
@@ -33,13 +34,22 @@
   $: states=en?{queued:'Queued',running:'Running',failed:'Failed',paused:'Paused',succeeded:'Succeeded'}:
     {queued:'Dalam antrean',running:'Berjalan',failed:'Gagal',paused:'Dijeda',succeeded:'Berhasil'};
   $: filtered=events.filter(r=>(!date||localDay(r.occurred_at)===date)&&(!level||severity(r)===level)&&
-    [r.job_id,r.sequence,r.status,states[r.status]].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
+    [r.job_id,r.sequence,r.status,states[r.status],r.crew_name??''].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
   $: polling=live&&!expanded&&page===1;
   $: pages=Math.max(1,Math.ceil(filtered.length/per));
   $: current=Math.min(page,pages);
   $: title=logs?(en?'Execution logs':'Log eksekusi'):(en?'Resource Monitor':'Monitor Resource');
   $: timestampFormat=new Intl.DateTimeFormat(locale,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
-  $: void refresh(project,true);
+  $: void selectProject(project);
+
+  // a Crew Member belongs to the project it was listed for, so changing project clears the filter
+  async function selectProject(id:string){
+    crew='';members=[];
+    void refresh(id,true);
+    if(!logs||!id)return;
+    try{const found=await projectCrew(id);if(id===project)members=found;}catch{/* the filter stays disabled */}
+  }
+  function selectCrew(){page=1;expanded='';void refresh(project);}
 
   async function refresh(id:string,reset=false){
     const ticket=++generation;
@@ -49,7 +59,7 @@
     if(!loading)return;
     try{
       if(logs){
-        const rows=await executionLogs(id);
+        const rows=await executionLogs(id,crew);
         if(ticket===generation){events=rows;if(!rows.some(r=>r.sequence===expanded))expanded="";}
       }else{
         const result=await resourceSnapshot();
@@ -70,7 +80,7 @@
     },15000);
     return ()=>clearInterval(timer);
   });
-  function resetFilters(){date='';query='';level='';page=1;expanded='';}
+  function resetFilters(){const narrowed=!!crew;date='';query='';level='';crew='';page=1;expanded='';if(narrowed)void refresh(project);}
   function download(){
     const rows=filtered.map(r=>[r.sequence,r.occurred_at,r.status,r.attempts,
       /^[a-z0-9][a-z0-9-]{0,127}$/i.test(r.job_id)?r.job_id:'[redacted]'].join(','));
@@ -113,7 +123,7 @@
         <label class="drop"><Icon name="list-filter" size={16}/><span class="sr">Level</span><select id="lg-level" bind:value={level} on:change={()=>{page=1;expanded='';}}><option value="">{en?'All levels':'Semua tingkat'}</option>{#each ['info','warn','error'] as l (l)}<option value={l}>{l}</option>{/each}</select><Icon name="chevron-down" size={14}/></label>
         <label class="drop"><Icon name="layers" size={16}/><span class="sr">{en?'All sources':'Semua sumber'}</span><select id="lg-source" disabled title={unavailable}><option>{en?'All sources':'Semua sumber'}</option></select><Icon name="chevron-down" size={14}/></label>
         <label class="drop"><Icon name="folder" size={16}/><span class="sr">{en?'Project':'Proyek'}</span><select id="lg-project" bind:value={project}><option value="" disabled>{en?'Select project':'Pilih proyek'}</option>{#each projects as p (p.id)}<option value={p.id}>{p.name}</option>{/each}</select><Icon name="chevron-down" size={14}/></label>
-        <label class="drop"><Icon name="bot" size={16}/><span class="sr">{en?'All Crew Members':'Semua Crew Member'}</span><select id="lg-agent" disabled title={unavailable}><option>{en?'All Crew Members':'Semua Crew Member'}</option></select><Icon name="chevron-down" size={14}/></label>
+        <label class="drop"><Icon name="bot" size={16}/><span class="sr">{en?'All Crew Members':'Semua Crew Member'}</span><select id="lg-agent" bind:value={crew} on:change={selectCrew} disabled={!members.length} title={members.length?undefined:unavailable}><option value="">{en?'All Crew Members':'Semua Crew Member'}</option>{#each members as m (m.id)}<option value={m.id}>{m.name}</option>{/each}</select><Icon name="chevron-down" size={14}/></label>
         <label class="drop"><Icon name="network" size={16}/><span class="sr">{en?'All providers':'Semua provider'}</span><select id="lg-provider" disabled title={unavailable}><option>{en?'All providers':'Semua provider'}</option></select><Icon name="chevron-down" size={14}/></label>
         <button type="button" class="btn secondary compact" data-action="lgAdv" aria-expanded={advanced} on:click={()=>advanced=!advanced}>
           <Icon name="sliders-horizontal" size={16}/><span>{advanced?(en?'Hide advanced filters':'Sembunyikan filter lanjutan'):(en?'Advanced filters':'Filter lanjutan')}</span>
@@ -144,7 +154,7 @@
                   <span class="lg-msg"><strong>{states[row.status]}</strong><small><span class="mono">{row.job_id}</span></small></span>
                   <span class="lg-chev"><Icon name={open?'chevron-up':'chevron-down'} size={17}/></span>
                 </button>
-                {#if open}<div class="lg-detail"><div class="lg-detail-grid"><span><small>ID</small><strong>{row.sequence}</strong></span><span><small>{en?'Attempts':'Percobaan'}</small><strong>{row.attempts}</strong></span></div></div>{/if}
+                {#if open}<div class="lg-detail"><div class="lg-detail-grid"><span><small>ID</small><strong>{row.sequence}</strong></span><span><small>{en?'Attempts':'Percobaan'}</small><strong>{row.attempts}</strong></span>{#if row.crew_name}<span><small>Crew Member</small><strong>{row.crew_name}</strong></span>{/if}</div></div>{/if}
               </article>
             {/each}
           </div>
