@@ -83,6 +83,8 @@ use std::time::{Duration, Instant};
 use tokio::sync::Notify;
 
 pub const MAX_ACTIVE: i64 = 4;
+/// Time an Engine gets to write its last output and exit after the Gateway halted its run.
+const HALT_GRACE: Duration = Duration::from_secs(5);
 pub const DEFAULT_LIMITS: Limits = Limits {
     max_duration_s: 600,
     max_requests: 60,
@@ -127,6 +129,8 @@ pub struct Grant {
     pub deadline: Instant,
     cancelled: AtomicBool,
     wake: Notify,
+    /// Signalled by the Gateway when it stops serving this run for good.
+    pub(crate) halt: Notify,
     pub(crate) flow: Mutex<Flow>,
     /// Replies whose usage is still being accounted (the Engine may exit before the Gateway sees the end of a stream).
     pub(crate) settling: std::sync::atomic::AtomicUsize,
@@ -153,6 +157,7 @@ impl Grant {
             deadline: Instant::now() + Duration::from_secs(u64::try_from(seconds).unwrap_or(600)),
             cancelled: AtomicBool::new(false),
             wake: Notify::new(),
+            halt: Notify::new(),
             flow: Mutex::default(),
             settling: std::sync::atomic::AtomicUsize::new(0),
             finishing: std::sync::atomic::AtomicUsize::new(0),
@@ -689,8 +694,14 @@ impl Hub {
             )
             .await;
         }
+        let halted = async {
+            grant.halt.notified().await;
+            tokio::time::sleep(HALT_GRACE).await;
+        };
         let (state, code): (&str, Option<&str>) = tokio::select! {
             () = grant.cancelled() => ("cancelled", Some("CANCELLED")),
+            // nothing more can reach the provider: an Engine that does not exit by itself is stopped
+            () = halted => ("failed", Some(grant.stop_reason().unwrap_or("BRAIN_REQUEST_FAILED"))),
             r = tokio::time::timeout(limit, runner.run(ctx)) => match r {
                 // an Engine that keeps retrying a refused request ends here: report why it was refused
                 Err(_) => ("failed", Some(grant.stop_reason().unwrap_or("TIMEOUT"))),

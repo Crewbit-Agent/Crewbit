@@ -701,6 +701,25 @@ async fn cancel_timeout_busy_and_interrupted_are_real_states() {
         ("interrupted", Some("RUNNER_LOST"))
     );
     e.hub.cancel(&y.id).await.unwrap();
+    sqlx::query("UPDATE crew_executions SET state='queued',finished_at=NULL WHERE id=?")
+        .bind(&y.id)
+        .execute(&e.pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        CrewExecRepository::reap_interrupted(&e.pool).await.unwrap(),
+        0,
+        "just queued"
+    );
+    sqlx::query("UPDATE crew_executions SET created_at=1 WHERE id=?")
+        .bind(&y.id)
+        .execute(&e.pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        CrewExecRepository::reap_interrupted(&e.pool).await.unwrap(),
+        1
+    );
 }
 
 #[tokio::test]
@@ -1151,4 +1170,32 @@ async fn a_rejected_request_does_not_lock_the_execution_and_a_later_hang_is_a_ti
     let x = e.done(&x.id).await;
     assert_eq!(x.outcome_code.as_deref(), Some("TIMEOUT"), "{x:?}");
     assert_eq!(p.seen.lock().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn a_halted_run_ends_without_waiting_for_the_duration_limit() {
+    let e = env().await;
+    e.integration("eng", "open_code", json!({}), None, &[])
+        .await;
+    e.hub.register_runner("open_code", stubborn(1));
+    let p = provider(|_| fail(401)).await;
+    e.brain("b1", &p, "sk-x", &["m"]).await;
+    let crew = e.crew("Ada", "eng", "b1", "m", None).await;
+    let x = e
+        .run(
+            &crew,
+            Lim {
+                max_duration_s: 300,
+                ..lim()
+            },
+        )
+        .await
+        .unwrap();
+    // done() gives up after 10 seconds; the Engine itself would hang for 30
+    let x = e.done(&x.id).await;
+    assert_eq!(
+        (x.state.as_str(), x.outcome_code.as_deref()),
+        ("failed", Some("BRAIN_REQUEST_FAILED"))
+    );
+    assert_eq!(e.hub.live_grants(), 0);
 }

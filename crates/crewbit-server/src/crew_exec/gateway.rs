@@ -651,6 +651,9 @@ async fn proxy(hub: &Arc<Hub>, g: &Arc<Grant>, api: Api, mut req: Value) -> Resp
                     f.rejected = f.rejected.saturating_add(u8::from(malformed));
                     f.halted = (!malformed || f.rejected >= MAX_REJECTED)
                         && !matches!(stop, Stop::Cancelled | Stop::BudgetExhausted);
+                    if f.halted {
+                        g.halt.notify_one();
+                    }
                 }
                 if stop == Stop::FallbackFailed {
                     event(
