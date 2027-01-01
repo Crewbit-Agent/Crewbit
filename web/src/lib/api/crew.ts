@@ -87,7 +87,7 @@ const REASONS: Record<string, Msg> = {
   ENGINE_INTEGRATION_MISSING: ['The assigned Engine integration was removed', 'Integrasi Engine yang ditetapkan sudah dihapus'],
   ENGINE_DISABLED: ['The Engine integration is disabled', 'Integrasi Engine dinonaktifkan'],
   ENGINE_UNAVAILABLE: ['The Engine is unavailable', 'Engine tidak tersedia'],
-  ENGINE_EXECUTION_UNVERIFIED: ['Engine execution has not been verified (detection alone is not enough)', 'Eksekusi Engine belum diverifikasi (deteksi saja tidak cukup)'],
+  ENGINE_EXECUTION_UNVERIFIED: ['The Engine login has not been tested: use “Test Engine login” in Integrations (detection alone is not enough)', 'Login Engine belum diuji: pakai “Uji login Engine” di Integrasi (deteksi saja tidak cukup)'],
   BRAIN_NOT_ASSIGNED: ['No Brain configured', 'Belum ada Brain'],
   BRAIN_INTEGRATION_MISSING: ['The Brain integration was removed', 'Integrasi Brain sudah dihapus'],
   BRAIN_MODEL_NOT_SELECTED: ['No model selected', 'Belum ada model dipilih'],

@@ -92,7 +92,7 @@ export function compactState(i:Pick<Integration,'status'|'error_code'|'enabled'|
   const op=activity===true?'test':activity;
   if(op==='test')return {key:'connecting',label:en?'Connecting...':'Menghubungkan...',tone:'neutral'};
   if(op==='inference')return {key:'verifying',label:en?'Verifying inference...':'Memverifikasi inferensi...',tone:'neutral'};
-  if(op==='execution')return {key:'verifying',label:en?'Verifying execution...':'Memverifikasi eksekusi...',tone:'neutral'};
+  if(op==='execution')return {key:'verifying',label:en?'Testing Engine login...':'Menguji login Engine...',tone:'neutral'};
   if(!i.enabled||i.status==='disabled')return {key:'disabled',label:en?'Disabled':'Nonaktif',tone:'muted'};
   if(i.status==='unavailable'){
     const rejected=(i.details as Record<string,unknown>|undefined)?.authentication==='rejected';
@@ -113,14 +113,14 @@ export function aggregateState(list:ReadonlyArray<Pick<Integration,'status'|'ena
   if(on.every(x=>x.status==='detected'))return {key:'detected',label:en?'Detected':'Terdeteksi',tone:'neutral'};
   return {key:'unverified',label:en?'Not verified':'Belum diverifikasi',tone:'muted'};
 }
-/** Instance-level lifecycle label. Healthy needs network/vault verification; execution readiness needs a smoke task. */
+/** Instance-level lifecycle label. Healthy needs network/vault verification; a passed Engine login test needs a real smoke task. */
 export function stateLabel(i:Pick<Integration,'status'|'error_code'|'last_probe_at'|'details'>,en:boolean){
   const ready=(i.details as Record<string,unknown>|undefined)?.execution_ready===true;
   if(i.status==='unavailable'&&DISCOVERY_CODES.includes(i.error_code??''))return en?'Discovery failed':'Penemuan gagal';
   if(i.status==='unavailable')return AUTH_CODES.includes(i.error_code??'')?(en?'Authentication failed':'Autentikasi gagal'):(en?'Connection failed':'Koneksi gagal');
   if(i.status==='disabled')return i.last_probe_at?(en?'Disabled':'Nonaktif'):(en?'Configured':'Terkonfigurasi');
-  if(i.status==='connected')return ready?(en?'Execution ready':'Siap dieksekusi'):(en?'Healthy':'Sehat');
-  if(i.status==='detected')return ready?(en?'Execution ready':'Siap dieksekusi'):(en?'Detected':'Terdeteksi');
+  if(i.status==='connected')return ready?(en?'Engine login OK':'Login Engine OK'):(en?'Healthy':'Sehat');
+  if(i.status==='detected')return ready?(en?'Engine login OK':'Login Engine OK'):(en?'Detected':'Terdeteksi');
   return en?'Unverified':'Belum diverifikasi';
 }
 const errors:Readonly<Record<string,readonly [string,string]>>={
@@ -199,9 +199,9 @@ const errors:Readonly<Record<string,readonly [string,string]>>={
   OPERATION_UNAVAILABLE:['Connect and enable this integration first.','Hubungkan dan aktifkan integrasi ini terlebih dahulu.'],
   NOT_FOUND:['The requested item was not found.','Item yang diminta tidak ditemukan.'],
   EXECUTION_FAILED:['The smoke task did not return the expected answer.','Tugas uji tidak mengembalikan jawaban yang diharapkan.'],
-  EXECUTION_AUTH_FAILED:['The Engine\'s sign-in was rejected or has expired. Sign in again with its command-line tool on the server, then verify execution again.','Login Engine ditolak atau kedaluwarsa. Masuk ulang dengan alat baris perintahnya di server, lalu verifikasi eksekusi lagi.'],
+  EXECUTION_AUTH_FAILED:['The Engine\'s sign-in was rejected or has expired. Sign in again with its command-line tool on the server, then use Test Engine login again.','Login Engine ditolak atau kedaluwarsa. Masuk ulang dengan alat baris perintahnya di server, lalu pakai Uji login Engine lagi.'],
   EXECUTION_TIMEOUT:['The smoke task did not finish in time.','Tugas uji tidak selesai tepat waktu.'],
-  EXECUTION_UNSUPPORTED:['Execution cannot be verified for this Engine in this release.','Eksekusi tidak dapat diverifikasi untuk Engine ini di rilis ini.'],
+  EXECUTION_UNSUPPORTED:['The login of this Engine cannot be tested in this release.','Login Engine ini belum dapat diuji di rilis ini.'],
   EXECUTION_CHECK_UNAVAILABLE:['Connect and sign in first; this Engine must be enabled and verified.','Hubungkan dan masuk dahulu; Engine ini harus aktif dan terverifikasi.'],
   BASE_URL_WITHOUT_V1:['Use the server root without /v1.','Gunakan root server tanpa /v1.'],
   REQUIRED:['This field is required.','Kolom ini wajib diisi.'],
@@ -284,7 +284,7 @@ const WORDS:Readonly<Record<string,readonly [string,string]>>={verified:['Verifi
 /** Verification tiers as readable rows (Inspect only); no raw booleans. */
 export function tierRows(i:Pick<Integration,'details'>,en:boolean,skip:readonly string[]=[]):Array<[string,string]>{
   const d=(i.details??{}) as Record<string,unknown>;
-  const label:Record<string,readonly [string,string]>={installed:['Installed','Terpasang'],authentication:['Authentication','Autentikasi'],connectivity:['Connectivity','Konektivitas'],capability:['Capability','Kapabilitas'],execution_ready:['Execution ready','Siap eksekusi']};
+  const label:Record<string,readonly [string,string]>={installed:['Installed','Terpasang'],authentication:['Authentication','Autentikasi'],connectivity:['Connectivity','Konektivitas'],capability:['Capability','Kapabilitas'],execution_ready:['Engine login tested','Login Engine teruji']};
   return tierOrder.filter(t=>t in d&&!skip.includes(t)).map(t=>[label[t]![en?0:1],(WORDS[String(d[t])]??[String(d[t]),String(d[t])])[en?0:1]] as [string,string]);
 }
 
@@ -292,8 +292,8 @@ export function tierRows(i:Pick<Integration,'details'>,en:boolean,skip:readonly 
 export function engineNote(i:Pick<Integration,'kind'|'status'|'details'>,en:boolean):string{
   const d=(i.details??{}) as Record<string,unknown>;
   if(i.kind==='open_code'&&i.status==='detected'&&d.authentication==='unverified'&&d.execution_ready!==true)
-    return en?'OpenCode is installed (Detected). Its login cannot be checked without running a real task, because it has no non-billable status command (stored credentials or a model list do not prove a working login). Use Verify execution (asks for confirmation; may use your quota) to confirm it.'
-      :'OpenCode terpasang (Terdeteksi). Loginnya tidak dapat diperiksa tanpa menjalankan tugas nyata karena tidak ada perintah status yang tidak berbayar (kredensial tersimpan atau daftar model tidak membuktikan login berfungsi). Gunakan Verifikasi eksekusi (meminta konfirmasi; dapat memakai kuota Anda) untuk memastikannya.';
+    return en?'OpenCode is installed (Detected). Its login cannot be checked without running a real task, because it has no non-billable status command (stored credentials or a model list do not prove a working login). Use Test Engine login (asks for confirmation; may use your quota) to confirm it.'
+      :'OpenCode terpasang (Terdeteksi). Loginnya tidak dapat diperiksa tanpa menjalankan tugas nyata karena tidak ada perintah status yang tidak berbayar (kredensial tersimpan atau daftar model tidak membuktikan login berfungsi). Gunakan Uji login Engine (meminta konfirmasi; dapat memakai kuota Anda) untuk memastikannya.';
   return '';
 }
 

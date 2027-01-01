@@ -117,7 +117,7 @@ test('lifecycle labels separate installed, connected, failed and execution-ready
   const l=(o:Partial<Integration>)=>stateLabel(inst(o),true);
   expect(l({status:'detected'})).toBe('Detected');
   expect(l({status:'connected'})).toBe('Healthy');
-  expect(l({status:'connected',details:{execution_ready:true} as never})).toBe('Execution ready');
+  expect(l({status:'connected',details:{execution_ready:true} as never})).toBe('Engine login OK');
   expect(l({status:'unavailable',error_code:'AUTH_FAILED'})).toBe('Authentication failed');
   expect(l({status:'unavailable',error_code:'AUTH_REQUIRED'})).toBe('Authentication failed');
   expect(l({status:'unavailable',error_code:'ENDPOINT_UNREACHABLE'})).toBe('Connection failed');
@@ -160,7 +160,7 @@ test('card and instance states come from real instances; disabled never counts a
   // never claims a credential or "unauthenticated" without the facts
   expect(authMethod({kind:'openai',config:{allow_unauthenticated:true},has_secret:true} as never,true)).toBe('Stored credential');
   expect(authMethod({kind:'openai',config:{allow_unauthenticated:true},has_secret:false} as never,true)).toContain('private');
-  expect(tierRows({details:{authentication:'verified',execution_ready:false}} as never,true)).toEqual([['Authentication','Verified'],['Execution ready','No']]);
+  expect(tierRows({details:{authentication:'verified',execution_ready:false}} as never,true)).toEqual([['Authentication','Verified'],['Engine login tested','No']]);
 });
 
 test('retry text counts down in whole seconds and then says ready; size errors are not connection failures',()=>{
@@ -177,7 +177,7 @@ test('card activity labels are per operation, bilingual and never mention creden
   const base={enabled:true,status:'connected',error_code:null,details:{}} as never;
   expect(compactState(base,true,'test').label).toBe('Connecting...');
   expect(compactState(base,true,'inference').label).toBe('Verifying inference...');
-  expect(compactState(base,false,'execution').label).toBe('Memverifikasi eksekusi...');
+  expect(compactState(base,false,'execution').label).toBe('Menguji login Engine...');
   expect(compactState(base,true,'').label).toBe('Connected');
   for(const a of ['test','inference','execution'] as const)expect(compactState(base,true,a).label).not.toMatch(/credential/i);
 });
