@@ -1183,3 +1183,46 @@ async fn an_engine_run_can_read_its_project_but_nothing_else_on_the_host() {
     assert!(!e.work().join("new.txt").exists());
     assert!(!e.work().join(".git/hooks/post-checkout").exists());
 }
+
+/// The owner can follow a running execution: each completed step of the Engine shows before the Engine exits (#186).
+#[tokio::test]
+async fn output_of_a_running_execution_is_recorded_as_the_engine_completes_steps() {
+    let e = env().await;
+    let p = stream_provider("text/event-stream", sse(&["[DONE]"]), false).await;
+    e.brain("b1", &p, "sk", &["m1"]).await;
+    e.integration("eng", "open_code", json!({}), None, &[])
+        .await;
+    let crew = e.crew("eng", "b1", "m1", None).await;
+    e.fixture_engine(
+        Kind::OpenCode,
+        "echo '{\"type\":\"text\",\"part\":{\"text\":\"first-step\"}}'\nsleep 4\n\
+         echo '{\"type\":\"text\",\"part\":{\"text\":\"second-step\"}}'",
+    );
+    let x = e.run(&crew, lim()).await.unwrap();
+    let mut partial = String::new();
+    for _ in 0..200 {
+        let events = CrewExecRepository::events(&e.pool, &x.id, 100)
+            .await
+            .unwrap();
+        if let Some(v) = events.iter().find(|v| v.kind == "engine_output") {
+            partial = format!("{:?}", v.detail);
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(
+        partial.contains("first-step") && !partial.contains("second-step"),
+        "{partial}"
+    );
+    let x = e.done(&x.id).await;
+    assert_eq!(x.state, "completed", "{x:?}");
+    let events = CrewExecRepository::events(&e.pool, &x.id, 100)
+        .await
+        .unwrap();
+    let last = events.iter().rfind(|v| v.kind == "engine_output").unwrap();
+    let last = format!("{:?}", last.detail);
+    assert!(
+        last.contains("first-step") && last.contains("second-step"),
+        "{last}"
+    );
+}

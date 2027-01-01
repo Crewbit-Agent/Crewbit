@@ -178,7 +178,7 @@
           <pre class="cr-output" data-exec-output role="region" aria-label={en?'Execution output':'Keluaran eksekusi'}>{outText.length>MAX_SHOWN?outText.slice(0,MAX_SHOWN):outText}</pre>
           {#if outText.length>MAX_SHOWN||outTrunc}<small class="muted">{en?'Output was shortened for display and storage.':'Keluaran dipersingkat untuk tampilan dan penyimpanan.'}</small>{/if}
           <div><button type="button" class="btn secondary compact" data-action="execCopy" on:click={()=>void copy()}><Icon name="copy" size={15}/><span>{copied||(en?'Copy output':'Salin keluaran')}</span></button></div>
-        {:else}<p class="muted" data-exec-nooutput>{active?(en?'The Engine has not returned output yet. Output is shown when the Engine finishes; it is not streamed.':'Engine belum mengembalikan keluaran. Keluaran tampil setelah Engine selesai; tidak di-stream.'):(en?'No output was recorded.':'Tidak ada keluaran tercatat.')}</p>{/if}
+        {:else}<p class="muted" data-exec-nooutput>{active?(en?'The Engine has not returned output yet. Output appears as the Engine completes each step.':'Engine belum mengembalikan keluaran. Keluaran tampil setiap kali Engine menyelesaikan satu langkah.'):(en?'No output was recorded.':'Tidak ada keluaran tercatat.')}</p>{/if}
       </section>
       <details class="od-stack g8"><summary>{en?'Technical diagnostics':'Diagnostik teknis'} ({events.length})</summary>
         <ol class="cr-events" data-exec-events>{#each events as ev (ev.sequence)}<li><code>{ev.kind}</code> <small class="muted">{when(ev.occurred_at)}</small>{#if ev.kind!=='engine_output'}<small class="cr-ev-detail">{detailText(ev.detail??'')}</small>{/if}</li>{/each}</ol></details>

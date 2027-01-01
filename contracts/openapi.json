@@ -12821,7 +12821,8 @@
           "queued",
           "running",
           "paused",
-          "sampled_at"
+          "sampled_at",
+          "engines"
         ],
         "properties": {
           "database_bytes": {
@@ -12838,6 +12839,51 @@
           },
           "sampled_at": {
             "type": "integer"
+          },
+          "engines": {
+            "type": "array",
+            "description": "Running Engines and what their process groups use now.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "execution_id",
+                "crew_name",
+                "engine_kind",
+                "processes",
+                "memory_bytes",
+                "cpu_percent"
+              ],
+              "properties": {
+                "execution_id": {
+                  "type": "string"
+                },
+                "crew_name": {
+                  "type": "string"
+                },
+                "engine_kind": {
+                  "type": "string"
+                },
+                "processes": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "memory_bytes": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "cpu_percent": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              }
+            }
           }
         }
       },

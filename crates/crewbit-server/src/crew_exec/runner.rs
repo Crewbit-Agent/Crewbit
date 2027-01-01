@@ -70,6 +70,10 @@ const PROVIDER: &str = "crewbit";
 const OUTPUT_CAP: usize = 16 * 1024;
 const STDERR_CAP: usize = 4 * 1024;
 const LINE_CAP: usize = 256 * 1024;
+/// How many times a running execution records the output it has so far.
+const PARTIAL_OUTPUTS: usize = 40;
+/// Output the Engine has produced and not yet recorded, with its truncation flag.
+type Progress = std::sync::Arc<std::sync::Mutex<Option<(String, bool)>>>;
 
 /// The per-execution directory layout, all below one private root.
 #[derive(Clone, Debug)]
@@ -567,6 +571,32 @@ impl ProcessRunner {
         let _ = g.ledger.event(&self.pool, &g.exec_id, kind, &d).await;
     }
 
+    /// Wait for the Engine, recording the output of each step it completes (at most once a second) so the owner can
+    /// follow a running execution.
+    async fn wait_reporting(
+        &self,
+        g: &Grant,
+        child: &mut tokio::process::Child,
+        progress: &Progress,
+        token: &str,
+    ) -> std::io::Result<std::process::ExitStatus> {
+        let mut tick = tokio::time::interval(std::time::Duration::from_secs(1));
+        let mut recorded = 0;
+        loop {
+            tokio::select! {
+                status = child.wait() => return status,
+                _ = tick.tick(), if recorded < PARTIAL_OUTPUTS => {
+                    let next = progress.lock().ok().and_then(|mut p| p.take());
+                    if let Some((text, truncated)) = next {
+                        recorded += 1;
+                        let detail = json!({"excerpt": redact(&text, token), "truncated": truncated, "partial": true});
+                        self.event(g, "engine_output", detail).await;
+                    }
+                }
+            }
+        }
+    }
+
     /// Start the Engine inside the Linux boundary. `OpenCode` normally picks a random port for its private server,
     /// which a port-based boundary cannot allow, so here the server is started on a port chosen by Crewbit (with a
     /// password of its own) and the Engine connects to it. Both share one process group.
@@ -856,12 +886,22 @@ impl ProcessRunner {
         };
         let token = ctx.token.clone();
         let kind = self.kind;
+        let progress = Progress::default();
+        // Discovery text is the conversation itself and is never written to the event log.
+        let shared = (!discovery).then(|| progress.clone());
         let out = tokio::spawn(async move {
             let mut o = Out::default();
             let mut raw = Out::default();
             read_lines(so, |l| {
+                let before = o.text.len();
                 o.line(kind, l);
                 raw.push(l);
+                if o.text.len() != before
+                    && let Some(shared) = &shared
+                    && let Ok(mut p) = shared.lock()
+                {
+                    *p = Some((o.text.clone(), o.overflowed));
+                }
             })
             .await;
             if o.parsed { o } else { raw }
@@ -877,7 +917,9 @@ impl ProcessRunner {
             .await;
             s
         });
-        let status = child.wait().await;
+        let status = self
+            .wait_reporting(&ctx.grant, &mut child, &progress, &token)
+            .await;
         // The Engine may have left helpers behind; end the whole group before collecting.
         if let Some(p) = cleanup.pgid {
             kill_group(p);
