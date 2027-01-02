@@ -1244,3 +1244,64 @@ async fn an_unconfined_engine_never_runs_unattended() {
     let x = start("owner").await.unwrap();
     e.hub.cancel(&x.id).await.unwrap();
 }
+
+#[tokio::test]
+async fn concurrent_incident_sweeps_identify_each_failure_once() {
+    let e = env().await;
+    let denied = provider(|_| fail(401)).await;
+    e.brain("b1", &denied, "sk-bad", &["m1"]).await;
+    e.integration("eng", "open_code", json!({}), None, &[])
+        .await;
+    e.hub.register_runner("open_code", sending(1));
+    let crew = e.crew("Ada", "eng", "b1", "m1", None).await;
+    let x = e.run(&crew, lim()).await.unwrap();
+    let x = e.done(&x.id).await;
+    // copies of the failed execution that no sweep has seen yet (events are append-only, so the original cannot be reused)
+    let ids: Vec<String> = (0..20).map(|n| format!("copy-{n}")).collect();
+    let mut c = e.pool.acquire().await.unwrap();
+    for id in &ids {
+        for sql in [
+            "CREATE TEMP TABLE j AS SELECT * FROM execution_jobs WHERE id=(SELECT job_id FROM crew_executions WHERE id=?2)",
+            "UPDATE j SET id=?1, idempotency_key=?1",
+            "INSERT INTO execution_jobs SELECT * FROM j",
+            "CREATE TEMP TABLE x AS SELECT * FROM crew_executions WHERE id=?2",
+            "UPDATE x SET id=?1, job_id=?1",
+            "INSERT INTO crew_executions SELECT * FROM x",
+            "DROP TABLE j",
+            "DROP TABLE x",
+        ] {
+            sqlx::query(sql)
+                .bind(id)
+                .bind(&x.id)
+                .execute(&mut *c)
+                .await
+                .unwrap();
+        }
+    }
+    drop(c);
+    let sweep = || {
+        let pool = e.pool.clone();
+        tokio::spawn(async move { CrewRecoveryRepository::identify_new(&pool).await.unwrap() })
+    };
+    let sweeps: Vec<_> = (0..8).map(|_| sweep()).collect();
+    let mut reported = 0;
+    for s in sweeps {
+        reported += s.await.unwrap().len();
+    }
+    assert_eq!(
+        reported,
+        ids.len(),
+        "each incident is reported to one sweep only"
+    );
+    for id in &ids {
+        let events = e.kinds(id).await;
+        assert_eq!(
+            events
+                .iter()
+                .filter(|k| *k == "incident_identified")
+                .count(),
+            1,
+            "{id}"
+        );
+    }
+}

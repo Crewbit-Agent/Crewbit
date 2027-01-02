@@ -517,24 +517,33 @@ impl CrewRecoveryRepository {
     /// # Errors
     /// Query errors.
     pub async fn identify_new(pool: &SqlitePool) -> Result<Vec<Incident>> {
-        let rows: Vec<Row> = sqlx::query_as(concat!(
-            select!(), " AND NOT EXISTS (SELECT 1 FROM crew_execution_events n WHERE n.execution_id=e.id AND n.kind='incident_identified')
+        const UNSEEN: &str = concat!(
+            select!(),
+            " AND NOT EXISTS (SELECT 1 FROM crew_execution_events n WHERE n.execution_id=e.id AND n.kind='incident_identified')
              ORDER BY e.created_at LIMIT 100"
-        ))
-        .fetch_all(pool)
-        .await?;
+        );
+        // Sweeps run often and usually find nothing, so look without the write lock first. Events are append-only: the rows
+        // are read again under the lock, otherwise two sweeps running together would both record the same incident.
+        if sqlx::query(UNSEEN).fetch_optional(pool).await?.is_none() {
+            return Ok(vec![]);
+        }
+        let mut conn = pool.acquire().await?;
+        let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
+        let rows: Vec<Row> = sqlx::query_as(UNSEEN).fetch_all(&mut *tx).await?;
         let mut out = vec![];
         for r in rows {
             let i = build(r);
-            CrewExecRepository::event(
-                pool,
+            CrewExecRepository::event_tx(
+                &mut tx,
                 &i.id,
                 "incident_identified",
                 &serde_json::json!({"category": i.category, "eligibility": eligibility_name(i.eligibility), "retry_blocked": i.retry_blocked}),
+                now(),
             )
             .await?;
             out.push(i);
         }
+        tx.commit().await?;
         Ok(out)
     }
 }
