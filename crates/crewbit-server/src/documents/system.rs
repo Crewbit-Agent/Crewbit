@@ -1,7 +1,7 @@
 //! Owner-only inbox and allowlisted appearance settings.
 use super::{
     Deserialize, DocumentRouteState, Extension, HeaderMap, IntoResponse, Json, RequestId, Response,
-    Serialize, State, err, now_ms, owner,
+    Serialize, State, configuration, err, now_ms, owner,
 };
 use crate::integrations::delivery::{self, Preferences};
 use crewbit_store::StoreError;
@@ -163,6 +163,14 @@ pub(super) fn routes() -> super::Router<DocumentRouteState> {
         .route(
             "/api/v1/settings/appearance",
             axum::routing::get(appearance).patch(save),
+        )
+        .route(
+            "/api/v1/settings/configuration",
+            axum::routing::get(configuration::export).put(configuration::apply),
+        )
+        .route(
+            "/api/v1/settings/backup",
+            axum::routing::get(configuration::backup).post(configuration::create_backup),
         )
         .route(
             "/api/v1/settings/notifications",

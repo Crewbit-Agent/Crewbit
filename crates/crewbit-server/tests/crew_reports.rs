@@ -1188,3 +1188,71 @@ async fn preferences_hold_release_and_mute_external_alerts_without_losing_the_in
         3
     );
 }
+
+#[tokio::test]
+async fn configuration_backup_and_import_carry_preferences_only_and_apply_as_a_whole() {
+    let h = harness().await;
+    let path = "/api/v1/settings/configuration";
+    let (status, before) = h.get("/api/v1/settings/backup").await;
+    assert_eq!(status, StatusCode::OK, "{before}");
+    assert!(before["backup"].is_null() && before["database_bytes"].as_i64() > Some(0));
+
+    let (_, exported) = h.get(path).await;
+    assert_eq!(exported["format"], "crewbit.configuration");
+    // no credential, integration, vault or autonomy material can be in the document
+    let mut sections: Vec<&String> = exported["settings"].as_object().unwrap().keys().collect();
+    sections.sort();
+    assert_eq!(sections, ["notifications"]);
+    let (status, saved) = h.ok("POST", "/api/v1/settings/backup", None).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+
+    let mut changed = exported.clone();
+    changed["settings"]["appearance"] = json!({"theme": "light", "locale": "id"});
+    changed["settings"]["notifications"]["severity"] = json!("urgent");
+    let (status, applied) = h.ok("PUT", path, Some(changed.clone())).await;
+    assert_eq!(status, StatusCode::OK, "{applied}");
+    assert_eq!(
+        h.get("/api/v1/settings/appearance").await.1["theme"],
+        "light"
+    );
+    assert_eq!(
+        h.get("/api/v1/settings/notifications").await.1["revision"],
+        1
+    );
+
+    // one bad section rejects the whole document
+    let mut invalid = changed.clone();
+    invalid["settings"]["appearance"] = json!({"theme": "dark", "locale": "en"});
+    invalid["settings"]["notifications"]["time_zone"] = json!("Mars/Base");
+    assert_eq!(
+        h.ok("PUT", path, Some(invalid)).await.0,
+        StatusCode::BAD_REQUEST
+    );
+    for (pointer, value) in [
+        ("/settings", json!({"enabled": true})),
+        ("/settings/notifications", json!({"vault_path": "/tmp"})),
+    ] {
+        let mut extra = changed.clone();
+        extra
+            .pointer_mut(pointer)
+            .unwrap()
+            .as_object_mut()
+            .unwrap()
+            .extend(value.as_object().unwrap().clone());
+        assert!(h.ok("PUT", path, Some(extra)).await.0.is_client_error());
+    }
+    assert_eq!(
+        h.get("/api/v1/settings/appearance").await.1["theme"],
+        "light"
+    );
+    let (status, _) = h.call("PUT", path, Some(changed), false, true).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "writes need CSRF");
+
+    // restoring the backup brings the preferences back
+    let stored = h.get("/api/v1/settings/backup").await.1["backup"].clone();
+    assert_eq!(h.ok("PUT", path, Some(stored)).await.0, StatusCode::OK);
+    assert_eq!(
+        h.get("/api/v1/settings/notifications").await.1["preferences"]["severity"],
+        "all"
+    );
+}

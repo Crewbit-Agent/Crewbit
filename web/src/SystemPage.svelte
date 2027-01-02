@@ -9,6 +9,7 @@
   import {policyFields} from './settingsPolicy';
   import AccessPanels from './AccessPanels.svelte';
   import AutonomyPolicy from './AutonomyPolicy.svelte';
+  import ConfigBackup from './ConfigBackup.svelte';
   export let signOut:()=>Promise<void>;
   export let passwordChanged:()=>void;
   import Icon from './Icon.svelte';
@@ -44,6 +45,8 @@
   let query='', selected='', error='', busy=false, ready=false;
   let states:Integration[]=[], kinds:IntegrationKind[]=[];
   let saved:Appearance={theme,locale,revision:0};
+  let databaseBytes:number|undefined;
+  async function reloadAppearance(){const next=await getAppearance();if(next){saved=next;if(mounted)applyAppearance(next);}}
   // The live theme/locale props are the single source of truth. A draft is only the user's pending pick;
   // it is dropped whenever the live value changes (header toggle, avatar menu, save), so a stale draft can never overwrite it.
   let pickTheme:Appearance['theme']|undefined, pickLocale:Appearance['locale']|undefined;
@@ -529,27 +532,14 @@
         {@const unavailable=en?'Unavailable':'Belum tersedia'}
         <section class="panel box sys-section od-stack g16">
           <div class="od-cluster between"><h2 class="od-row g8"><Icon name="database"/><span>{en?'SQLite and storage':'SQLite dan penyimpanan'}</span></h2></div>
-          <dl>{#each ['SQLite','Status','Cache',en?'Logs':'Log'] as label (label)}<div class="pair"><dt>{label}</dt><dd>{unavailable}</dd></div>{/each}</dl>
+          <dl><div class="pair"><dt>SQLite</dt><dd data-database-size>{databaseBytes===undefined?unavailable:(databaseBytes/1048576).toLocaleString(en?'en-GB':'id-ID',{maximumFractionDigits:1})+' MB'}</dd></div>{#each ['Status','Cache',en?'Logs':'Log'] as label (label)}<div class="pair"><dt>{label}</dt><dd>{unavailable}</dd></div>{/each}</dl>
           <div class="od-cluster g8">
             <button class="btn text-link" data-action="route" data-value="resources" on:click={()=>navigate('resources')}><Icon name="activity"/><span>{en?'Resource Monitor':'Monitor Sumber Daya'}</span></button>
             <button class="btn secondary" data-action="rsCleanup" disabled><Icon name="trash-2"/><span>{en?'Safe cleanup':'Pembersihan aman'}</span></button>
             <button class="btn quiet danger" data-action="stPurge" disabled><Icon name="trash-2"/><span>{en?'Clear cache':'Bersihkan cache'}</span></button>
           </div>
         </section>
-        <section class="panel box sys-section od-stack g16">
-          <div class="od-cluster between"><h2 class="od-row g8"><Icon name="archive"/><span>{en?'Backup & restore':'Cadangan & pemulihan'}</span></h2></div>
-          <dl><div class="pair"><dt>{en?'Latest local backup':'Cadangan lokal terakhir'}</dt><dd>{unavailable}</dd></div></dl>
-          <div class="notice neutral od-row-top"><Icon name="lock"/><div class="od-fill">{en?'Configuration backup and transfer are unavailable.':'Pencadangan dan transfer konfigurasi belum tersedia.'}</div></div>
-          <div class="od-cluster g8">
-            <button class="btn secondary" data-action="stMakeBackup" disabled><Icon name="archive"/><span>{en?'Create configuration backup':'Buat cadangan konfigurasi'}</span></button>
-            <button class="btn secondary" data-action="stRestore" disabled><Icon name="archive-restore"/><span>{en?'Restore backup':'Pulihkan cadangan'}</span></button>
-          </div>
-          <hr/><div class="od-cluster g8">
-            <button class="btn secondary" data-action="stExport" disabled><Icon name="download"/><span>{en?'Export configuration':'Ekspor konfigurasi'}</span></button>
-            <button class="btn secondary" data-action="stImport" disabled><Icon name="upload"/><span>{en?'Import configuration':'Impor konfigurasi'}</span></button>
-            <button class="btn quiet" data-action="stMigrate" disabled><Icon name="arrow-right"/><span>{en?'Review workspace migration':'Tinjau migrasi ruang kerja'}</span></button>
-          </div>
-        </section>
+        <ConfigBackup {en} {reauth} applied={reloadAppearance} bind:databaseBytes/>
       {/if}
     </section>
   {/if}

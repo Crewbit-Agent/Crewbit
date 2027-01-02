@@ -4192,6 +4192,27 @@
         "responses": {"200": {"description": "Success", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NotificationSettings"}}}}, "400": {"description": "Invalid preferences"}, "401": {"description": "Owner required"}, "403": {"description": "CSRF required"}, "409": {"description": "Preferences changed"}}
       }
     },
+    "/api/v1/settings/configuration": {
+      "get": {
+        "security": [{"sessionCookie": []}],
+        "responses": {"200": {"description": "Success", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ConfigurationDocument"}}}}, "401": {"description": "Owner required"}}
+      },
+      "put": {
+        "security": [{"sessionCookie": []}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ConfigurationDocument"}}}},
+        "responses": {"200": {"description": "Success", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ConfigurationDocument"}}}}, "400": {"description": "Invalid document"}, "401": {"description": "Owner required"}, "403": {"description": "CSRF required"}, "422": {"description": "Unknown or missing field"}}
+      }
+    },
+    "/api/v1/settings/backup": {
+      "get": {
+        "security": [{"sessionCookie": []}],
+        "responses": {"200": {"description": "Success", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ConfigurationBackup"}}}}, "401": {"description": "Owner required"}}
+      },
+      "post": {
+        "security": [{"sessionCookie": []}],
+        "responses": {"200": {"description": "Success", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ConfigurationBackup"}}}}, "401": {"description": "Owner required"}, "403": {"description": "CSRF required"}}
+      }
+    },
     "/api/v1/settings/appearance": {
       "get": {
         "security": [
@@ -9116,6 +9137,39 @@
         "properties": {
           "preferences": {"$ref": "#/components/schemas/NotificationPreferences"},
           "revision": {"type": "integer"}
+        }
+      },
+      "ConfigurationDocument": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["format", "version", "at", "settings"],
+        "properties": {
+          "format": {"const": "crewbit.configuration"},
+          "version": {"const": 1},
+          "at": {"type": "integer"},
+          "settings": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["notifications"],
+            "properties": {
+              "appearance": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["theme", "locale"],
+                "properties": {"theme": {"enum": ["light", "dark"]}, "locale": {"enum": ["en", "id"]}}
+              },
+              "notifications": {"$ref": "#/components/schemas/NotificationPreferences"}
+            }
+          }
+        }
+      },
+      "ConfigurationBackup": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["backup", "database_bytes"],
+        "properties": {
+          "backup": {"oneOf": [{"$ref": "#/components/schemas/ConfigurationDocument"}, {"type": "null"}]},
+          "database_bytes": {"type": "integer"}
         }
       },
       "ProvisioningConfig": {

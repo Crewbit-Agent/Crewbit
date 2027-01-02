@@ -224,3 +224,6 @@ Additive. `discovery_sessions`, `discovery_messages` (immutable), `discovery_bri
 
 ## Migration 0035: Project provisioning (#226)
 Additive. `project_provisionings` has one row per provisioned discovery draft: `session_id` (primary key) and unique `project_id`, both `ON DELETE RESTRICT`, confirmed brief revision and plan digest, Crew/Skill/starting-point/provenance snapshots, and repository action, state (`none`, `pending`, `running`, `linked`, `failed`, `unknown`, `review`, `skipped`), error and verified facts. State changes are compare-and-swap. A provisioned draft cannot be changed or deleted. Rollback: an older binary ignores the table; created Projects stay ordinary Projects, but their drafts become editable again in that binary.
+
+## 0036: Notification delivery (#23)
+Additive. `notification_outbox` holds external messages waiting for quiet hours or a digest (`state` pending|sent|failed|skipped, unique pending `(channel_id, kind, body)`, newest 500). Preferences are the `notifications.preferences` settings row; the configuration backup is the `configuration.backup` row. Backup and restore follow DEPLOYMENT.md. Rollback: an older binary ignores the table and sends immediately; held messages are not sent by it.

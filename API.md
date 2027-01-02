@@ -54,8 +54,8 @@ Notation GET/POST/PATCH/DELETE; actions explicit POST. Project paths P=/projects
 | Usage | GET /usage/summary,/series,/events,/export; GET/PATCH /usage/budgets/:id |
 | Resources | GET /resources/current,/history,/guard; POST /resources/cleanup-plan then owner-confirm |
 | Integrations | GET/POST /integrations; GET/PATCH/DELETE /:id; POST /:id/test,/connect,/reconnect,/disable,/rotate-secret; credential input write-only; owner-confirmed `POST /:id/verify-execution`, `/verify-inference`, `/send-test`, `/tools/call` (MCP), `/vault/sync`, `/vault/write`; `GET /:id/vault/notes[?q=]`, `/vault/notes/{note}`; `GET|POST /:id/github/{resource}`. Alerts: `GET /api/v1/alerts`, `POST /api/v1/alerts/read` |
-| Notifications | GET /notifications,/unread; POST /:id/read,/unread,/archive,/dismiss; GET/PATCH /notifications/preferences |
-| Settings | GET/PATCH /settings; POST /settings/backup,/restore-plan,/restore-confirm,/export-config,/import-plan,/import-confirm; auth change endpoint above |
+| Notifications | GET /notifications,/unread; POST /:id/read,/unread,/archive,/dismiss; preferences are GET/PUT /settings/notifications |
+| Settings | GET/PATCH /settings/appearance; GET/PUT /settings/notifications; GET/PUT /settings/configuration (export/import); GET/POST /settings/backup (configuration only); data backup and restore are the owner CLI, not HTTP; auth change endpoint above |
 | Webhook | POST /webhooks/github (raw bounded body HMAC before parse, dedup delivery + repo scope) |
 | Operations | GET /operations/:id; POST /operations/:id/cancel only safe cancellable jobs |
 
@@ -367,3 +367,8 @@ Owner session on every route, CSRF on every change. Shapes in `contracts/openapi
 
 Confirmation binds to the digest of the session, brief revision, configuration, repository plan, Crew Member, Skills, starting point and resulting PRD sections. Any change yields `REVIEW_STALE` or `BRIEF_REVISION_CONFLICT`. A draft creates at most one Project (`ALREADY_PROVISIONED`), and afterwards refuses changes with `SESSION_PROVISIONED`. Other codes include `SLUG_TAKEN`, `TURN_ACTIVE`, `EXTERNAL_AUTHORIZATION_REQUIRED`, `REPOSITORY_INTEGRATION_UNAVAILABLE` and `SKILL_NOT_ASSIGNED`.
 Status is derived from stored state: `completed`, `repository_pending`, `configuring_repository`, `failed`, `interrupted`, `owner_review_required`.
+
+## Notification preferences, configuration and backup (#23)
+`GET /api/v1/settings/notifications` returns `{preferences, revision, held}`; `PUT` takes `{preferences, revision}` (400 invalid, 409 stale). Preferences: `frequency` instant|hourly|daily (daily leaves at 08:00), `severity` all|urgent, quiet hours in an IANA time zone, and `muted` (category → channel kinds). They apply only to external channels and only narrow what a channel already allows; the in-app record is always kept; `error` alerts ignore quiet hours, digests and the severity filter, but not an explicit mute. Held messages are stored (newest 500) and sent as one digest per channel; new preferences re-judge them.
+
+`GET /api/v1/settings/configuration` returns a `crewbit.configuration` document (version 1) with `appearance` (when saved) and `notifications`. `PUT` applies the whole document or nothing; unknown fields are rejected, so it cannot carry credentials, integrations, vault paths or autonomy policy. `GET|POST /api/v1/settings/backup` reads or stores one such document on the server, with the database size. Restoring it is a `PUT` of the stored document after confirmation.

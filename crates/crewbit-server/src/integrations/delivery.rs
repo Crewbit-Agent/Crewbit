@@ -237,13 +237,27 @@ pub async fn save(pool: &SqlitePool, p: &Preferences, revision: i64) -> sqlx::Re
     .fetch_optional(pool)
     .await?;
     if next.is_some() {
-        sqlx::query("UPDATE notification_outbox SET not_before=?1 WHERE state='pending'")
-            .bind(now_ms())
-            .execute(pool)
-            .await?;
-        QUEUED.notify_waiters();
+        release(&mut *pool.acquire().await?).await?;
+        wake();
     }
     Ok(next)
+}
+
+/// Makes waiting messages due again so they are judged by the preferences now in force.
+///
+/// # Errors
+/// Query errors.
+pub async fn release(c: &mut SqliteConnection) -> sqlx::Result<()> {
+    sqlx::query("UPDATE notification_outbox SET not_before=?1 WHERE state='pending'")
+        .bind(now_ms())
+        .execute(c)
+        .await?;
+    Ok(())
+}
+
+/// Tells the sender that something changed.
+pub fn wake() {
+    QUEUED.notify_waiters();
 }
 
 pub struct Message<'a> {
