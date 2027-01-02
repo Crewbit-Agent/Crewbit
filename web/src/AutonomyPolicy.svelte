@@ -45,5 +45,5 @@
   {#if error}<small class="cr-err" role="alert">{error}</small>{/if}
   <div class="sys-savebar"><p class="small" role="status">{!draft?'—':changed?(en?'Unsaved changes':'Perubahan belum disimpan'):note}</p>
     <div class="od-cluster g8"><button class="btn quiet" disabled={!changed||busy} on:click={()=>{if(saved)draft={...saved};}}>{en?'Discard draft':'Buang draf'}</button>
-      <button class="btn primary" data-au-save disabled={!changed||!valid||busy} on:click={()=>void save()}><Icon name="save"/><span>{en?'Save autonomy':'Simpan otonomi'}</span></button></div></div>
+      <button class="btn primary" data-au-save disabled={!changed||!valid||busy} on:click={()=>void save()}><span>{en?'Save autonomy':'Simpan otonomi'}</span></button></div></div>
 </section>
