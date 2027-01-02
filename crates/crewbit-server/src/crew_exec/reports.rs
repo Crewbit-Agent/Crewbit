@@ -6,6 +6,7 @@
 
 use crate::auth::service::now_ms;
 use crate::crew_exec::{Hub, notify_pool};
+use crate::integrations::delivery::{Decision, Message, gate};
 use crate::integrations::report_channel;
 use crewbit_store::repo::crew_auto::contains_secret;
 use crewbit_store::repo::crew_reports::{CrewReportRepository as Repo, Report};
@@ -166,6 +167,35 @@ async fn external(hub: &Channel, r: &Report) {
     let mut text = headline(r);
     if let Some(s) = r.body()["summary"].as_str().filter(|s| !contains_secret(s)) {
         text = format!("{text}\n{s}");
+    }
+    // the owner's preferences apply to reports too; a held report stays "pending" until it leaves
+    if let Ok(mut c) = hub.pool.acquire().await {
+        let notice = if r.report_type == "approval_request" {
+            "crew.report_escalation"
+        } else {
+            "crew.report"
+        };
+        let held = Message {
+            channel_id: &id,
+            channel_kind: &kind,
+            kind: notice,
+            severity: match r.severity.as_str() {
+                "error" => "error",
+                "warning" => "warning",
+                _ => "info",
+            },
+            subject: "Crewbit report",
+            body: &text,
+            report_id: Some(&r.id),
+        };
+        match gate(&mut c, &held).await {
+            Decision::Send => {}
+            Decision::Hold(_) => return,
+            Decision::Skip => {
+                record(kind, "unavailable", Some("MUTED_BY_PREFERENCES")).await;
+                return;
+            }
+        }
     }
     match channel.send("Crewbit report", &text).await {
         Ok(()) => record(kind, "delivered", None).await,

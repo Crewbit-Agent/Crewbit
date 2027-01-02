@@ -174,6 +174,19 @@ pub async fn route(state: &IntegrationRouteState, c: &mut SqliteConnection, a: &
                 }
             }
         };
+        let subject = format!("Crewbit: {}", a.kind);
+        let held = super::delivery::Message {
+            channel_id: &id,
+            channel_kind: &kind,
+            kind: a.kind,
+            severity: a.severity,
+            subject: &subject,
+            body: &a.summary,
+            report_id: None,
+        };
+        if super::delivery::gate(c, &held).await != super::delivery::Decision::Send {
+            continue;
+        }
         let input = Input {
             net: state.net.clone(),
             kind,
@@ -182,11 +195,7 @@ pub async fn route(state: &IntegrationRouteState, c: &mut SqliteConnection, a: &
             secret,
             search_path: None,
         };
-        let (st, subject, text) = (
-            state.clone(),
-            format!("Crewbit: {}", a.kind),
-            a.summary.clone(),
-        );
+        let (st, text) = (state.clone(), a.summary.clone());
         tokio::spawn(async move {
             let Ok(permit) = st.gate.clone().acquire_owned().await else {
                 return;

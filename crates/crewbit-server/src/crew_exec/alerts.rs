@@ -3,6 +3,7 @@
 //! raised, and each notice is sent at most once (repeats that group into it are not sent again).
 
 use crate::auth::service::now_ms;
+use crate::integrations::delivery::{Decision, Message, gate};
 use crate::integrations::report_channel;
 use crewbit_store::repo::crew_auto::contains_secret;
 use sqlx::SqlitePool;
@@ -46,34 +47,56 @@ pub(super) fn forward(source: Source) {
 /// Crew notices that need the owner: warnings and errors, recruitment approvals included. Crew reports have their own channel
 /// setting and are not sent twice.
 async fn deliver(source: &Source, since: i64, seen: &mut HashSet<String>) {
-    let channels: Vec<String> = sqlx::query_scalar(
-        "SELECT id FROM integrations WHERE enabled=1 AND status='connected'
+    let channels: Vec<(String, String)> = sqlx::query_as(
+        "SELECT id,kind FROM integrations WHERE enabled=1 AND status='connected'
          AND kind IN ('telegram','discord','email','webhooks')
          AND json_extract(config_json,'$.notify_crew_alerts')=1",
     )
     .fetch_all(&source.pool)
     .await
     .unwrap_or_default();
-    let notices: Vec<(String, String, String)> = sqlx::query_as(
-        "SELECT id,kind,summary FROM notifications WHERE created_at>=?1 AND kind LIKE 'crew.%' AND kind<>'crew.report'
+    let notices: Vec<(String, String, String, String)> = sqlx::query_as(
+        "SELECT id,kind,summary,severity FROM notifications WHERE created_at>=?1 AND kind LIKE 'crew.%' AND kind<>'crew.report'
          AND severity<>'info' ORDER BY created_at,id",
     )
     .bind(since)
     .fetch_all(&source.pool)
     .await
     .unwrap_or_default();
-    for (id, kind, summary) in notices {
+    for (id, kind, summary, severity) in notices {
         if !seen.insert(id) || contains_secret(&summary) {
             continue;
         }
-        for channel in &channels {
+        for (channel, channel_kind) in &channels {
+            let subject = format!("Crewbit: {kind}");
+            // the owner's preferences: a muted channel is skipped, quiet hours and digests are queued
+            let now = match source.pool.acquire().await {
+                Ok(mut c) => {
+                    gate(
+                        &mut c,
+                        &Message {
+                            channel_id: channel,
+                            channel_kind,
+                            kind: &kind,
+                            severity: &severity,
+                            subject: &subject,
+                            body: &summary,
+                            report_id: None,
+                        },
+                    )
+                    .await
+                }
+                Err(_) => Decision::Send,
+            };
+            if now != Decision::Send {
+                continue;
+            }
             let (pool, net, key_file) = (
                 source.pool.clone(),
                 source.net.clone(),
                 source.key_file.clone(),
             );
-            let (channel, subject, text) =
-                (channel.clone(), format!("Crewbit: {kind}"), summary.clone());
+            let (channel, text) = (channel.clone(), summary.clone());
             // in the background: a slow transport never delays the next notice
             tokio::spawn(async move {
                 let sent = match report_channel::open(&pool, &net, &key_file, &channel).await {

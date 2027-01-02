@@ -315,6 +315,11 @@ impl Hub {
         key_file: PathBuf,
         gateway_base: String,
     ) -> Arc<Self> {
+        crate::integrations::delivery::start(crate::integrations::delivery::Sender {
+            pool: pool.clone(),
+            net: net.clone(),
+            key_file: key_file.clone(),
+        });
         alerts::forward(alerts::Source {
             net: net.clone(),
             key_file: key_file.clone(),

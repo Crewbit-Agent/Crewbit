@@ -4181,6 +4181,17 @@
         }
       }
     },
+    "/api/v1/settings/notifications": {
+      "get": {
+        "security": [{"sessionCookie": []}],
+        "responses": {"200": {"description": "Success", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NotificationSettings"}}}}, "401": {"description": "Owner required"}}
+      },
+      "put": {
+        "security": [{"sessionCookie": []}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NotificationSettingsUpdate"}}}},
+        "responses": {"200": {"description": "Success", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NotificationSettings"}}}}, "400": {"description": "Invalid preferences"}, "401": {"description": "Owner required"}, "403": {"description": "CSRF required"}, "409": {"description": "Preferences changed"}}
+      }
+    },
     "/api/v1/settings/appearance": {
       "get": {
         "security": [
@@ -9075,6 +9086,38 @@
       }
     },
     "schemas": {
+      "NotificationPreferences": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["frequency", "severity", "quiet", "quiet_start", "quiet_end", "time_zone", "muted"],
+        "properties": {
+          "frequency": {"type": "string", "enum": ["instant", "hourly", "daily"]},
+          "severity": {"type": "string", "enum": ["all", "urgent"]},
+          "quiet": {"type": "boolean"},
+          "quiet_start": {"type": "string"},
+          "quiet_end": {"type": "string"},
+          "time_zone": {"type": "string"},
+          "muted": {"type": "object", "additionalProperties": {"type": "array", "items": {"type": "string"}}}
+        }
+      },
+      "NotificationSettings": {
+        "type": "object",
+        "required": ["preferences", "revision", "held"],
+        "properties": {
+          "preferences": {"$ref": "#/components/schemas/NotificationPreferences"},
+          "revision": {"type": "integer"},
+          "held": {"type": "integer"}
+        }
+      },
+      "NotificationSettingsUpdate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["preferences", "revision"],
+        "properties": {
+          "preferences": {"$ref": "#/components/schemas/NotificationPreferences"},
+          "revision": {"type": "integer"}
+        }
+      },
       "ProvisioningConfig": {
         "type": "object",
         "additionalProperties": false,

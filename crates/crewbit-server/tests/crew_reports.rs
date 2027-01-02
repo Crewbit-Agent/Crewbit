@@ -1079,3 +1079,112 @@ async fn a_crew_alert_reaches_only_a_channel_opted_in_for_crew_alerts_and_only_o
     assert!(got[0].contains("Ada needs owner review."), "{got:?}");
     assert!(other.lock().unwrap().is_empty());
 }
+
+/// Notification preferences (#23): quiet hours hold an alert, turning them off releases it once, and a muted
+/// category never leaves. The in-app notice is recorded either way.
+#[tokio::test]
+async fn preferences_hold_release_and_mute_external_alerts_without_losing_the_in_app_notice() {
+    let h = harness().await;
+    let (url, seen) = receiver(200).await;
+    channel(&h, "chosen", &url, true).await;
+    sqlx::query("UPDATE integrations SET config_json=json_set(config_json,'$.notify_crew_alerts',json('true')) WHERE id='chosen'")
+        .execute(&h.pool)
+        .await
+        .unwrap();
+    // quiet for all but one minute of the day, whatever the clock says
+    let now = jiff::Timestamp::now()
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .time();
+    let minute = i32::from(now.hour()) * 60 + i32::from(now.minute());
+    let hhmm = |m: i32| {
+        format!(
+            "{:02}:{:02}",
+            m.rem_euclid(1440) / 60,
+            m.rem_euclid(1440) % 60
+        )
+    };
+    let prefs = |quiet: bool, muted: Value| json!({"frequency": "instant", "severity": "all", "quiet": quiet, "quiet_start": hhmm(minute - 5), "quiet_end": hhmm(minute - 6), "time_zone": "UTC", "muted": muted});
+    let (status, saved) = h
+        .ok(
+            "PUT",
+            "/api/v1/settings/notifications",
+            Some(json!({"preferences": prefs(true, json!({})), "revision": 0})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    let (status, _) = h
+        .ok(
+            "PUT",
+            "/api/v1/settings/notifications",
+            Some(json!({"preferences": prefs(true, json!({})), "revision": 0})),
+        )
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "a stale revision changes nothing"
+    );
+    let raise = |entity: &'static str, severity: &'static str, text: &'static str| {
+        crewbit_server::crew_exec::notify_pool(
+            &h.pool,
+            "crew.recovery_required",
+            severity,
+            entity,
+            text.to_owned(),
+        )
+    };
+    raise("q1", "warning", "Held while quiet.").await;
+    raise("q2", "error", "Critical goes out.").await;
+    for _ in 0..400 {
+        if !seen.lock().unwrap().is_empty()
+            && h.count("SELECT COUNT(*) FROM notification_outbox WHERE state='pending'")
+                .await
+                == 1
+        {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    let got = seen.lock().unwrap().clone();
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert!(got[0].contains("Critical goes out."), "{got:?}");
+    assert_eq!(h.get("/api/v1/settings/notifications").await.1["held"], 1);
+
+    let (status, _) = h
+        .ok(
+            "PUT",
+            "/api/v1/settings/notifications",
+            Some(json!({"preferences": prefs(false, json!({})), "revision": 1})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    for _ in 0..400 {
+        if h.count("SELECT COUNT(*) FROM notification_outbox WHERE state='sent'")
+            .await
+            == 1
+        {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    let got = seen.lock().unwrap().clone();
+    assert_eq!(got.len(), 2, "{got:?}");
+    assert!(got[1].contains("Held while quiet."), "{got:?}");
+
+    let (status, _) = h
+        .ok("PUT", "/api/v1/settings/notifications", Some(json!({"preferences": prefs(false, json!({"recovery": ["webhooks"]})), "revision": 2})))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    raise("q3", "error", "Muted category.").await;
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    assert_eq!(
+        seen.lock().unwrap().len(),
+        2,
+        "a muted category never leaves"
+    );
+    assert_eq!(
+        h.count("SELECT COUNT(*) FROM notifications WHERE kind='crew.recovery_required'")
+            .await,
+        3
+    );
+}

@@ -6,6 +6,7 @@
 //! * Disabled integrations are never probed; probes are bounded (timeout, size, concurrency), fenced by the
 //!   row revision and rate-limited per instance with exponential backoff. Nothing polls in the background.
 mod catalog;
+pub(crate) mod delivery;
 mod github;
 pub(crate) mod github_ops;
 pub(crate) mod infer;
