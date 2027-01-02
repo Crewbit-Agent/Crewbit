@@ -46,7 +46,7 @@ datalist{display:none}
 .cr-skill-text small code{font-size:inherit}
 .cr-skill input{align-self:center;min-height:0;padding:0;border-radius:50%}
 .cr-skill input{border-radius:4px}
-@media (max-width:520px){.cr-skill-tools{grid-template-columns:minmax(0,1fr)}.cr-skill-tools .drop{max-width:none}.cr-row{grid-template-columns:minmax(0,1fr) 84px}}
+@media (max-width:520px){.cr-skill-tools{grid-template-columns:minmax(0,1fr)}.cr-skill-tools .drop{max-width:none}}
 /* Searchable selects (#186): trigger looks like the approved select; the list is a portalled FloatingMenu. */
 .cr-combo{display:flex;align-items:center;gap:10px;width:100%;min-height:var(--control);padding:0 12px;border:1px solid var(--border);border-radius:var(--radius-control,12px);background:var(--surface);color:var(--text);font:inherit;text-align:start;cursor:pointer}
 .cr-combo:disabled{cursor:not-allowed;opacity:.65}

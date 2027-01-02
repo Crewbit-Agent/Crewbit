@@ -16,7 +16,7 @@
 .co-owner-mark{display:grid;place-items:center;width:40px;height:40px;border-radius:50%;background:var(--subtle);color:var(--secondary);flex:none}
 .co-main{display:grid;gap:4px;min-width:0;flex:1}
 .co-main small{color:var(--secondary)}
-.co-name{appearance:none;background:none;border:0;padding:0;margin:0;font:inherit;font-weight:700;color:var(--text);text-align:start;cursor:pointer;min-height:28px}
+.co-name{appearance:none;background:none;border:0;padding:0;margin:0;font:inherit;font-weight:700;color:var(--text);text-align:start;justify-self:start;cursor:pointer;min-height:28px}
 .co-name:hover{text-decoration:underline;text-underline-offset:4px;color:var(--primary)}
 .co-name:focus-visible{outline:2px solid var(--primary);outline-offset:2px;border-radius:4px}
 .co-resp{color:var(--secondary);font-size:var(--sm);overflow-wrap:anywhere}
