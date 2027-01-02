@@ -75,6 +75,17 @@ The Crew listing behind `GET /crew`, `/crew-health` and `/crew-schedule` now loa
 
 The 100-Crew miss of the ≤50 ms p95 target recorded above is resolved on this machine. The response still covers the whole fleet, so its cost still grows with Crew count.
 
+**Constrained two-core profile** (2027-01-02): Linux arm64 container on the same M3 Pro, memory limit 4 GB, `crewbit-server` pinned to two cores with `taskset`, load generator on other cores, `development` at `e0e5928` against `2a56203`, 100 Crew, 10 clients on `/crew-health`, three runs each:
+
+| | p50 ms | p95 ms |
+| --- | --- | --- |
+| before (#213) | 60.2 – 61.8 | 88.3 – 98.1 |
+| after | 26.0 – 26.8 | 34.0 – 37.3 |
+
+Same pinned profile per Crew size, 10 clients, p50/p95 ms, before → after (single run): 1 Crew 4.9/8.4 → 5.1/10.2; 10 Crew 9.4/18.8 → 6.5/13.0; 50 Crew 33.2/44.4 → 14.2/24.7.
+
+When the load generator has to share the same two CPUs (`docker run --cpus=2`) the after p95 is 59–61 ms (before: 174 ms), i.e. above the target. This approximates the 2 vCPU / 4 GB reference profile; Apple cores are faster than typical virtual CPUs and **no real VPS was measured**. The script now signs all clients in before timing any request, so password hashing is not counted as read latency.
+
 ## Recruitment approval, Slice A (#216)
 
 Baseline `8ee03d8` (Slice 3c). Apple M3 Pro, release build, in-process production router and real SQLite (`cargo test --release -p crewbit-server --test crew_recruitment -- --include-ignored recruitment_measurements --nocapture`). The 2 vCPU / 4 GB reference host was **not** measured. Each Crew Member holds one pending proposal; latencies are single-run, in µs, and informational (no gate).

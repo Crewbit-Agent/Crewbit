@@ -116,9 +116,12 @@ def run(binary: str, n: int, idle_s: int) -> dict:
         conc = []
         lock = threading.Lock()
 
+        ready = threading.Barrier(10)
+
         def worker():
             cl = Client(base)
             cl.csrf = cl.call("POST", "/api/v1/auth/login", {"password": PASSWORD})["csrf_token"]
+            ready.wait()
             for _ in range(20):
                 t = time.perf_counter()
                 cl.call("GET", "/api/v1/crew-health?limit=100")
