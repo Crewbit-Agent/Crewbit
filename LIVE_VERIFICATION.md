@@ -222,7 +222,7 @@ Success with one Engine or protocol proves nothing for another; run each pair yo
 
 **Fallback**: automated tests cover classification and budgets. A live check needs a Brain you are willing to make fail on purpose (e.g. a disabled instance of your own); do not exhaust quotas or break a production provider. Otherwise it stays "pending".
 
-**Autonomous operations (separate approvals, isolated Project/Knowledge only)**: enable `autonomy` in Crew policy with tight limits and allow-lists, grant exactly one capability to one Crew Member, then ask it in a task to perform that one operation (recruit one named Crew Member / create one Knowledge note / create one Skill / report redundancy). A Model-driven result is the attributed `crew_operations` row plus the notification; an API call you make yourself is not Model-driven evidence. Deletion stays human-only; clean up by hand in the UI.
+**Autonomous operations (separate approvals, isolated Project/Knowledge only)**: enable autonomy in Settings → Crew & Execution → Crew autonomy with tight limits, grant exactly one permission on one Crew Member's profile, then ask it in a task to perform that one operation (recruit one named Crew Member / create one Knowledge note / create one Skill / report redundancy). A Model-driven result is the attributed `crew_operations` row plus the notification; an API call you make yourself is not Model-driven evidence. Deletion stays human-only; clean up by hand in the UI.
 
 **Cleanup**: delete test Crew Members/Projects yourself; revoke grants; set autonomy back to off.
 

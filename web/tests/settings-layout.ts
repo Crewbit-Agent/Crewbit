@@ -257,8 +257,12 @@ with db:
         await tab(page, t);
         await settled(page);
         const m = await page.evaluate(count => {
-          const card = document.querySelector('.sys-setting-card')!.getBoundingClientRect();
-          return { box: [card.left, card.top, card.width, card.height].map(Math.round), fields: [...document.querySelectorAll('.sys-setting-card .field')].map(e => Math.round(e.getBoundingClientRect().top - card.top)).slice(0, count) };
+          const el = document.querySelector('.sys-setting-card')!, card = el.getBoundingClientRect();
+          // The Crew autonomy panel (#186) was added below the existing Execution fields. Its height depends on the platform's
+          // fonts, so it is taken out (with its gap) and the baseline keeps describing the pre-existing content.
+          const added = el.querySelector('[data-autonomy-policy]');
+          const extra = added ? added.getBoundingClientRect().height + parseFloat(getComputedStyle(el).rowGap) : 0;
+          return { box: [card.left, card.top, card.width, card.height - extra].map(Math.round), fields: [...document.querySelectorAll('.sys-setting-card .field')].map(e => Math.round(e.getBoundingClientRect().top - card.top)).slice(0, count) };
         }, offsets.length);
         expect(m, `${t} ${w} compact geometry`).toEqual({ box: [l, top, width, height], fields: [...offsets] });
       }

@@ -8,6 +8,7 @@
   import DialogClose from './DialogClose.svelte';
   import {policyFields} from './settingsPolicy';
   import AccessPanels from './AccessPanels.svelte';
+  import AutonomyPolicy from './AutonomyPolicy.svelte';
   export let signOut:()=>Promise<void>;
   export let passwordChanged:()=>void;
   import Icon from './Icon.svelte';
@@ -505,6 +506,7 @@
           </div>
         {/if}
       </section>
+      {#if tab==='execution'}<AutonomyPolicy {en} {reauth}/>{/if}
       {#if tab==='execution'||tab==='knowledge'}
         {@const execution=tab==='execution'}
         {@const target=execution?'integrations':'knowledge'}
