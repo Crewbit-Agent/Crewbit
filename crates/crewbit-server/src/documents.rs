@@ -1,6 +1,7 @@
 //! Authenticated PRD Studio and Wiki Codebase endpoints.
 mod automation;
 mod catalog;
+mod configuration;
 mod crew;
 mod crew_health;
 mod crew_recruitment;

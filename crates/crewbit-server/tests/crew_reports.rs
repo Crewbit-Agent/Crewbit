@@ -1079,3 +1079,180 @@ async fn a_crew_alert_reaches_only_a_channel_opted_in_for_crew_alerts_and_only_o
     assert!(got[0].contains("Ada needs owner review."), "{got:?}");
     assert!(other.lock().unwrap().is_empty());
 }
+
+/// Notification preferences (#23): quiet hours hold an alert, turning them off releases it once, and a muted
+/// category never leaves. The in-app notice is recorded either way.
+#[tokio::test]
+async fn preferences_hold_release_and_mute_external_alerts_without_losing_the_in_app_notice() {
+    let h = harness().await;
+    let (url, seen) = receiver(200).await;
+    channel(&h, "chosen", &url, true).await;
+    sqlx::query("UPDATE integrations SET config_json=json_set(config_json,'$.notify_crew_alerts',json('true')) WHERE id='chosen'")
+        .execute(&h.pool)
+        .await
+        .unwrap();
+    // quiet for all but one minute of the day, whatever the clock says
+    let now = jiff::Timestamp::now()
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .time();
+    let minute = i32::from(now.hour()) * 60 + i32::from(now.minute());
+    let hhmm = |m: i32| {
+        format!(
+            "{:02}:{:02}",
+            m.rem_euclid(1440) / 60,
+            m.rem_euclid(1440) % 60
+        )
+    };
+    let prefs = |quiet: bool, muted: Value| json!({"frequency": "instant", "severity": "all", "quiet": quiet, "quiet_start": hhmm(minute - 5), "quiet_end": hhmm(minute - 6), "time_zone": "UTC", "muted": muted});
+    let (status, saved) = h
+        .ok(
+            "PUT",
+            "/api/v1/settings/notifications",
+            Some(json!({"preferences": prefs(true, json!({})), "revision": 0})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    let (status, _) = h
+        .ok(
+            "PUT",
+            "/api/v1/settings/notifications",
+            Some(json!({"preferences": prefs(true, json!({})), "revision": 0})),
+        )
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "a stale revision changes nothing"
+    );
+    let raise = |entity: &'static str, severity: &'static str, text: &'static str| {
+        crewbit_server::crew_exec::notify_pool(
+            &h.pool,
+            "crew.recovery_required",
+            severity,
+            entity,
+            text.to_owned(),
+        )
+    };
+    raise("q1", "warning", "Held while quiet.").await;
+    raise("q2", "error", "Critical goes out.").await;
+    for _ in 0..400 {
+        if !seen.lock().unwrap().is_empty()
+            && h.count("SELECT COUNT(*) FROM notification_outbox WHERE state='pending'")
+                .await
+                == 1
+        {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    let got = seen.lock().unwrap().clone();
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert!(got[0].contains("Critical goes out."), "{got:?}");
+    assert_eq!(h.get("/api/v1/settings/notifications").await.1["held"], 1);
+
+    let (status, _) = h
+        .ok(
+            "PUT",
+            "/api/v1/settings/notifications",
+            Some(json!({"preferences": prefs(false, json!({})), "revision": 1})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    for _ in 0..400 {
+        if h.count("SELECT COUNT(*) FROM notification_outbox WHERE state='sent'")
+            .await
+            == 1
+        {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    let got = seen.lock().unwrap().clone();
+    assert_eq!(got.len(), 2, "{got:?}");
+    assert!(got[1].contains("Held while quiet."), "{got:?}");
+
+    let (status, _) = h
+        .ok("PUT", "/api/v1/settings/notifications", Some(json!({"preferences": prefs(false, json!({"recovery": ["webhooks"]})), "revision": 2})))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    raise("q3", "error", "Muted category.").await;
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    assert_eq!(
+        seen.lock().unwrap().len(),
+        2,
+        "a muted category never leaves"
+    );
+    assert_eq!(
+        h.count("SELECT COUNT(*) FROM notifications WHERE kind='crew.recovery_required'")
+            .await,
+        3
+    );
+}
+
+#[tokio::test]
+async fn configuration_backup_and_import_carry_preferences_only_and_apply_as_a_whole() {
+    let h = harness().await;
+    let path = "/api/v1/settings/configuration";
+    let (status, before) = h.get("/api/v1/settings/backup").await;
+    assert_eq!(status, StatusCode::OK, "{before}");
+    assert!(before["backup"].is_null() && before["database_bytes"].as_i64() > Some(0));
+
+    let (_, exported) = h.get(path).await;
+    assert_eq!(exported["format"], "crewbit.configuration");
+    // no credential, integration, vault or autonomy material can be in the document
+    let mut sections: Vec<&String> = exported["settings"].as_object().unwrap().keys().collect();
+    sections.sort();
+    assert_eq!(sections, ["notifications"]);
+    let (status, saved) = h.ok("POST", "/api/v1/settings/backup", None).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+
+    let mut changed = exported.clone();
+    changed["settings"]["appearance"] = json!({"theme": "light", "locale": "id"});
+    changed["settings"]["notifications"]["severity"] = json!("urgent");
+    let (status, applied) = h.ok("PUT", path, Some(changed.clone())).await;
+    assert_eq!(status, StatusCode::OK, "{applied}");
+    assert_eq!(
+        h.get("/api/v1/settings/appearance").await.1["theme"],
+        "light"
+    );
+    assert_eq!(
+        h.get("/api/v1/settings/notifications").await.1["revision"],
+        1
+    );
+
+    // one bad section rejects the whole document
+    let mut invalid = changed.clone();
+    invalid["settings"]["appearance"] = json!({"theme": "dark", "locale": "en"});
+    invalid["settings"]["notifications"]["time_zone"] = json!("Mars/Base");
+    assert_eq!(
+        h.ok("PUT", path, Some(invalid)).await.0,
+        StatusCode::BAD_REQUEST
+    );
+    for (pointer, value) in [
+        ("/settings", json!({"enabled": true})),
+        ("/settings/notifications", json!({"vault_path": "/tmp"})),
+    ] {
+        let mut extra = changed.clone();
+        extra
+            .pointer_mut(pointer)
+            .unwrap()
+            .as_object_mut()
+            .unwrap()
+            .extend(value.as_object().unwrap().clone());
+        assert!(h.ok("PUT", path, Some(extra)).await.0.is_client_error());
+    }
+    assert_eq!(
+        h.get("/api/v1/settings/appearance").await.1["theme"],
+        "light"
+    );
+    let (status, _) = h.call("PUT", path, Some(changed), false, true).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "writes need CSRF");
+
+    // restoring the backup brings the preferences back
+    let stored = h.get("/api/v1/settings/backup").await.1["backup"].clone();
+    assert_eq!(h.ok("PUT", path, Some(stored)).await.0, StatusCode::OK);
+    assert_eq!(
+        h.get("/api/v1/settings/notifications").await.1["preferences"]["severity"],
+        "all"
+    );
+}

@@ -221,6 +221,70 @@ export function registerNotificationTests() {
       }
     });
 
+    test('Notification preferences (#23): defaults, save, reload, validation, accessibility and fit', async ({ page, baseURL }) => {
+      test.setTimeout(120_000);
+      const origin = new URL(baseURL!).origin;
+      await signIn(page, origin);
+      const prefs = () => page.locator('dialog[open][data-notification-prefs]');
+      const openPrefs = async () => {
+        await bell(page).click();
+        await modal(page).locator('[data-action=nfPrefs]').click();
+        await expect(prefs().locator('#nf-frequency')).toBeVisible();
+      };
+      try {
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await relogin(page);
+        await openPrefs();
+        // defaults equal the behaviour before this feature: everything immediately, nothing muted
+        await expect(prefs().locator('#nf-frequency')).toHaveValue('instant');
+        await expect(prefs().locator('#nf-quiet')).toHaveValue('off');
+        await expect(prefs().locator('#nf-from')).toBeDisabled();
+        await prefs().locator('.nf-rules summary').click();
+        await expect(prefs().locator('[data-nf-rule]:not(:checked)')).toHaveCount(0);
+        await prefs().locator('#nf-frequency').selectOption('daily');
+        await prefs().locator('#nf-quiet').selectOption('on');
+        await prefs().locator('#nf-to').fill('22:00'); // same as the start: refused before it reaches the server
+        await expect(prefs().locator('[data-action=nfSave]')).toBeDisabled();
+        await prefs().locator('#nf-to').fill('06:30');
+        await prefs().locator('#nf-zone').selectOption('Asia/Jakarta');
+        await prefs().locator('[data-nf-rule=project-telegram]').uncheck();
+        await settled(page);
+        expect((await new AxeBuilder({ page }).include('dialog[open][data-notification-prefs]').analyze()).violations).toEqual([]);
+        await snap(page, 'nf-prefs-en-dark-1440');
+        await prefs().locator('[data-action=nfSave]').click();
+        await expect(prefs().getByRole('status')).toHaveText('Preferences saved.');
+        const saved = await (await page.request.get('/api/v1/settings/notifications')).json();
+        expect(saved.preferences).toEqual({ frequency: 'daily', severity: 'all', quiet: true, quiet_start: '22:00', quiet_end: '06:30', time_zone: 'Asia/Jakarta', muted: { project: ['telegram'] } });
+        // Escape closes only the preferences; the inbox underneath stays
+        await page.keyboard.press('Escape');
+        await expect(prefs()).toHaveCount(0);
+        await expect(modal(page)).toBeVisible();
+        await page.keyboard.press('Escape');
+        await page.evaluate(() => { localStorage.setItem('crewbit.locale', 'id'); localStorage.setItem('crewbit.theme', 'light'); });
+        for (const [w, hgt] of [[390, 844], [320, 640]] as const) {
+          await page.setViewportSize({ width: w, height: hgt });
+          await page.reload();
+          await openPrefs();
+          await expect(prefs().locator('#nf-frequency')).toHaveValue('daily');
+          await prefs().locator('.nf-rules summary').click();
+          await expect(prefs().locator('[data-nf-rule=project-telegram]')).not.toBeChecked();
+          await settled(page);
+          const box = (await prefs().boundingBox())!;
+          expect(box.x >= 0 && box.x + box.width <= w && box.y + box.height <= hgt + 1, `${w} fit`).toBe(true);
+          expect(await prefs().locator('.dialog-body').evaluate(d => d.scrollWidth <= d.clientWidth), `${w} overflow`).toBe(true);
+          await snap(page, `nf-prefs-id-light-${w}`);
+          await page.keyboard.press('Escape');
+          await page.keyboard.press('Escape');
+        }
+      } finally {
+        await page.evaluate(() => { localStorage.setItem('crewbit.locale', 'en'); localStorage.setItem('crewbit.theme', 'dark'); });
+        const h = await headersFor(page, origin);
+        const now = await (await page.request.get('/api/v1/settings/notifications')).json();
+        const back = await page.request.put('/api/v1/settings/notifications', { headers: h, data: { revision: now.revision, preferences: { frequency: 'instant', severity: 'all', quiet: false, quiet_start: '22:00', quiet_end: '07:00', time_zone: 'UTC', muted: {} } } });
+        expect(back.ok()).toBe(true);
+      }
+    });
+
     // Dedicated bell-badge coverage (#207 Slice 3a). The unread counter is an aria-hidden *indicator* positioned over the bell's
     // top-right corner, never a button label: the generic #149 alignment audit ignores exactly that element, and this test
     // owns its positioning, clipping, readability, accessible name, overflow presentation, live update and responsive fit.

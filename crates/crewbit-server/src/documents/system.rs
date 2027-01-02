@@ -1,8 +1,9 @@
 //! Owner-only inbox and allowlisted appearance settings.
 use super::{
     Deserialize, DocumentRouteState, Extension, HeaderMap, IntoResponse, Json, RequestId, Response,
-    Serialize, State, err, now_ms, owner,
+    Serialize, State, configuration, err, now_ms, owner,
 };
+use crate::integrations::delivery::{self, Preferences};
 use crewbit_store::StoreError;
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -163,4 +164,86 @@ pub(super) fn routes() -> super::Router<DocumentRouteState> {
             "/api/v1/settings/appearance",
             axum::routing::get(appearance).patch(save),
         )
+        .route(
+            "/api/v1/settings/configuration",
+            axum::routing::get(configuration::export).put(configuration::apply),
+        )
+        .route(
+            "/api/v1/settings/backup",
+            axum::routing::get(configuration::backup).post(configuration::create_backup),
+        )
+        .route(
+            "/api/v1/settings/notifications",
+            axum::routing::get(notification_settings).put(save_notification_settings),
+        )
+}
+
+// ---- Notification preferences (T21) ----
+
+#[derive(Serialize)]
+struct NotificationSettings {
+    preferences: Preferences,
+    revision: i64,
+    /// External alerts waiting for quiet hours or a digest.
+    held: i64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct NotificationUpdate {
+    preferences: Preferences,
+    revision: i64,
+}
+
+async fn notification_view(state: &DocumentRouteState, rid: &str) -> Response {
+    let mut c = match state.auth.pool().acquire().await {
+        Ok(c) => c,
+        Err(e) => return err(&e.into(), rid),
+    };
+    let (preferences, revision) = delivery::load(&mut c).await;
+    match sqlx::query_scalar("SELECT COUNT(*) FROM notification_outbox WHERE state='pending'")
+        .fetch_one(&mut *c)
+        .await
+    {
+        Ok(held) => Json(NotificationSettings {
+            preferences,
+            revision,
+            held,
+        })
+        .into_response(),
+        Err(e) => err(&e.into(), rid),
+    }
+}
+
+pub(super) async fn notification_settings(
+    State(state): State<DocumentRouteState>,
+    Extension(req): Extension<RequestId>,
+    headers: HeaderMap,
+) -> Response {
+    if let Err(r) = owner(&state, &headers, &req.0, false).await {
+        return r;
+    }
+    notification_view(&state, &req.0).await
+}
+
+pub(super) async fn save_notification_settings(
+    State(state): State<DocumentRouteState>,
+    Extension(req): Extension<RequestId>,
+    headers: HeaderMap,
+    Json(body): Json<NotificationUpdate>,
+) -> Response {
+    if let Err(r) = owner(&state, &headers, &req.0, true).await {
+        return r;
+    }
+    if let Err(field) = body.preferences.validate() {
+        return err(&StoreError::Invalid(field.into()), &req.0);
+    }
+    match delivery::save(state.auth.pool(), &body.preferences, body.revision).await {
+        Ok(Some(_)) => notification_view(&state, &req.0).await,
+        Ok(None) => err(
+            &StoreError::Conflict("notification preferences changed".into()),
+            &req.0,
+        ),
+        Err(e) => err(&e.into(), &req.0),
+    }
 }

@@ -7,6 +7,8 @@
 pub mod agent_routes;
 pub mod app;
 pub mod auth;
+#[cfg(unix)]
+pub mod backup;
 pub mod continuity;
 pub mod crew_exec;
 pub mod documents;
