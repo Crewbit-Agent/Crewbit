@@ -195,11 +195,11 @@ pub fn decide(p: &Preferences, kind: &str, severity: &str, channel: &str, now: i
             .ok()
             .and_then(|at| next_at(&local, at)),
     };
-    let until = match digest {
-        // a digest that would leave during quiet hours waits for them to end
-        Some(due) => Some(quiet_until(p, &due).unwrap_or(due)),
-        None => quiet_until(p, &local),
-    };
+    // a digest that would leave during quiet hours waits for them to end
+    let until = digest.map_or_else(
+        || quiet_until(p, &local),
+        |due| Some(quiet_until(p, &due).unwrap_or(due)),
+    );
     until.map_or(Decision::Send, |z| {
         Decision::Hold(z.timestamp().as_millisecond())
     })
@@ -289,14 +289,14 @@ pub async fn gate(c: &mut SqliteConnection, m: &Message<'_>) -> Decision {
     decision
 }
 
-pub(crate) struct Sender {
+pub struct Sender {
     pub pool: SqlitePool,
     pub net: Arc<crate::outbound::Client>,
     pub key_file: PathBuf,
 }
 
 /// Send held messages when they fall due. Does nothing outside an async runtime.
-pub(crate) fn start(sender: Sender) {
+pub fn start(sender: Sender) {
     let Ok(runtime) = tokio::runtime::Handle::try_current() else {
         return;
     };
@@ -446,7 +446,10 @@ fn digest(items: &[Held]) -> (String, String) {
     for (n, item) in items.iter().enumerate() {
         // channels take one bounded line: stop early and say how many are left
         if body.chars().count() + item.body.chars().count() > 940 {
-            body.push_str(&format!(" · and {} more in Crewbit", items.len() - n));
+            let _ = std::fmt::Write::write_fmt(
+                &mut body,
+                format_args!(" · and {} more in Crewbit", items.len() - n),
+            );
             break;
         }
         body.push_str(" · ");

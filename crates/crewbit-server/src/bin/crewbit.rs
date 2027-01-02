@@ -1,4 +1,8 @@
-//! Owner-local recovery CLI: `crewbit admin reset-password`.
+//! Owner-local CLI: `crewbit admin <reset-password|backup|restore-plan|restore-confirm>`.
+//!
+//! `backup --out <dir>` writes a consistent copy of the database and project storage; `restore-plan --from <dir>`
+//! verifies a backup and changes nothing; `restore-confirm --from <dir>` restores it into an empty data directory.
+//! The master key file is never read or copied.
 //!
 //! Interactive TTY-only recovery per `SECURITY.md`: prompts for a new
 //! passphrase twice, requires the data directory to be owned by the running
@@ -11,25 +15,52 @@ use std::io::{self, BufRead, Write};
 use crewbit_store::AuthRepository;
 use sqlx::Acquire;
 
+const USAGE: &str = "usage: crewbit admin <command> [--data-dir <path>] [--database <path>]
+  reset-password
+  backup --out <empty directory>
+  restore-plan --from <backup directory>
+  restore-confirm --from <backup directory>";
+
+fn usage() -> ! {
+    eprintln!("{USAGE}");
+    std::process::exit(2);
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().is_none_or(|arg| arg != "admin") {
-        eprintln!("usage: crewbit admin reset-password [--data-dir <path>]");
-        std::process::exit(2);
+        usage();
     }
     let command = args.get(1).map_or("", String::as_str);
-    if command != "reset-password" {
-        eprintln!("unknown admin command; supported: reset-password");
-        std::process::exit(2);
+    if ![
+        "reset-password",
+        "backup",
+        "restore-plan",
+        "restore-confirm",
+    ]
+    .contains(&command)
+    {
+        usage();
     }
 
     let data_dir = flag_value(&args, "--data-dir").unwrap_or_else(|| {
         std::env::var("CREWBIT_DATA_DIR").unwrap_or_else(|_| "/var/lib/crewbit".to_owned())
     });
+    let dir_path = std::path::PathBuf::from(&data_dir);
+    let database = flag_value(&args, "--database")
+        .or_else(|| std::env::var("CREWBIT_DATABASE_PATH").ok())
+        .map_or_else(|| dir_path.join("crewbit.sqlite"), std::path::PathBuf::from);
+    let now = crewbit_server::auth::service::now_ms();
+
+    #[cfg(unix)]
+    if command != "reset-password" {
+        let runtime = tokio::runtime::Runtime::new()?;
+        runtime.block_on(data(&args, command, &dir_path, &database, now))?;
+        return Ok(());
+    }
 
     // Owner-local safety: refuse to run against a directory owned by another
     // user or with unsafe permissions.
-    let dir_path = std::path::PathBuf::from(&data_dir);
     verify_owned_data_dir(&dir_path)?;
 
     if !stdin_is_tty() {
@@ -41,11 +72,70 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
     let password = prompt_new_password_twice()?;
     let runtime = tokio::runtime::Runtime::new()?;
-    let revoked = runtime.block_on(reset(&dir_path.join("crewbit.sqlite"), &password))?;
+    let revoked = runtime.block_on(reset(&database, &password))?;
 
     println!("Owner password reset; {revoked} session(s) revoked.");
     println!("Sign in again from the local UI.");
     Ok(())
+}
+
+#[cfg(unix)]
+async fn data(
+    args: &[String],
+    command: &str,
+    data_dir: &std::path::Path,
+    database: &std::path::Path,
+    now: i64,
+) -> Result<(), String> {
+    use crewbit_server::backup;
+    let path = |flag: &str| {
+        flag_value(args, flag)
+            .map(std::path::PathBuf::from)
+            .ok_or_else(|| format!("{command} needs {flag} <directory>"))
+    };
+    if command == "backup" {
+        verify_owned_data_dir(data_dir)?;
+        let out = path("--out")?;
+        let made = backup::create(data_dir, database, &out, now).await?;
+        println!("Backup written to {} and verified.", out.display());
+        summary(&made);
+        println!("It is not encrypted and holds project content: store it privately.");
+        println!("The master key file is not included; keep a separate copy of it.");
+        return Ok(());
+    }
+    let from = path("--from")?;
+    if command == "restore-plan" {
+        let found = backup::verify(&from).await?;
+        backup::check_target(data_dir, database)?;
+        println!("Backup verified. Nothing was changed.");
+        summary(&found);
+        println!("Restore target: {}", data_dir.display());
+        return Ok(());
+    }
+    let done = backup::restore(&from, data_dir, database, now).await?;
+    println!("Restored into {}.", data_dir.display());
+    summary(&done);
+    println!("All sessions were revoked and the scheduler is paused; review, then resume it.");
+    if done.credentials > 0 {
+        println!(
+            "Point CREWBIT_MASTER_KEY_FILE at your saved key, or enter the credentials again."
+        );
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn summary(m: &crewbit_server::backup::Manifest) {
+    println!(
+        "Projects: {}, files: {}, encrypted credentials: {}, schema: {}.",
+        m.projects,
+        m.files.len(),
+        m.credentials,
+        m.schema_version
+    );
+    if m.skipped_links > 0 {
+        println!("Symbolic links left out: {}.", m.skipped_links);
+    }
 }
 
 fn flag_value(args: &[String], flag: &str) -> Option<String> {
