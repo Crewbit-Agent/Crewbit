@@ -4,6 +4,7 @@
   import {createEventDispatcher,tick} from 'svelte';
   import Icon from './Icon.svelte';
   import DialogClose from './DialogClose.svelte';
+  import NotificationPrefs from './NotificationPrefs.svelte';
   import {AuthApiError,hasSessionToken,listAlertsPage,markAlertsRead,listIntegrations,listProjects,type Alert} from './lib/api/auth';
   import {getExecution,getCrew} from './lib/api/crew';
   import {getIncident} from './lib/api/crewHealth';
@@ -16,6 +17,7 @@
   export let unread=0;
   const dispatch=createEventDispatcher<{reauth:void;unread:number;go:{route:string;open?:{kind:'execution'|'crew'|'incident'|'task'|'recruitment'|'report';id:string}}}>();
   const PAGE=20;
+  let prefs:NotificationPrefs;
   let dlg:HTMLDialogElement,tab:'unread'|'read'=(('unread')),items:Alert[]=[],more=false,loading=false,loadingMore=false,error='',actionError='',busy:Record<string,boolean>={},markingAll=false,seq=0,needLogin=false;
   export async function open(){
     tab='unread';items=[];more=false;error='';actionError='';needLogin=false;
@@ -129,12 +131,14 @@
   $: badge=unread>99?'99+':String(unread);
   void tick;
 </script>
+<NotificationPrefs bind:this={prefs} {en} reauth={()=>{dlg.close();dispatch('reauth');}}/>
 <dialog class="nt-dialog" bind:this={dlg} aria-labelledby="nt-title" data-notifications>
   <div class="dialog-head od-row g12"><h2 id="nt-title" class="nt-title"><Icon name="bell" size={20}/><span>{en?'Notifications':'Notifikasi'}</span>{#if unread}<span class="count neutral" data-nt-count aria-label={(en?'Unread: ':'Belum dibaca: ')+unread}>{badge}</span>{/if}</h2><DialogClose {en}/></div>
   <div class="nt-tabs"><div class="nt-tablist" role="tablist" aria-label={en?'Notification state':'Status notifikasi'}>
     <button type="button" role="tab" id="nt-tab-unread" aria-selected={tab==='unread'} aria-controls="nt-panel" data-nt-tab="unread" on:click={()=>pick('unread')}>{en?'Unread':'Belum Dibaca'}</button>
     <button type="button" role="tab" id="nt-tab-read" aria-selected={tab==='read'} aria-controls="nt-panel" data-nt-tab="read" on:click={()=>pick('read')}>{en?'Read':'Sudah Dibaca'}</button></div>
     {#if tab==='unread'&&items.length}<button type="button" class="btn quiet compact nt-all" data-action="ntReadAll" disabled={markingAll} on:click={()=>void readAll()}><Icon name="check" size={14}/><span>{en?'Mark all as read':'Tandai semua dibaca'}</span></button>{/if}
+    <button type="button" class="btn quiet compact nt-all" data-action="nfPrefs" on:click={()=>void prefs.open()}><Icon name="sliders-horizontal" size={14}/><span>{en?'Preferences':'Preferensi'}</span></button>
   </div>
   <div class="dialog-body nt-body" id="nt-panel" role="tabpanel" aria-labelledby={'nt-tab-'+tab} aria-live="polite">
     {#if needLogin}<p role="alert" class="sk-error" data-nt-login>{en?'Sign in again to change notifications.':'Masuk lagi untuk mengubah notifikasi.'} <button type="button" class="btn secondary compact" data-action="ntSignIn" on:click={()=>{dlg.close();dispatch('reauth');}}>{en?'Sign in':'Masuk'}</button></p>{/if}
